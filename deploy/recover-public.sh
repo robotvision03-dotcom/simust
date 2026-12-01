@@ -41,6 +41,19 @@ pkill -9 -f '/usr/bin/caddy' 2>/dev/null || true
 systemctl start caddy
 sleep 3
 
+echo "==> PMTU / MSS clamp (fixes HTTPS hang after TCP+TLS when HTTP redirect works)"
+# Blocked ICMP breaks path-MTU; large TLS records then black-hole on some client networks.
+if command -v ufw >/dev/null 2>&1; then
+  ufw allow proto icmp 2>/dev/null || true
+fi
+# Idempotent clamp on SYN packets so TCP payload stays under common tunnel MTUs.
+if command -v iptables >/dev/null 2>&1; then
+  iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null \
+    || iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+  iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -o eth0 -j TCPMSS --set-mss 1200 2>/dev/null \
+    || iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -o eth0 -j TCPMSS --set-mss 1200
+fi
+
 echo "==> Proxy via loopback (avoids public-IP hairpin false negatives)"
 curl -sS -m 8 -H "Host: my.simust.com" http://127.0.0.1/lab-link || echo "HTTP80_PROXY_FAIL"
 echo
