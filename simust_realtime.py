@@ -197,22 +197,34 @@ def _image_cue_stale_sec(cue=None):
     """How long an active cue may sit without a timestamp refresh.
 
     Plain cues expire at 5s (player heartbeat must refresh during join openings).
-    finish_balls keeps the cue alive for the shared clock so cylinders do not
-    tear down mid-series when a rewrite is delayed.
+    finish_balls keeps the cue alive for the test clock. One field rewriting the
+    file (Field B joining, or its next action) used to drop the top-level budget
+    and leave only the 2s On time, so both goals were cleared a few seconds later.
     """
     if not isinstance(cue, dict):
         return 5.0
-    if cue.get("finish_balls"):
+    if not cue.get("finish_balls"):
+        return 5.0
+
+    def _num(raw):
         try:
-            budget = float(cue.get("budget_total_sec") or 0)
+            value = float(raw or 0)
         except (TypeError, ValueError):
-            budget = 0.0
-        try:
-            on_sec = float(cue.get("on_sec") or 0)
-        except (TypeError, ValueError):
-            on_sec = 0.0
-        return max(5.0, budget, on_sec) + 2.0
-    return 5.0
+            return 0.0
+        return value if value > 0 else 0.0
+
+    span = max(_num(cue.get("budget_total_sec")), _num(cue.get("on_sec")))
+    fields = cue.get("fields") if isinstance(cue.get("fields"), dict) else {}
+    for entry in fields.values():
+        if not isinstance(entry, dict):
+            continue
+        span = max(
+            span,
+            _num(entry.get("budget_total_sec")),
+            _num(entry.get("efficiency_max_sec")),
+            _num(entry.get("on_sec")),
+        )
+    return max(5.0, span) + 2.0
 
 DETECTION_CONF = 0.05  # lower = more ball hits (blurred / distant / Manual finish)
 MAX_PLAYERS = 2
@@ -7796,11 +7808,16 @@ class SimustRealtimeCamera:
         balls, players = [], []
         hips = {"A": (None, None), "B": (None, None)}
         h, w = frame.shape[:2]
+        # Only park a simulator that is actually off. Stopping a simulated Field B
+        # while it is not active yet left it parked after B joined, so step()
+        # returned no ball for the rest of that session.
         for fid in ("A", "B"):
             if fid in sim_ids:
                 continue
             sim = (self.simulators or {}).get(fid)
-            if sim is not None and not getattr(sim, "parked", False):
+            if sim is None or self._field_is_simulated(fid):
+                continue
+            if not getattr(sim, "parked", False):
                 sim.stop()
         if real_ids:
             balls, players = self.tracker.detect_objects(frame, active_fields=real_ids)
@@ -7817,6 +7834,23 @@ class SimustRealtimeCamera:
             sim = self.simulators.get(fid)
             if sim is None:
                 continue
+            if getattr(sim, "parked", False):
+                ch = self.channels.get(fid)
+                block = getattr(ch, "current_qr_block", None) if ch is not None else None
+                if (
+                    ch is not None
+                    and getattr(ch, "session_active", False)
+                    and isinstance(block, dict)
+                    and hasattr(sim, "start_action")
+                ):
+                    sim.start_action(
+                        getattr(ch, "current_action", None) or block.get("action") or "PASS",
+                        list(getattr(ch, "current_screens", None) or block.get("screens") or []),
+                        finish_balls=bool(block.get("finish_balls")),
+                        action_in_set=block.get("action_in_set") or 0,
+                        actions_in_set=block.get("actions_in_set") or 0,
+                        test_num=block.get("test_num") or 0,
+                    )
             b, p, hip = sim.step(w, h)
             for item in b:
                 item = dict(item)

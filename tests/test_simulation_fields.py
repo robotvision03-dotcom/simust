@@ -228,6 +228,85 @@ class MixedDetectionTests(unittest.TestCase):
         self.assertFalse(cam.simulators["B"].active)
         self.assertEqual({item["field"] for item in balls}, {"A"})
 
+    def test_inactive_simulated_field_b_is_not_parked(self):
+        """Field A running first must not park Field B's simulator."""
+        cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
+        cam.active_fields = {"A"}
+        cam.simulation_fields = {"A": True, "B": True}
+        cam.channels = {
+            "A": types.SimpleNamespace(session_start_timestamp=0),
+            "B": types.SimpleNamespace(session_start_timestamp=0, session_active=False),
+        }
+        cam._paused_fields = set()
+        stopped = []
+
+        class LiveSim:
+            def __init__(self, fid):
+                self.fid = fid
+                self.parked = False
+
+            def stop(self):
+                stopped.append(self.fid)
+                self.parked = True
+
+            def step(self, w, h):
+                return ([{"center": [10, 10]}], [{"center": [12, 12]}], (12, 12))
+
+            def draw_on_frame(self, frame, balls, players):
+                return frame
+
+        cam.simulators = {"A": LiveSim("A"), "B": LiveSim("B")}
+        cam.tracker = types.SimpleNamespace(
+            detect_objects=lambda frame, active_fields=None: ([], []),
+            get_player_tracking_point_for_field=lambda *a, **k: (None, None),
+        )
+        frame = types.SimpleNamespace(shape=(360, 1280, 3))
+        cam._detections_for_frame(frame, 1.0)
+        self.assertNotIn("B", stopped)
+        self.assertFalse(cam.simulators["B"].parked)
+
+    def test_parked_field_b_restarts_when_its_session_is_live(self):
+        cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
+        cam.active_fields = {"A", "B"}
+        cam.simulation_fields = {"A": False, "B": True}
+        cam._paused_fields = set()
+        started = []
+
+        class ParkedSim:
+            parked = True
+
+            def start_action(self, action, screens, **kwargs):
+                started.append((action, list(screens)))
+                self.parked = False
+
+            def step(self, w, h):
+                return ([{"center": [900, 40]}], [{"center": [910, 50]}], (910, 50))
+
+            def draw_on_frame(self, frame, balls, players):
+                return frame
+
+        cam.channels = {
+            "A": types.SimpleNamespace(session_start_timestamp=0, session_active=True),
+            "B": types.SimpleNamespace(
+                session_start_timestamp=0,
+                session_active=True,
+                current_action="PASS",
+                current_screens=["B2"],
+                current_qr_block={"finish_balls": True, "action_in_set": 1, "test_num": 1},
+            ),
+        }
+        cam.simulators = {"B": ParkedSim()}
+        cam.tracker = types.SimpleNamespace(
+            detect_objects=lambda frame, active_fields=None: ([], []),
+            get_player_tracking_point_for_field=lambda *a, **k: (None, None),
+        )
+        frame = types.SimpleNamespace(shape=(360, 1280, 3))
+        _out, balls, _players, hips = cam._detections_for_frame(frame, 1.0)
+        self.assertEqual(started, [("PASS", ["B2"])])
+        self.assertFalse(cam.simulators["B"].parked)
+        self.assertEqual(hips["B"], (910, 50))
+        self.assertEqual({item["field"] for item in balls}, {"B"})
+
     def test_same_screen_cue_rewrite_does_not_restart_the_cylinder(self):
         cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
         cam.active_fields = {"A", "B"}

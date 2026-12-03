@@ -329,7 +329,8 @@ PER_VIDEO_RESULTS_MS = 30000
 FINAL_RESULTS_MS = 40000
 # How long to keep waiting for create-video-results after a test ends.
 # Processing animation itself stops at WAIT_ANIMATION_MS (does not stretch).
-RESULTS_FETCH_BUDGET_MS = 10000
+# Must outlast the combined Elite/WC HTTP attempt (14s) plus one retry.
+RESULTS_FETCH_BUDGET_MS = 20000
 # Fallback if the starting video length cannot be read.
 LEVEL_INTRO_MS = 4000
 # Keep the last frame of the starting video on screen this long after it ends.
@@ -20543,6 +20544,23 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         self._stamp_field_clocks(entry)
         # Only rewrite cues for fields that are restarting. An empty restart set
         # must not re-arm every half (that revived cylinders during results/opening).
+        budget_total = None
+        budget_elapsed = None
+        for info in (meta or {}).values():
+            if not isinstance(info, dict):
+                continue
+            try:
+                total = float(info.get("budget_total_sec") or 0)
+            except (TypeError, ValueError):
+                total = 0.0
+            if total <= 0:
+                continue
+            if budget_total is None or total > budget_total:
+                budget_total = total
+                try:
+                    budget_elapsed = float(info.get("budget_elapsed_sec") or 0)
+                except (TypeError, ValueError):
+                    budget_elapsed = 0.0
         if restart_fields:
             cue_screens = {
                 key: screens
@@ -20558,6 +20576,8 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                     on_sec=max(0.1, on_ms / 1000.0),
                     efficiency_max_sec=entry.get("efficiency_max_sec"),
                     finish_balls=bool(entry.get("finish_balls")),
+                    budget_elapsed_sec=budget_elapsed,
+                    budget_total_sec=budget_total,
                     action_in_set=entry.get("action_in_set"),
                     actions_in_set=entry.get("actions_in_set"),
                     test_num=entry.get("test_num"),

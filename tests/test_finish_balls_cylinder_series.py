@@ -199,6 +199,40 @@ class ImageCueStaleWindowTests(unittest.TestCase):
         self.assertTrue(hit.get("screens"))
         self.assertIn("IMAGE|3|PASS|A2", hit.get("raw") or "")
 
+    def test_per_field_budget_survives_when_top_level_clock_is_dropped(self):
+        """Field B's action rewrite omits the shared budget. Field A must stay lit."""
+        cue = {
+            "active": True,
+            "finish_balls": True,
+            "on_sec": 2.0,
+            "seq": 4,
+            "timestamp": time.time() - 8.0,
+            "fields": {
+                "A": {
+                    "action": "PASS",
+                    "screens": ["13"],
+                    "budget_total_sec": 24.0,
+                    "seq": 2,
+                    "test_num": 1,
+                    "action_in_set": 1,
+                },
+                "B": {
+                    "action": "PASS",
+                    "screens": ["6"],
+                    "budget_total_sec": 24.0,
+                    "seq": 4,
+                    "test_num": 3,
+                    "action_in_set": 1,
+                },
+            },
+        }
+        self.assertGreater(rt._image_cue_stale_sec(cue), 8.0)
+        cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
+        hit_b = rt.SimustRealtimeCamera._image_cue_for_field(cam, cue, "B")
+        hit_a = rt.SimustRealtimeCamera._image_cue_for_field(cam, cue, "A")
+        self.assertEqual(hit_b.get("screens"), ["6"])
+        self.assertEqual(hit_a.get("screens"), ["13"])
+
     def test_plain_cue_still_expires_at_five_seconds(self):
         cue = {
             "active": True,

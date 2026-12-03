@@ -9197,7 +9197,9 @@ def _build_create_video_results_sync(data, directory, video_index, spawn_display
     # Last action may still be flushing — brief poll so wall rings (all levels)
     # do not return empty while Processing is still on screen.
     wall_fast = data.get("make_video") is False
-    poll_deadline = time.time() + (1.2 if wall_fast else 0.0)
+    # Elite/WC Divergent flushes the last action after the test ends. A 1.2s
+    # poll often returned "no results" and the wall skipped the rings.
+    poll_deadline = time.time() + (4.0 if wall_fast else 0.0)
     field_jobs = []
     while True:
         field_jobs = []
