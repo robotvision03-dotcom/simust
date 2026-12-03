@@ -1335,8 +1335,9 @@
                 { key: 'sum', series: 3, component: 4, label: 'Sum', blurb: 'Two-goal sum on 12 screens' }
             ],
             'L05-WorldClass': [
-                { key: 'players2', series: 0, component: 1, label: 'Players 2', group: 'players', groupLabel: 'Players', blurb: 'C1: 10×3s tactical videos; asking / Cross L/R / offside; neutrals only (no Opponent-Asking)' },
-                { key: 'players', series: 1, component: 2, label: 'Players', group: 'players', groupLabel: 'Players', blurb: 'C2: 15×3s video pack; asking / Cross / offside; neutral distractors' },
+                { key: 'players2', series: 0, component: 1, label: 'Players 2', group: 'players', groupLabel: 'Players', blurb: 'C1: 10×2s tactical videos (1.5×); asking / Cross L/R / offside; neutrals only (no Opponent-Asking)' },
+                // key must NOT be 'players' — that is the group id; collision made C2 unclickable.
+                { key: 'players1', series: 1, component: 2, label: 'Players', group: 'players', groupLabel: 'Players', blurb: 'C2: 15×2s video pack (1.5×); asking / Cross / offside; neutral distractors' },
                 { key: 'numbers', series: 2, component: 3, label: 'Numbers', blurb: 'C3: World Class number targets' },
                 { key: 'divergent', series: 3, component: 4, label: 'Divergent', blurb: 'C4: Odd-one-out across the cabinet' },
                 { key: 'sum', series: 4, component: 5, label: 'Sum', blurb: 'C5: Two-goal sum on 12 screens' }
@@ -1449,14 +1450,20 @@
         };
         var findContentSetItem = function(items, key) {
             var list = items || [];
+            // Prefer leaf sets/tests over a parent group with the same value
+            // (WC used to set C2 key === group id 'players', which trapped clicks).
+            var groupHit = null;
             for (var i = 0; i < list.length; i++) {
-                if (list[i].value === key) return list[i];
                 var kids = list[i].children || [];
                 for (var j = 0; j < kids.length; j++) {
                     if (kids[j].value === key) return kids[j];
                 }
+                if (list[i].value === key) {
+                    if (list[i].kind === 'group') groupHit = list[i];
+                    else return list[i];
+                }
             }
-            return null;
+            return groupHit;
         };
         var parentGroupForSet = function(items, setKey) {
             var list = items || [];

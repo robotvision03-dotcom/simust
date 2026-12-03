@@ -417,8 +417,8 @@ IMAGE_BASED_ACTIONS = True
 FLASH_ON_MS = 1200
 FLASH_OFF_MS = 500
 FLASH_REPEAT = 5  # legacy teammate-flash fallback only
-# Same clock as image-cue keypoints and the saved video (1.0s = 20 frames).
-DISPLAY_FPS = 20.0
+# Same clock as image-cue keypoints and the saved video (1.0s = 30 frames).
+DISPLAY_FPS = 30.0
 # 1 test × 3 actions for Foundation (SF / sum / extras) — short lab runs.
 LABEL_TEST_COUNT = 1
 LABEL_TIMING_DECAY = 0.90
@@ -704,14 +704,16 @@ WC_PLAYERS_GRAY_RGB = (110, 110, 110)
 # Elite Players 2: 5 tests × 9 actions (=45) per sub-level; T2–T5 reuse layouts faster.
 WC_PLAYERS_T1_ACTIONS = 9
 WC_PLAYERS_TEST_COUNT = 5
-# World Class Players (operator C2 / S1): 15 actions × 3s On ≈ 45s per test.
+# World Class Players (operator C2 / S1): 15 actions × 2s On ≈ 30s per test.
 WC_PLAYERS_ACTIONS = 15
-WC_PLAYERS_ACTION_ON_MS = 3000
+WC_PLAYERS_ACTION_ON_MS = 2000  # was 3000; 1.5× faster overall
 WC_PLAYERS_ACTION_GAP_MS = 80
-# World Class Players 2 (operator C1 / S0): 10 actions × 3s On ≈ 30s per test.
+# World Class Players 2 (operator C1 / S0): 10 actions × 2s On ≈ 20s per test.
 WC_PLAYERS2_ACTIONS = 10
-WC_PLAYERS2_ACTION_ON_MS = 3000
+WC_PLAYERS2_ACTION_ON_MS = 2000  # was 3000; 1.5× faster overall
 WC_PLAYERS2_ACTION_GAP_MS = 80
+# Playback rate for Players-Videos clips (1.5 = 30fps file shown ~45fps).
+WC_PLAYERS_VIDEO_SPEED = 1.5
 # Offside / posts layouts stay fixed across in-set tests (do not ellipse-rotate).
 WC_PLAYERS_FIXED_LAYOUT_ACTIONS = frozenset({8, 9, 13})
 WC_PLAYERS2_FIXED_LAYOUT_ACTIONS = frozenset({6, 9})
@@ -1165,7 +1167,7 @@ WORLD_S2_THEMES = ("flowers", "fruits", "animals", "space", "orbs")
 # Mild v2 baseline × 1.4 → denser / harder camouflage.
 WORLD_S2_CAMO_SEVERITY = 1.4
 WORLD_S2_MOTION_FRAMES = 24
-WORLD_S2_MOTION_FPS = 20
+WORLD_S2_MOTION_FPS = 30
 # Realistic bouncing sprites (Pillow + NumPy).
 FLOWER_BOUNCE_COUNT = 8
 # One looping clip per theme — never block Realtime Play on encode.
@@ -8014,7 +8016,7 @@ def _build_world_class_players2_playlist(series_num: int) -> List[dict]:
 
 
 def _build_world_class_s0_playlist(series_num: int) -> List[dict]:
-    """World Class Players (S1 / C2) — 5×15 video layouts ≈ 45s per test.
+    """World Class Players (S1 / C2) — 5×15 video layouts ≈ 30s per test (1.5×).
 
     Media from static/Players-Videos. Center goals: Teammate-AskingForBall.
     Cross L/R: folder 03. Distractors: neutral only (never Opponent-Asking).
@@ -12647,8 +12649,13 @@ class ImageActionCanvas(QtWidgets.QWidget):
         self._pass_ssav_screens = set()
         self._pass_ssav_path = ""
 
-    def set_screen_videos(self, screen_to_path, fill=False, scale=None, start_frame=0, loop=True):
-        """Play a full video on each screen. Screens that share a path share one decoder."""
+    def set_screen_videos(
+        self, screen_to_path, fill=False, scale=None, start_frame=0, loop=True, speed=1.0
+    ):
+        """Play a full video on each screen. Screens that share a path share one decoder.
+
+        ``speed`` > 1 advances frames faster (e.g. 1.5 for World Class Players).
+        """
         # Coded .ssav paths must never open as OpenCV video.
         ssav_only = {}
         rest = {}
@@ -12679,6 +12686,10 @@ class ImageActionCanvas(QtWidgets.QWidget):
         self._content_scale = float(scale)
         start_frame = max(0, int(start_frame or 0))
         loop = bool(loop)
+        try:
+            play_speed = max(0.25, min(4.0, float(speed or 1.0)))
+        except (TypeError, ValueError):
+            play_speed = 1.0
         groups = {}
         for sid, path in rest.items():
             key = _sid(sid)
@@ -12741,7 +12752,9 @@ class ImageActionCanvas(QtWidgets.QWidget):
         self._video_groups = opened
         self._video_screens = {sid for group in opened for sid in group["screens"]}
         self._tick_screen_video()
-        interval = max(20, int(round(1000.0 / fps)))
+        effective_fps = max(1.0, float(fps) * play_speed)
+        # Floor 10ms so 1.5× on 30fps (~45fps) still ticks smoothly on Windows.
+        interval = max(10, int(round(1000.0 / effective_fps)))
         self._video_timer = QtCore.QTimer(self)
         self._video_timer.timeout.connect(self._tick_screen_video)
         self._video_timer.start(interval)
@@ -15641,7 +15654,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 if _band == "elite":
                     playlist = _build_elite_s0_playlist(series_num)
                 elif _band == "world-class":
-                    # WC C1 = Players 2 (10×3s).
+                    # WC C1 = Players 2 (10×2s, 1.5×).
                     playlist = _build_world_class_players2_playlist(series_num)
                 else:
                     self._playlist_block_reason = COMBINED_PLAY_MESSAGE
@@ -15672,7 +15685,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 else:
                     playlist = _build_elite_s2_playlist(series_num)
             elif series_group == 1 and _band == "world-class":
-                # WC C2 = Players video pack (15×3s).
+                # WC C2 = Players video pack (15×2s, 1.5×).
                 playlist = _build_world_class_s0_playlist(series_num)
             else:
                 playlist = _build_elite_playlist(series_num, _band)
@@ -18978,11 +18991,18 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                         pass
                 elif video_paint:
                     # World Class Players: short clips per seat + post/gray stills.
+                    vid_speed = 1.0
+                    if entry.get("wc_players_video"):
+                        try:
+                            vid_speed = float(WC_PLAYERS_VIDEO_SPEED)
+                        except (TypeError, ValueError):
+                            vid_speed = 1.5
                     self.image_canvas.set_screen_videos(
                         video_paint,
                         fill=False,
                         loop=True,
                         scale=pass_scale,
+                        speed=vid_speed,
                     )
                     if still_paint:
                         self.image_canvas.set_screen_images(
