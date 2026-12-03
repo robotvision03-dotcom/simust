@@ -307,6 +307,54 @@ class MixedDetectionTests(unittest.TestCase):
         self.assertEqual(hips["B"], (910, 50))
         self.assertEqual({item["field"] for item in balls}, {"B"})
 
+    def test_mode1_field_b_shows_a_ball_after_it_was_parked(self):
+        """Field A running first parks B. Sim Mode 1 on B must still draw a ball."""
+        cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
+        cam.active_fields = {"A", "B"}
+        cam.simulation_fields = {"A": False, "B": True}
+        cam.simulator_score_mode = rt.SIM_SCORE_MODE_FAIL
+        cam._paused_fields = set()
+        cam.channels = {
+            "A": types.SimpleNamespace(session_start_timestamp=0, session_active=True),
+            "B": types.SimpleNamespace(session_start_timestamp=0, session_active=False),
+        }
+
+        class ParkedMode1:
+            parked = True
+            active = False
+            always_fail = False
+            intended = "correct"
+            action = None
+            BALL_HOME = (975.0, 148.0)
+            last_ball = BALL_HOME
+            start_xy = BALL_HOME
+
+            def step(self, w, h):
+                if self.parked:
+                    return [], [], (None, None)
+                return ([{"center": [975, 148]}], [], (975, 148))
+
+            def draw_on_frame(self, frame, balls, players):
+                return frame
+
+        cam.simulators = {"B": ParkedMode1()}
+        cam.tracker = types.SimpleNamespace(
+            detect_objects=lambda frame, active_fields=None: ([], []),
+            get_player_tracking_point_for_field=lambda *a, **k: (None, None),
+        )
+        frame = types.SimpleNamespace(shape=(360, 1280, 3), copy=lambda: frame)
+        _out, balls, _players, hips = cam._detections_for_frame(frame, 1.0)
+        self.assertFalse(cam.simulators["B"].parked)
+        self.assertEqual(cam.simulators["B"].intended, "manual")
+        self.assertEqual(hips["B"], (975, 148))
+        self.assertEqual({item["field"] for item in balls}, {"B"})
+        cam.visualization_fields = {"A": True, "B": False}
+        import numpy as np
+        picture = np.zeros((4, 8, 3), dtype=np.uint8)
+        picture[:, 4:] = 255
+        shown = cam._mask_visualization_half(picture)
+        self.assertEqual(int(shown[:, 4:].max()), 255)
+
     def test_same_screen_cue_rewrite_does_not_restart_the_cylinder(self):
         cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
         cam.active_fields = {"A", "B"}
@@ -553,6 +601,18 @@ class PartnerPerfectAccuracyTests(unittest.TestCase):
             }
             result = rt.analyze_action_with_context(block, rt.GOAL_LINES, "PASS", [block], 0)
             self.assertEqual(result["Result"], "Correct", name)
+
+
+class FpsCounterTests(unittest.TestCase):
+    def test_each_frame_is_counted_once(self):
+        tracker = rt.DetectionTracker(require_models=False)
+        for _ in range(30):
+            tracker.increment_frame_count()
+            tracker.update_fps()
+        self.assertEqual(tracker.frame_process_count, 30)
+        tracker.last_fps_time -= 1.0
+        tracker.update_fps()
+        self.assertAlmostEqual(tracker.current_fps, 30.0, delta=1.0)
 
 
 if __name__ == "__main__":

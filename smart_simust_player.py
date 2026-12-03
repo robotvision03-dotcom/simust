@@ -19757,6 +19757,31 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             except Exception:
                 pass
 
+    def _join_should_repaint_siblings(self):
+        """True when the field already on screen is between actions and must be painted again.
+
+        A live action keeps its goal. Repainting it writes a new cue and the
+        cylinder is cleared, so that field stops until the session is restarted.
+        """
+        try:
+            phase = str(object.__getattribute__(self, "display_phase") or "")
+        except Exception:
+            phase = ""
+        if phase in (
+            "wait_per_video",
+            "per_video_results",
+            "wait_final",
+            "final",
+            "idle",
+            "ready",
+        ):
+            return True
+        if getattr(self, "_post_results_index", None) is not None:
+            return True
+        if getattr(self, "waiting_for_results", False):
+            return True
+        return False
+
     def _join_independent_field(self, fid, info=None):
         """Start this field beside the one already playing. Do not restart that field."""
         fid = str(fid or "").upper()[:1]
@@ -19832,6 +19857,10 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 # Keep the phase level/mode this sibling actually played.
                 # Never pull a different band from players_fields (Entry final
                 # must not be rewritten to Foundation SF-180N).
+        # Capture this before the results abort flips the phase to "action".
+        # A field already showing its goal must not be repainted: that rewrite
+        # clears the cylinder and the action never continues.
+        resume_siblings = self._join_should_repaint_siblings()
         had_independent = bool(old_parts)
         if not had_independent:
             self._abort_single_field_results_pipeline()
@@ -19879,6 +19908,22 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 continue
             if self._independent_done.get(name):
                 continue
+            if not resume_siblings:
+                # This action is already on the wall. Do not start its On
+                # clock over at 3s — that is what dropped the live goal.
+                remaining = None
+                try:
+                    shown = float(self._pass_shown_at)
+                    dur = float(self._pass_on_ms) / 1000.0
+                    remaining = dur - (time.perf_counter() - shown)
+                except Exception:
+                    remaining = None
+                if remaining is not None and remaining > 0.2:
+                    holds[name] = now + remaining
+                    continue
+                if not self._field_uses_simulator(name):
+                    holds[name] = now + 3600.0
+                    continue
             try:
                 on_ms = int(steps[0].get("on_ms") or 3000)
             except (TypeError, ValueError):
@@ -19935,7 +19980,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 name for name in parts
                 if name != fid and parts.get(name) and not self._independent_done.get(name)
             ]
-            if live_others:
+            if live_others and resume_siblings:
                 self._reload_independent_entry(restart_fields=set(live_others))
             self._reload_independent_entry(restart_fields={fid})
             return True
@@ -19959,15 +20004,16 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             except Exception:
                 pass
             for other in live_others:
-                try:
-                    if hasattr(canvas, "_clear_field_summary"):
-                        canvas._clear_field_summary({other})
-                except Exception:
-                    pass
-                try:
-                    self._hide_field_result_rings(other)
-                except Exception:
-                    pass
+                if resume_siblings:
+                    try:
+                        if hasattr(canvas, "_clear_field_summary"):
+                            canvas._clear_field_summary({other})
+                    except Exception:
+                        pass
+                    try:
+                        self._hide_field_result_rings(other)
+                    except Exception:
+                        pass
                 wait = (getattr(self, "_field_wait_overlays", None) or {}).get(other)
                 if wait is not None:
                     try:
@@ -19984,7 +20030,8 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 for other in live_others:
                     bucket.pop(other, None)
                 setattr(self, name, bucket)
-            self._reload_independent_entry(restart_fields=set(live_others))
+            if resume_siblings:
+                self._reload_independent_entry(restart_fields=set(live_others))
         skip_held = set(opening) | {
             name for name, flag in (self._independent_done or {}).items() if flag
         }
@@ -23406,6 +23453,53 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             pass
         self._sync_screensaver()
 
+    def _touch_live_cue_during_opening(self, opening):
+        """Refresh the cue clock without rebuilding a field that is already playing.
+
+        Rebuilding from the joined step replaced a live test clock (tens of
+        seconds) with that step's 3s On time and dropped the test budget, so
+        realtime treated the cue as finished and removed the goal.
+        """
+        opening = {
+            str(fid).upper()[:1]
+            for fid in (opening or set())
+            if str(fid).upper()[:1] in ("A", "B")
+        }
+        try:
+            with open(IMAGE_ACTION_CUE_FILE, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except Exception:
+            return False
+        if not isinstance(data, dict) or not data.get("active") or data.get("force_end"):
+            return False
+        fields = data.get("fields") or {}
+        if not isinstance(fields, dict):
+            return False
+        kept = {}
+        for key, value in fields.items():
+            fid = str(key).upper()[:1]
+            if fid not in ("A", "B") or fid in opening:
+                continue
+            if isinstance(value, dict) and list(value.get("screens") or []):
+                kept[fid] = value
+        if not kept:
+            return False
+        data = dict(data)
+        data["fields"] = kept
+        data["timestamp"] = time.time()
+        data["active"] = True
+        data["force_end"] = False
+        try:
+            tmp = IMAGE_ACTION_CUE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+                handle.flush()
+            os.replace(tmp, IMAGE_ACTION_CUE_FILE)
+        except Exception:
+            logger.warning("Could not refresh the live field cue during opening")
+            return False
+        return True
+
     def _heartbeat_independent_action_cue(self):
         """Refresh cue timestamp so realtime does not drop a live field mid-opening.
 
@@ -23435,6 +23529,8 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if now - last < 1.5:
             return
         self._cue_heartbeat_at = now
+        if self._touch_live_cue_during_opening(opening):
+            return
         raw_screens = entry.get("field_screens") or {}
         screens = {
             key: value

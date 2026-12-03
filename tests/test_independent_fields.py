@@ -1907,6 +1907,35 @@ class SingleFieldThenJoinTests(unittest.TestCase):
         self.assertFalse(inst._independent_done.get("A"))
         self.assertTrue(inst._realtime_session_active())
 
+    def test_join_during_live_action_does_not_restart_field_a(self):
+        """A mid-action goal must stay. Joining B must not rewrite A's cue."""
+        inst = self._single_field_player("A", progressed=34)
+        inst.display_phase = "action"
+        inst._post_results_index = None
+        inst.waiting_for_results = False
+        full_b = self._series("B")
+        inst._build_one_field_playlist = lambda fid: list(
+            full_b if fid == "B" else self._series(fid)
+        )
+        resumed = []
+        inst._reload_independent_entry = lambda restart_fields=None: resumed.append(
+            set(restart_fields or [])
+        )
+        inst._stop_all_screensaver = lambda: None
+        inst._field_uses_simulator = lambda fid: False
+        self.assertTrue(inst._join_independent_field("B", {
+            "level": "L03-HighPerformance/S0.T2",
+            "directory": "high-performance",
+            "subdirectory": "",
+        }))
+        self.assertEqual(resumed, [{"B"}])
+        self.assertEqual(inst._field_opening_playlists["A"][0]["test_num"], 4)
+        self.assertEqual(inst._field_opening_playlists["A"][0]["action_in_set"], 5)
+        self.assertGreater(
+            float(inst._field_hold_until.get("A") or 0),
+            time.perf_counter() + 60.0,
+        )
+
     def test_final_coach_clears_opening_summary_before_clip(self):
         """Opening-card text on screens 3/4 must not block the final coach video."""
         inst = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
@@ -1978,7 +2007,7 @@ class SingleFieldThenJoinTests(unittest.TestCase):
         inst._screensaver_fields = {"A", "B"}
         stopped = []
         inst._stop_all_screensaver = lambda: stopped.append("all")
-        # Canvas so join resumes A action while B opens.
+        # Canvas present. A is mid-action, so join must not rewrite A's goal.
         inst.image_canvas = types.SimpleNamespace(
             show=lambda: None,
             raise_=lambda: None,
@@ -1996,7 +2025,7 @@ class SingleFieldThenJoinTests(unittest.TestCase):
         }))
         self.assertIn("all", stopped)
         self.assertFalse(inst._idle_screensaver_mode)
-        self.assertIn({"A"}, resumed)
+        self.assertNotIn({"A"}, resumed)
         self.assertEqual(len(inst._field_opening_playlists["A"]), 50 - progressed)
         self.assertEqual(len(inst._field_opening_playlists["B"]), 30)
         self.assertTrue(inst._realtime_session_active())
@@ -2312,6 +2341,55 @@ class JoinCueHeartbeatTests(unittest.TestCase):
         cue = self._read_cue()
         self.assertIn("A", cue["fields"])
         self.assertEqual(cue["fields"]["A"]["screens"], ["A3"])
+        self.assertGreater(float(cue["timestamp"]), 10.0)
+
+    def test_heartbeat_keeps_live_field_budget(self):
+        """Opening heartbeat must not replace A's test clock with the 3s step On."""
+        inst = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
+        inst._fields_opening = {"B"}
+        inst._cue_heartbeat_at = 0.0
+        inst._flash_seq = 4
+        inst._field_cue_seq = {"A": 30}
+        inst.video_files = [{
+            "independent_fields": True,
+            "action": "PASS",
+            "on_ms": 3000,
+            "finish_balls": True,
+            "field_screens": {"A": ["A1"]},
+            "field_meta": {"A": {"test_num": 4, "action_in_set": 5, "actions_in_set": 10}},
+            "test_num": 4,
+            "action_in_set": 5,
+            "actions_in_set": 10,
+        }]
+        inst._realtime_session_active = lambda: True
+        inst._player_attr = lambda name, default=None: getattr(inst, name, default)
+        self._write_cue({
+            "active": True,
+            "finish_balls": True,
+            "seq": 27,
+            "timestamp": 10.0,
+            "on_sec": 12.8,
+            "budget_elapsed_sec": 17.2,
+            "budget_total_sec": 30.0,
+            "fields": {
+                "A": {
+                    "action": "PASS",
+                    "screens": ["A1"],
+                    "seq": 27,
+                    "test_num": 4,
+                    "action_in_set": 5,
+                    "on_sec": 12.8,
+                    "budget_total_sec": 30.0,
+                },
+            },
+        })
+        inst._heartbeat_independent_action_cue()
+        cue = self._read_cue()
+        self.assertEqual(cue["fields"]["A"]["screens"], ["A1"])
+        self.assertEqual(cue["fields"]["A"]["seq"], 27)
+        self.assertEqual(cue["fields"]["A"]["on_sec"], 12.8)
+        self.assertEqual(cue["budget_total_sec"], 30.0)
+        self.assertEqual(cue["on_sec"], 12.8)
         self.assertGreater(float(cue["timestamp"]), 10.0)
 
     def test_heartbeat_does_not_refresh_opening_field_finish_balls(self):

@@ -224,15 +224,13 @@ class EliteDualContinueTests(unittest.TestCase):
             with open(os.path.join(tmp, "arena_simulation.txt"), "w", encoding="utf-8") as handle:
                 json.dump({"A": True, "B": True}, handle)
 
-            # Replicate start-realtime sim + partner rules for non-combined HP.
+            # Sim toggles stay as the operator set them. Starting A does not
+            # turn Sim B off, and it still must not start the empty half.
             combined_partner_sim = None
             play_slots = [("jj", "A", {"level": "L03-HighPerformance/S1.T1"})]
             sim_fields = {"A": True, "B": True}
             selected = {fid for _pid, fid, _entry in play_slots}
-            for fid in ("A", "B"):
-                if fid not in selected:
-                    sim_fields[fid] = False
-            self.assertEqual(sim_fields, {"A": True, "B": False})
+            self.assertEqual(sim_fields, {"A": True, "B": True})
 
             field_map = {
                 "A": {

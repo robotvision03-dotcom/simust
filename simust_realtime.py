@@ -330,8 +330,18 @@ except Exception:
 # Settings → HIP Zone Calibration can override the 17 closed points.
 
 
+_hip_zone_loaded_at = 0.0
+
+
 def reload_hip_zone_calibration() -> None:
     """Re-read Settings HIP-zone polygons into POLYGON_POINTS_* (live process)."""
+    global _hip_zone_loaded_at
+    now = time.monotonic()
+    # Detection calls this every frame. Re-reading the file each time made the
+    # loop time jump and the FPS number swing.
+    if now - _hip_zone_loaded_at < 0.5:
+        return
+    _hip_zone_loaded_at = now
     if simust_fields is not None and hasattr(simust_fields, "reload_hip_zone_calibration"):
         simust_fields.reload_hip_zone_calibration()
 
@@ -1144,6 +1154,7 @@ class DetectionTracker:
         self.frame_process_count = 0
         self.last_fps_time = time.time()
         self.current_fps = 0
+        self._pose_hold = {}
         self.polygon = POLYGON_POINTS_A
         self.polygons = {"A": POLYGON_POINTS_A, "B": POLYGON_POINTS_B}
 
@@ -1288,16 +1299,31 @@ class DetectionTracker:
         return balls, players
 
     def get_player_tracking_point_for_field(self, frame, players, field_id, current_timestamp, session_start_timestamp):
+        # Pose is a second model. Running it on every camera frame, on both
+        # fields, is what pulled the loop from 30 FPS down into the 30s/40s
+        # on the (previously double-counted) display. Hold the last hip for
+        # two frames at 30 FPS.
+        now = time.perf_counter()
+        held = (getattr(self, "_pose_hold", None) or {}).get(field_id)
+        if held is not None and (now - float(held[0])) < (2.0 / TARGET_FPS):
+            return held[1], held[2]
         field_players = [p for p in (players or []) if p.get("field") == field_id] or [
             p for p in (players or [])
             if (field_id == "A" and p["center"][0] < frame.shape[1] // 2)
             or (field_id == "B" and p["center"][0] >= frame.shape[1] // 2)
         ]
         fx, fy = self.filters_by_field.get(field_id, (self.filter_x, self.filter_y))
-        return self.get_player_tracking_point(
+        point = self.get_player_tracking_point(
             frame, field_players, current_timestamp, session_start_timestamp,
             filter_x=fx, filter_y=fy,
         )
+        if point[0] is not None and point[1] is not None:
+            hold = getattr(self, "_pose_hold", None)
+            if hold is None:
+                hold = {}
+                self._pose_hold = hold
+            hold[field_id] = (now, point[0], point[1])
+        return point
 
     def get_player_tracking_point(self, frame, players, current_timestamp, session_start_timestamp,
                                   filter_x=None, filter_y=None):
@@ -1343,7 +1369,6 @@ class DetectionTracker:
             self.current_fps = self.frame_process_count / elapsed
             self.frame_process_count = 0
             self.last_fps_time = current_time
-        self.frame_process_count += 1
         return self.current_fps
 
     def increment_frame_count(self):
@@ -7851,6 +7876,17 @@ class SimustRealtimeCamera:
                         actions_in_set=block.get("actions_in_set") or 0,
                         test_num=block.get("test_num") or 0,
                     )
+                else:
+                    # Field A parked B while B's sim was off. Turning Sim B on
+                    # (Mode 1) must show the ball without waiting for a new session.
+                    sim.parked = False
+                    if int(getattr(self, "simulator_score_mode", 0) or 0) == SIM_SCORE_MODE_FAIL:
+                        sim.always_fail = True
+                        sim.intended = "manual"
+                        sim.active = True
+                        sim.action = sim.action or "PASS"
+                        sim.last_ball = getattr(sim, "BALL_HOME", (0.0, 0.0))
+                        sim.start_xy = sim.last_ball
             b, p, hip = sim.step(w, h)
             for item in b:
                 item = dict(item)
@@ -8897,11 +8933,16 @@ class SimustRealtimeCamera:
                     frame = cv2.resize(frame, (target_w, target_h))
 
                     with self.frame_locks[cam_name]:
-                        self.frame_buffers[cam_name] = frame.copy()
+                        self.frame_buffers[cam_name] = frame
+                        seqs = getattr(self, "_frame_seq", None)
+                        if seqs is None:
+                            seqs = {}
+                            self._frame_seq = seqs
+                        seqs[cam_name] = int(seqs.get(cam_name) or 0) + 1
                     try:
                         while self.frame_queues[cam_name].qsize() >= 2:
                             self.frame_queues[cam_name].get_nowait()
-                        self.frame_queues[cam_name].put_nowait(frame.copy())
+                        self.frame_queues[cam_name].put_nowait(frame)
                     except:
                         pass
                 cap.release()
@@ -8911,15 +8952,27 @@ class SimustRealtimeCamera:
 
     def get_frames(self):
         frames = {}
+        seen = {}
+        fresh = False
         for cam in self.cameras:
             try:
                 frames[cam] = self.frame_queues[cam].get_nowait()
+                fresh = True
             except queue.Empty:
                 with self.frame_locks[cam]:
                     if self.frame_buffers[cam] is not None:
-                        frames[cam] = self.frame_buffers[cam].copy()
+                        frames[cam] = self.frame_buffers[cam]
                     else:
+                        self._frames_are_new = False
                         return None, None
+            with self.frame_locks[cam]:
+                seqs = getattr(self, "_frame_seq", None) or {}
+                seen[cam] = int(seqs.get(cam) or 0)
+        last = getattr(self, "_frames_seen_seq", None) or {}
+        if seen != last:
+            fresh = True
+            self._frames_seen_seq = seen
+        self._frames_are_new = fresh
         return frames.get("camera-1"), frames.get("camera-8")
 
     def stitch_frames(self, left, right):
@@ -8984,8 +9037,10 @@ class SimustRealtimeCamera:
         """Black out halves the operator did not enable (Area A / Area B)."""
         if frame is None:
             return frame
-        want_a = bool((self.visualization_fields or {}).get("A"))
-        want_b = bool((self.visualization_fields or {}).get("B"))
+        # Sim Mode 1 is dragged on this window. A half that is simulating must
+        # stay visible even when only the other field's camera view was opened.
+        want_a = bool((self.visualization_fields or {}).get("A")) or self._field_is_simulated("A")
+        want_b = bool((self.visualization_fields or {}).get("B")) or self._field_is_simulated("B")
         if want_a and want_b:
             return frame
         if not want_a and not want_b:
@@ -9026,7 +9081,12 @@ class SimustRealtimeCamera:
         new_w, new_h = int(w * scale), int(h * scale)
         display_frame = cv2.resize(frame, (new_w, new_h))
 
-        canvas = np.zeros((DISPLAY_HEIGHT, DISPLAY_WIDTH, 3), dtype=np.uint8)
+        canvas = getattr(self, "_viz_canvas", None)
+        if canvas is None or canvas.shape[0] != DISPLAY_HEIGHT or canvas.shape[1] != DISPLAY_WIDTH:
+            canvas = np.zeros((DISPLAY_HEIGHT, DISPLAY_WIDTH, 3), dtype=np.uint8)
+            self._viz_canvas = canvas
+        else:
+            canvas.fill(0)
         x_offset = (DISPLAY_WIDTH - new_w) // 2
         y_offset = (DISPLAY_HEIGHT - new_h) // 2
         canvas[y_offset:y_offset+new_h, x_offset:x_offset+new_w] = display_frame
@@ -9082,7 +9142,14 @@ class SimustRealtimeCamera:
         sim = (self.simulators or {}).get(fid)
         if sim is None or not getattr(sim, "always_fail", False):
             return None
-        if not (getattr(sim, "active", False) or getattr(sim, "late_phase", False)):
+        # Mode 1 ball sits at home before the action arms. It still has to be grabbable.
+        if getattr(sim, "parked", False):
+            return None
+        if not (
+            getattr(sim, "active", False)
+            or getattr(sim, "late_phase", False)
+            or getattr(sim, "always_fail", False)
+        ):
             return None
         if not grab_only:
             return sim
@@ -9313,8 +9380,13 @@ class SimustRealtimeCamera:
                 continue
             if now_on:
                 ch = self.channels.get(fid)
-                if ch is not None and self._field_is_active(fid) and ch.session_active:
-                    block = ch.current_qr_block or {}
+                block = ch.current_qr_block if ch is not None else None
+                if (
+                    ch is not None
+                    and self._field_is_active(fid)
+                    and ch.session_active
+                    and isinstance(block, dict)
+                ):
                     sim.start_action(
                         ch.current_action,
                         ch.current_screens,
@@ -9323,12 +9395,50 @@ class SimustRealtimeCamera:
                         actions_in_set=block.get("actions_in_set") or 0,
                         test_num=block.get("test_num") or 0,
                     )
+                else:
+                    # Sim was parked while this field was off. Turning it on
+                    # must show a ball before the next action arms.
+                    sim.parked = False
+                    if int(new_mode) == SIM_SCORE_MODE_FAIL:
+                        sim.always_fail = True
+                        sim.always_correct = False
+                        sim.intended = "manual"
+                        sim.active = True
+                        sim.action = sim.action or "PASS"
+                        sim.last_ball = sim.BALL_HOME
+                        sim.start_xy = sim.BALL_HOME
             else:
                 sim.stop()
                 ch = self.channels.get(fid)
                 if ch is not None:
                     # Dropping the simulator must not score the ball it left behind.
                     ch._cylinder_goal_seq = getattr(ch, "_display_seq", None)
+        if mode_changed and new_mode == SIM_SCORE_MODE_FAIL:
+            for fid in ("A", "B"):
+                if not new_fields.get(fid) or not self._field_is_active(fid):
+                    continue
+                sim = self.simulators.get(fid)
+                if sim is None:
+                    continue
+                ch = self.channels.get(fid)
+                block = getattr(ch, "current_qr_block", None) if ch is not None else None
+                if ch is not None and getattr(ch, "session_active", False) and isinstance(block, dict):
+                    sim.start_action(
+                        getattr(ch, "current_action", None) or block.get("action") or "PASS",
+                        list(getattr(ch, "current_screens", None) or block.get("screens") or []),
+                        finish_balls=bool(block.get("finish_balls")),
+                        action_in_set=block.get("action_in_set") or 0,
+                        actions_in_set=block.get("actions_in_set") or 0,
+                        test_num=block.get("test_num") or 0,
+                    )
+                else:
+                    sim.parked = False
+                    sim.always_fail = True
+                    sim.intended = "manual"
+                    sim.active = True
+                    sim.action = sim.action or "PASS"
+                    sim.last_ball = sim.BALL_HOME
+                    sim.start_xy = sim.BALL_HOME
 
     # ---- Main loop ----
     def run(self):
@@ -9363,6 +9473,7 @@ class SimustRealtimeCamera:
 
         try:
             while self.camera_running:
+                loop_start = time.perf_counter()
                 # Close MP4 as soon as Stop/save is asked — before any force-kill.
                 if self._save_stop_requested():
                     self._finalize_video_now("stop_save")
@@ -9433,6 +9544,7 @@ class SimustRealtimeCamera:
                 stitched = self.stitch_frames(left, right)
                 if stitched is None:
                     continue
+                frames_are_new = bool(getattr(self, "_frames_are_new", True))
 
                 # Black out inactive half before any detection/labels (saved video + UI)
                 stitched = self._mask_inactive_half(stitched)
@@ -9466,7 +9578,12 @@ class SimustRealtimeCamera:
                 slot = getattr(self, "_next_cue_frame_at", 0.0) or 0.0
                 if slot <= 0 or (current_timestamp - slot) > 0.5:
                     slot = current_timestamp
-                stitched = self.process_dual_fields_frame(stitched, current_timestamp)
+                # Same camera picture again: keep the last detection. Running
+                # YOLO on it every spin is what made FPS bounce through the 30s.
+                if frames_are_new or last_stitched is None:
+                    stitched = self.process_dual_fields_frame(stitched, current_timestamp)
+                else:
+                    stitched = last_stitched
                 catch = 0
                 while current_timestamp >= slot and catch < 4:
                     self._tick_image_cue_frame_sync(current_time_str, current_timestamp)
@@ -9485,7 +9602,9 @@ class SimustRealtimeCamera:
                 if self.visualization_enabled:
                     self.show_frame(stitched)
 
-                time.sleep(0.005)
+                remain = (1.0 / TARGET_FPS) - (time.perf_counter() - loop_start)
+                if remain > 0.0:
+                    time.sleep(remain)
 
         except KeyboardInterrupt:
             print("\nKeyboardInterrupt — saving session video…")

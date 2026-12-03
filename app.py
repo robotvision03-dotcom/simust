@@ -3976,14 +3976,9 @@ async def start_realtime_playback(req: Request):
             "B": bool(sim_fields.get("B")),
         }
         # Respect operator Sim A/B toggles as sent (default OFF). Never auto-force
-        # a partner half ON — including Elite/World Class. Only clear sim on a
-        # half that is not part of this start (empty HP/Entry field).
-        selected = {fid for _pid, fid, _entry in play_slots}
-        if combined_partner_sim in ("A", "B"):
-            selected = set(selected) | {combined_partner_sim}
-        for fid in ("A", "B"):
-            if fid not in selected:
-                sim_fields[fid] = False
+        # a partner half ON, and never turn the other field's simulator off.
+        # Starting Field A must leave Sim B as the operator set it, so Field B
+        # can join later and run on its own.
         write_simulation_fields(sim_fields)
         flash_timing = write_teammate_flash_timing(
             data.get("teammate_on_sec", data.get("on_sec", 1.2)),
