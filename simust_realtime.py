@@ -857,6 +857,9 @@ PASS_DIR_REVERSE_MAX_STEP_PX = 100.0
 # Hit screen and return: go→return heading change >15° while still in goal
 # paint → Correct. Straight through with no turn → Wrong on exit.
 PASS_DIR_CHANGE_DEG = 15.0
+# Real dual-field play runs YOLO on both halves. A dropped track used to leave
+# the goal hidden forever (missing frames are not an exit). Restore after this.
+PASS_HIP_MISS_RESTORE_SEC = 0.6
 
 
 def _heading_deg(dx: float, dy: float) -> float:
@@ -8149,8 +8152,19 @@ class SimustRealtimeCamera:
                 _rank, best_d, seen, seen_r = candidates[0]
             tracked = seen is not None and best_d is not None
             if not tracked:
+                # One missed frame is not an exit. A gap this long means the
+                # ball left while YOLO was busy (Field B joined) — put the goal back.
+                now = float(current_timestamp if current_timestamp is not None else time.time())
+                miss_since = watch.get("miss_since")
+                if miss_since is None:
+                    watch["miss_since"] = now
+                elif now - float(miss_since) >= float(PASS_HIP_MISS_RESTORE_SEC):
+                    ch._pass_hip_pending = pending
+                    self._retry_pass_after_hip_exit(ch, sid)
+                    return True
                 ch._pass_hip_pending = pending
                 continue
+            watch["miss_since"] = None
             prev = watch.get("prev_xy") or anchor
             step_deg = _pass_heading_from_step(prev[0], prev[1], seen[0], seen[1])
             in_goal = self._pass_in_goal(ch, sid, seen, seen_r)
