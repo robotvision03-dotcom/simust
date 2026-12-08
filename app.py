@@ -24,6 +24,7 @@ from pydantic import ValidationError
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import atexit
 import gc
 import re
@@ -10815,6 +10816,19 @@ async def staff_update_player(req: Request):
         },
     }
 
+# One writer so report archives cannot block login/operator on the event loop.
+_INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="simust-ingest")
+
+
+def _log_ingest_error(fut) -> None:
+    try:
+        exc = fut.exception()
+    except Exception:
+        return
+    if exc:
+        logger.error("Player ingest failed: %s", exc)
+
+
 @app.post("/internal/ingest-player-data")
 async def ingest_player_data(request: Request):
     """Receive sanitized player JSON from the lab PC. Requires SIMUST_PUSH_KEY."""
@@ -10835,6 +10849,17 @@ async def ingest_player_data(request: Request):
     except Exception:
         raise HTTPException(400, "Invalid JSON")
 
+    kind = (data.get("kind") or "session").strip()
+    # A full report archive takes longer than the lab's 5s timeout and used to
+    # occupy the only web worker, so /login and /operator never sent headers.
+    fut = _INGEST_EXECUTOR.submit(_ingest_player_data_work, data)
+    fut.add_done_callback(_log_ingest_error)
+    if kind == "reports":
+        return {"status": "accepted", "kind": "reports"}
+    return await asyncio.wrap_future(fut)
+
+
+def _ingest_player_data_work(data: dict):
     kind = (data.get("kind") or "session").strip()
     if kind == "lab_status":
         simust_remote.set_status(data.get("status") or {})

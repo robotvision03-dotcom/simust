@@ -335,7 +335,7 @@ def flush_queue() -> int:
     return sent
 
 
-def push_session(player_id: str, session_report: Dict[str, Any], user: Optional[Dict[str, Any]], index_entry: Optional[Dict[str, Any]] = None) -> None:
+def push_session(player_id: str, session_report: Dict[str, Any], user: Optional[Dict[str, Any]], index_entry: Optional[Dict[str, Any]] = None, flush_pending: bool = True) -> None:
     if not PLAYER_ID_RE.match(player_id or ""):
         logger.warning("Skip push: invalid player_id")
         return
@@ -349,7 +349,8 @@ def push_session(player_id: str, session_report: Dict[str, Any], user: Optional[
         logger.info("SIMUST_PUSH_URL / SIMUST_PUSH_KEY not set; session stays on this PC only")
         return
     try:
-        flush_queue()
+        if flush_pending:
+            flush_queue()
         _post(payload)
         logger.info("Pushed session %s for %s to host", (session_report.get("session") or {}).get("id"), player_id)
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, RuntimeError, OSError) as exc:
@@ -489,9 +490,10 @@ def push_reports_dir(reports_dir: str, users: Optional[Dict[str, Any]] = None) -
             "sessions": sessions,
         })
         # Send one player per request so a 2 GB host is not overloaded.
+        # Do not flush the retry queue here: a timed-out archive would be
+        # posted again for every player and block the public site.
         payload = {"kind": "reports", "players": [players[-1]]}
         try:
-            flush_queue()
             _post(payload)
             sent += len(sessions)
             logger.info("Pushed %s reports for %s", len(sessions), player_id)
@@ -763,7 +765,9 @@ def push_live_session(player_id: str, session_report: Dict[str, Any], user: Opti
         "avg_ae": round(float((live.get("statistics") or {}).get("avg_ae") or 0), 2),
         "file": f"{session['id']}.json",
     }
-    push_session(player_id, live, user, index_entry)
+    # Live ticks are every few seconds. Do not resend a queued report archive
+    # on each tick — that kept the public site from answering /login.
+    push_session(player_id, live, user, index_entry, flush_pending=False)
 
 
 def pull_remote_commands() -> list:
