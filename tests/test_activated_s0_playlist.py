@@ -191,7 +191,7 @@ class ApFacMetricTests(unittest.TestCase):
         self.assertEqual(pref["aep_total"], 2)
         self.assertEqual(pref["aep_left_n"], 1)  # A2
         self.assertEqual(pref["aep_right_n"], 1)  # A6
-        self.assertEqual(pref["fac_display"], "FAP Left")
+        self.assertEqual(pref["fac_display"], "Left")
         self.assertTrue(pref["show_ap_fac"])
 
     def test_dual_screens_count_as_ap_even_when_flag_false(self):
@@ -220,7 +220,7 @@ class ApFacMetricTests(unittest.TestCase):
         pref = compute_aep_fac_from_results(rows)
         self.assertEqual(pref["aep_total"], 1)
         self.assertEqual(pref["aep_left_n"], 1)
-        self.assertEqual(pref["fac_display"], "FAP Left")
+        self.assertEqual(pref["fac_display"], "Left")
 
     def test_labeled_action_cue_writes_aep_dual_pass(self):
         import json
@@ -283,17 +283,62 @@ class ApFacMetricTests(unittest.TestCase):
         self.assertAlmostEqual(pref["aep_left"], 100.0 * 4 / 6, places=3)
         self.assertAlmostEqual(pref["aep_right"], 100.0 * 2 / 6, places=3)
         self.assertEqual(pref["aep_display"], "R33% / L67%")
-        self.assertEqual(pref["fac_display"], "FAP Left")
+        self.assertEqual(pref["fac_display"], "Left")
         self.assertTrue(pref["show_ap_fac"])
+
+    def test_named_screen_1_is_left_not_dash(self):
+        from app import compute_aep_fac_from_results, get_aep_orientation
+
+        self.assertEqual(get_aep_orientation(["A1", "A6"], "A1"), "Left")
+        self.assertEqual(get_aep_orientation(["A1", "A6"], "A6"), "Right")
+        self.assertEqual(get_aep_orientation(["B4", "B1"], "B4"), "Right")
+        rows = [
+            {
+                "video_index": 1,
+                "field": "A",
+                "action": "PASS",
+                "result": "Correct",
+                "winning_screen": "N/A",
+                "screens": ["A2"],
+                "aep": "N/A",
+                "aep_dual_pass": False,
+            },
+            {
+                "video_index": 1,
+                "field": "A",
+                "action": "PASS",
+                "result": "Correct",
+                "winning_screen": "A1",
+                "screens": ["A1", "A6"],
+                "aep": "N/A",
+                "aep_dual_pass": True,
+            },
+        ]
+        pref = compute_aep_fac_from_results(rows)
+        self.assertEqual(pref["fac_side"], "Left")
+        self.assertEqual(pref["fac_display"], "Left")
+
+    def test_ap_counts_raw_left_right_panel(self):
+        from app import compute_aep_fac_from_results, build_results_ring_panel
+        from app import summarize_results_section_metrics
+        from smart_simust_player import _result_ring_specs
+
+        rows = [
+            {"video_index": 1, "field": "A", "result": "Correct",
+             "winning_screen": "A1", "screens": ["A1", "A5"], "aep_dual_pass": True},
+        ]
+        pref = compute_aep_fac_from_results(rows)
+        self.assertEqual(pref["fac_display"], "Left")
         panel = build_results_ring_panel(summarize_results_section_metrics(rows), "A")
         self.assertTrue(panel.get("show_ap_fac"))
         self.assertEqual(panel.get("slice_ap"), "A3")
         self.assertEqual(panel.get("slice_fac"), "A4")
         specs = _result_ring_specs(panel)
-        self.assertEqual(specs["A3"]["lines"], ["R33% / L67%"])
-        self.assertEqual(specs["A3"]["label"], "AP")
-        self.assertEqual(specs["A4"]["lines"], ["FAP Left"])
-        self.assertEqual(specs["A4"]["label"], "FAP")
+        self.assertEqual(specs["A3"]["label"], "Action Preference")
+        self.assertEqual(specs["A3"]["lines"], ["R0% / L100%"])
+        self.assertEqual(specs["A4"]["lines"], ["Left"])
+        self.assertNotEqual(specs["A4"]["lines"], ["-"])
+        self.assertEqual(specs["A4"]["label"], "First Action Preference")
 
 
 if __name__ == "__main__":

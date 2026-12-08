@@ -971,6 +971,58 @@
             return [];
         };
 
+        // Arenas 1–3 Left, 4–6 Right. Named seats win over the old cabinet map.
+        var preferenceArenaSide = function(raw) {
+            var text = String(raw || '').trim();
+            if (!text) return '';
+            var upper = text.toUpperCase();
+            if (upper === 'N/A' || upper === '-' || upper === '—' || upper === 'NONE') return '';
+            if ((upper.endsWith('L') || upper.endsWith('R')) && upper.length >= 2 && /[0-9]/.test(upper.charAt(upper.length - 2))) {
+                upper = upper.slice(0, -1);
+            }
+            var named = upper.match(/^[AB]([1-6])$/);
+            if (named) {
+                return parseInt(named[1], 10) <= 3 ? 'Left' : 'Right';
+            }
+            var digits = upper.replace(/[^0-9]/g, '');
+            if (!digits) return '';
+            var num = parseInt(digits, 10);
+            if (num >= 1 && num <= 6) return num <= 3 ? 'Left' : 'Right';
+            var leftCabinets = { 5: 1, 6: 1, 7: 1, 12: 1, 13: 1, 14: 1 };
+            var rightCabinets = { 2: 1, 3: 1, 4: 1, 9: 1, 10: 1, 11: 1 };
+            if (leftCabinets[num]) return 'Left';
+            if (rightCabinets[num]) return 'Right';
+            return '';
+        };
+        var rowIsApAction = function(row) {
+            if (!row) return false;
+            if (row.aep_dual_pass || row.ap_action) return true;
+            return parseScreens(row.screens).length === 2;
+        };
+        var firstApPreference = function(group) {
+            var rows = (group || []).slice().sort(function(a, b) {
+                return (a._idx || 0) - (b._idx || 0);
+            });
+            for (var i = 0; i < rows.length; i++) {
+                var row = rows[i];
+                if (!rowIsApAction(row)) continue;
+                var side = preferenceArenaSide(row.winning_screen);
+                if (!side) {
+                    var stored = String(row.aep || '').trim();
+                    if (stored === 'Left' || stored === 'Right') side = stored;
+                }
+                if (!side) {
+                    var result = String(row.result || '').toLowerCase();
+                    if (result === 'correct' || result === 'late' || !result) {
+                        var screens = parseScreens(row.screens);
+                        side = preferenceArenaSide(screens[0]);
+                    }
+                }
+                return side || '';
+            }
+            return '';
+        };
+
         var getVideoIndexFromId = function(id) {
             if (!id) return null;
             var match = id.match(/S(\d+)/i);
@@ -2614,18 +2666,13 @@
                 var group = videoGroups[vid];
                 if (group.length === 0) return;
                 group.sort(function(a, b) { return (a._idx || 0) - (b._idx || 0); });
-                var first = group[0];
-                var screens = parseScreens(first.screens);
-                if (screens.length === 2) {
-                    var aep = first.aep || 'N/A';
-                    if (aep === 'Right' || aep === 'Left') {
-                        facMap[first._idx] = aep;
-                    } else {
-                        facMap[first._idx] = 'N/A';
-                    }
-                } else {
-                    facMap[first._idx] = 'N/A';
+                var side = firstApPreference(group);
+                if (!side) return;
+                var marked = null;
+                for (var gi = 0; gi < group.length; gi++) {
+                    if (rowIsApAction(group[gi])) { marked = group[gi]; break; }
                 }
+                if (marked) facMap[marked._idx] = side;
             });
 
             return React.createElement('div', null,
@@ -2783,15 +2830,10 @@
                 Object.keys(videoGroups).forEach(function(vid) {
                     var group = videoGroups[vid];
                     if (group.length === 0) return;
-                    group.sort(function(a, b) { return (a._idx || 0) - (b._idx || 0); });
-                    var first = group[0];
-                    var screens = parseScreens(first.screens);
-                    if (screens.length === 2) {
-                        var aep = first.aep || 'N/A';
-                        if (aep === 'Right') { facRight++;
-                            facTotal++; } else if (aep === 'Left') { facLeft++;
-                            facTotal++; }
-                    }
+                    var side = firstApPreference(group);
+                    if (side === 'Right') { facRight++;
+                        facTotal++; } else if (side === 'Left') { facLeft++;
+                        facTotal++; }
                 });
             }
             var facRightPct = facTotal > 0 ? (facRight / facTotal * 100) : 0;

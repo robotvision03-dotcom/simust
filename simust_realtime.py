@@ -2968,20 +2968,51 @@ def compute_distances_by_video(blocks, results, fallback_m_per_px=PIXEL_TO_METER
     return out
 
 
+def _preference_arena(raw) -> Optional[int]:
+    """Field seat 1–6. Named A3/B5 use the digit. Cabinet ids go through canonical_screen."""
+    text = str(raw or "").strip()
+    if not text or text.upper() in ("N/A", "-", "NONE"):
+        return None
+    upper = text.upper()
+    if upper.endswith(("L", "R")) and len(upper) >= 2 and upper[-2].isdigit():
+        upper = upper[:-1]
+    if len(upper) >= 2 and upper[0] in ("A", "B") and upper[1:].isdigit():
+        n = int(upper[1:])
+        return n if 1 <= n <= 6 else None
+    try:
+        import simust_fields
+
+        name = simust_fields.canonical_screen(text)
+        if name and len(name) >= 2 and name[0] in ("A", "B") and name[1:].isdigit():
+            arena = int(name[1:])
+            if 1 <= arena <= 6:
+                return arena
+    except Exception:
+        pass
+    return None
+
+
 def get_aep_orientation(screens: List[str], winning_screen: Optional[str]) -> str:
     """
-    Returns 'Right' or 'Left' based on the AEP rules (Code A).
-    Strips non-numeric characters from screen IDs (e.g., '9L' -> '9').
+    Returns 'Right' or 'Left'.
+
+    Arenas 1–3 are Left and 4–6 are Right (A1/B1 … A6/B6). Older cabinet
+    ids (12, 9, …) still use the legacy Code A sets when they do not map.
     """
     if not screens or len(screens) != 2:
         return 'N/A'
-    if winning_screen is None or winning_screen == 'N/A':
+    if winning_screen is None or str(winning_screen).strip().upper() in ("", "N/A", "-", "NONE"):
         return 'N/A'
+    arena = _preference_arena(winning_screen)
+    if arena in (1, 2, 3):
+        return "Left"
+    if arena in (4, 5, 6):
+        return "Right"
     try:
         # Remove any non-digit characters (e.g., 'L' suffix)
         s1 = int(re.sub(r'[^0-9]', '', screens[0]))
         s2 = int(re.sub(r'[^0-9]', '', screens[1]))
-        win = int(re.sub(r'[^0-9]', '', winning_screen))
+        win = int(re.sub(r'[^0-9]', '', str(winning_screen)))
     except (ValueError, TypeError):
         return 'N/A'
 

@@ -46,6 +46,9 @@ try:
         content_band_mask_span,
         screen_content_offset,
         screen_content_offset_y,
+        ACTION_PREFERENCE_LABEL,
+        FIRST_ACTION_PREFERENCE_LABEL,
+        preference_side_line,
     )
 except ImportError:
     CHART_CENTER_Y = 140
@@ -93,6 +96,35 @@ except ImportError:
 
     def screen_content_offset_y(screen_id):
         return 0
+
+    ACTION_PREFERENCE_LABEL = "Action Preference"
+    FIRST_ACTION_PREFERENCE_LABEL = "First Action Preference"
+
+    def preference_side_line(raw, side=""):
+        text = str(raw or "").strip()
+        low = text.lower()
+        for prefix in (
+            "first action preference",
+            "action preference",
+            "fap",
+            "fac",
+            "aep",
+            "ap",
+        ):
+            if (
+                low == prefix
+                or low.startswith(prefix + " ")
+                or low.startswith(prefix + ":")
+                or low.startswith(prefix + "-")
+            ):
+                text = text[len(prefix):].strip(" :-")
+                break
+        if text in ("", "-"):
+            side_text = str(side or "").strip()
+            if side_text in ("Left", "Right", "Left / Right"):
+                return side_text
+            return "-"
+        return text
 try:
     import simust_fields
 except ImportError:
@@ -9897,6 +9929,38 @@ def _rotation_field_slot(active_fields) -> dict:
     return slot
 
 
+def _fit_result_label(painter, text, max_width, max_height, max_point=11, min_point=8):
+    """Wrap a result name and pick the largest size that stays on the screen."""
+    words = [part for part in str(text or "").split() if part]
+    if not words:
+        return ["-"], int(min_point)
+    splits = [[" ".join(words)]]
+    if len(words) > 1:
+        for cut in range(1, len(words)):
+            splits.append([" ".join(words[:cut]), " ".join(words[cut:])])
+    if len(words) >= 3:
+        splits.append(list(words))
+    best = None
+    max_width = max(8, int(max_width))
+    max_height = max(12, int(max_height))
+    for lines in splits:
+        point = int(max_point)
+        while point >= int(min_point):
+            painter.setFont(QFont("Segoe UI", point, QFont.Bold))
+            metrics = painter.fontMetrics()
+            widest = max(metrics.width(line) for line in lines)
+            block_h = metrics.lineSpacing() * len(lines)
+            if widest <= max_width and block_h <= max_height:
+                rank = (point, -len(lines))
+                if best is None or rank > best[0]:
+                    best = (rank, lines, point)
+                break
+            point -= 1
+    if best is not None:
+        return best[1], best[2]
+    return list(words), int(min_point)
+
+
 def _result_ring_specs(panel) -> dict:
     """Screen name → ring label, center lines, and fill percent. No video."""
     if not isinstance(panel, dict):
@@ -10010,7 +10074,7 @@ def _result_ring_specs(panel) -> dict:
         fac_left = float(panel.get("fac_left") or 0.0)
     except (TypeError, ValueError):
         fac_left = 0.0
-    # Screen 3 = AP (R% / L%); screen 4 = FAP Left/Right.
+    # Screen 3 = Action Preference (R% / L%); screen 4 = First Action Preference.
     show_ap_fac = bool(panel.get("show_ap_fac") or aep_total > 0 or fac_total > 0)
     if show_ap_fac or aep_total > 0:
         ap_line = str(panel.get("aep_display") or "").strip()
@@ -10025,7 +10089,7 @@ def _result_ring_specs(panel) -> dict:
             or panel.get("slice_ap_fac")
             or "A3"
         )
-        add(ap_slice, "AP", [ap_line], aep_right if aep_total > 0 else 0.0)
+        add(ap_slice, ACTION_PREFERENCE_LABEL, [ap_line], aep_right if aep_total > 0 else 0.0)
     if show_ap_fac or fac_total > 0:
         fac_line = str(
             panel.get("fap_display") or panel.get("fac_display") or ""
@@ -10034,21 +10098,22 @@ def _result_ring_specs(panel) -> dict:
             panel.get("fap_side") or panel.get("fac_side") or ""
         ).strip()
         if not fac_line:
-            if fac_side in ("Left", "Right"):
-                fac_line = f"FAP {fac_side}"
+            if fac_side in ("Left", "Right", "Left / Right"):
+                fac_line = fac_side
             elif fac_total > 0 and fac_right > fac_left:
-                fac_line = "FAP Right"
+                fac_line = "Right"
             elif fac_total > 0 and fac_left > fac_right:
-                fac_line = "FAP Left"
+                fac_line = "Left"
             elif fac_total > 0:
-                fac_line = "FAP Left / Right"
+                fac_line = "Left / Right"
             else:
-                fac_line = "FAP -"
+                fac_line = "-"
+        fac_line = preference_side_line(fac_line, fac_side)
         fac_fill = 100.0 if fac_side == "Right" or (fac_total > 0 and fac_right > fac_left) else (
             0.0 if fac_side == "Left" or (fac_total > 0 and fac_left > fac_right) else 50.0
         )
         fac_slice = panel.get("slice_fac") or panel.get("slice_fap") or "A4"
-        add(fac_slice, "FAP", [fac_line], fac_fill)
+        add(fac_slice, FIRST_ACTION_PREFERENCE_LABEL, [fac_line], fac_fill)
     return specs
 
 
@@ -14354,18 +14419,21 @@ class ResultsOverlay(QtWidgets.QWidget):
                 fac_name = str((panel or {}).get("slice_fac") or f"{fid}4").strip()
                 if ap_name and ap_name not in specs:
                     specs[ap_name] = {
-                        "label": "AP",
+                        "label": ACTION_PREFERENCE_LABEL,
                         "lines": [str((panel or {}).get("aep_display") or "R0% / L0%")],
                         "percent": float((panel or {}).get("aep_right") or 0.0),
                     }
                 if fac_name and fac_name not in specs:
                     specs[fac_name] = {
-                        "label": "FAP",
+                        "label": FIRST_ACTION_PREFERENCE_LABEL,
                         "lines": [
-                            str(
+                            preference_side_line(
                                 (panel or {}).get("fap_display")
                                 or (panel or {}).get("fac_display")
-                                or "FAP -"
+                                or "",
+                                (panel or {}).get("fap_side")
+                                or (panel or {}).get("fac_side")
+                                or "",
                             )
                         ],
                         "percent": 50.0,
@@ -14449,13 +14517,8 @@ class ResultsOverlay(QtWidgets.QWidget):
                 label = str(spec.get("label") or "")
                 text_color = self._level_fg(_field_for_screen(slice_num))
                 painter.setPen(text_color)
-                # AP "R33% / L67%" is wide — start smaller and shrink to ring width.
-                if label == "AP":
-                    point = 10
-                elif label in ("FAP", "FAC"):
-                    point = 11
-                else:
-                    point = 12 if len(lines) > 1 else 16
+                # Wide values such as "R33% / L67%" start smaller and shrink to the ring.
+                point = 12 if len(lines) > 1 or any(len(str(line)) > 8 for line in lines) else 16
                 max_w = max(8, int(2 * radius * 0.78))
                 font = QFont("Segoe UI", point, QFont.Bold)
                 metrics = painter.fontMetrics()
@@ -14474,17 +14537,35 @@ class ResultsOverlay(QtWidgets.QWidget):
                 for n, line in enumerate(lines):
                     tw = metrics.width(str(line))
                     painter.drawText(cx - tw // 2, y0 + n * spacing, str(line))
+                label_bottom = cy + radius + 18
                 if label:
                     painter.setPen(text_color)
-                    label_point = 9 if label in ("AP", "FAP", "FAC") else 11
+                    max_label_w = max(24, int(rect.width()) - 8)
+                    label_top = cy + radius + 14
+                    label_room = max(18, h - 6 - label_top)
+                    long_name = label in (
+                        ACTION_PREFERENCE_LABEL,
+                        FIRST_ACTION_PREFERENCE_LABEL,
+                    )
+                    label_lines, label_point = _fit_result_label(
+                        painter,
+                        label,
+                        max_label_w,
+                        label_room,
+                        max_point=15 if long_name else 11,
+                    )
                     painter.setFont(QFont("Segoe UI", label_point, QFont.Bold))
                     label_metrics = painter.fontMetrics()
-                    ly = cy + radius + 28
-                    painter.drawText(
-                        cx - label_metrics.width(label) // 2,
-                        ly,
-                        label,
-                    )
+                    label_spacing = max(1, label_metrics.lineSpacing())
+                    ly = label_top + label_metrics.ascent()
+                    for line in label_lines:
+                        painter.drawText(
+                            cx - label_metrics.width(line) // 2,
+                            ly,
+                            line,
+                        )
+                        ly += label_spacing
+                    label_bottom = ly - label_spacing + label_metrics.descent() + 6
                 hint = str(spec.get("hint") or "").strip()
                 if hint:
                     painter.setPen(text_color)
@@ -14499,7 +14580,7 @@ class ResultsOverlay(QtWidgets.QWidget):
                         hint_font = QFont("Segoe UI", hint_point, QFont.Bold)
                     painter.setFont(hint_font)
                     hm = painter.fontMetrics()
-                    hy = cy + radius + (52 if label else 28)
+                    hy = max(cy + radius + 28, label_bottom)
                     painter.drawText(cx - hm.width(hint) // 2, hy, hint)
             painter.setClipping(False)
 
@@ -20836,7 +20917,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                     out["aep_display"] = "R0% / L0%"
             if not str(out.get("fac_display") or "").strip():
                 side = str(out.get("fac_side") or "").strip()
-                fap_line = f"FAP {side}" if side in ("Left", "Right") else "FAP -"
+                fap_line = side if side in ("Left", "Right", "Left / Right") else "-"
                 out["fac_display"] = fap_line
                 out["fap_display"] = fap_line
         return out

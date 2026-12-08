@@ -7074,15 +7074,20 @@ def compute_action_efficiency(action_type: str,
 # ---------- AEP Orientation ----------
 def get_aep_orientation(screens: List[str], winning_screen: Optional[str]) -> str:
     """
-    Returns 'Right' or 'Left' based on the AEP rules (Code A).
+    Returns 'Right' or 'Left'. Arenas 1–3 are Left, 4–6 are Right.
     """
     if not screens or len(screens) != 2:
         return 'N/A'
-    if winning_screen is None or winning_screen == 'N/A':
+    if winning_screen is None or str(winning_screen).strip().upper() in ("", "N/A", "-", "NONE"):
         return 'N/A'
+    arena = _arena_screen_index(winning_screen, screens=screens)
+    if arena in (1, 2, 3):
+        return "Left"
+    if arena in (4, 5, 6):
+        return "Right"
     try:
-        s1, s2 = [int(s) for s in screens]
-        win = int(winning_screen)
+        s1, s2 = [int(re.sub(r"[^0-9]", "", str(s))) for s in screens]
+        win = int(re.sub(r"[^0-9]", "", str(winning_screen)))
     except (ValueError, TypeError):
         return 'N/A'
 
@@ -7256,16 +7261,16 @@ def _rl_pct_display(right_pct: float, left_pct: float) -> str:
 
 
 def _fac_side_display(fac_left_count: int, fac_right_count: int) -> str:
-    """FAP result text: Left or Right (majority across tests)."""
+    """First Action Preference text: Left or Right (majority across tests)."""
     left_n = int(fac_left_count or 0)
     right_n = int(fac_right_count or 0)
     if left_n <= 0 and right_n <= 0:
         return ""
     if left_n > right_n:
-        return "FAP Left"
+        return "Left"
     if right_n > left_n:
-        return "FAP Right"
-    return "FAP Left / Right"
+        return "Right"
+    return "Left / Right"
 
 
 def compute_aep_fac_from_results(results_list) -> dict:
@@ -7308,10 +7313,19 @@ def compute_aep_fac_from_results(results_list) -> dict:
             if not _row_is_ap_action(row):
                 continue
             side = _row_ap_side(row, correct_only=True)
-            if side:
-                break
-            # First AP action existed but was not Correct — no FAP for this test.
-            side = ""
+            if not side:
+                # A Correct finish often keeps winning_screen=N/A. The aimed
+                # goal is the first dual screen; without it the ring stays "-".
+                result = str(row.get("result") or row.get("Result") or "").strip().lower()
+                screens = _row_screens_list(row)
+                stored = str(row.get("aep") or row.get("AEP") or "").strip()
+                if result in ("correct", "late") and screens:
+                    aimed = dict(row)
+                    aimed["winning_screen"] = screens[0]
+                    aimed["result"] = "Correct"
+                    side = _row_ap_side(aimed, correct_only=True)
+                if not side and stored in ("Left", "Right"):
+                    side = stored
             break
         if side == "Left":
             fac_left += 1
@@ -7336,7 +7350,7 @@ def compute_aep_fac_from_results(results_list) -> dict:
     show_ap_fac = bool(aep_total > 0 or fac_total > 0 or ap_actions > 0)
     fac_display = (
         _fac_side_display(fac_left, fac_right)
-        or ("FAP -" if show_ap_fac else "")
+        or ("-" if show_ap_fac else "")
     )
     return {
         "aep_left": float(aep_left_pct),
@@ -8244,19 +8258,19 @@ def build_results_ring_panel(metrics, field="A"):
     fac_side = str(metrics.get("fac_side") or "").strip()
     fac_display = str(metrics.get("fac_display") or "").strip()
     if not fac_display and fac_total > 0:
-        if fac_side in ("Left", "Right"):
-            fac_display = f"FAP {fac_side}"
+        if fac_side in ("Left", "Right", "Left / Right"):
+            fac_display = fac_side
         elif fac_right > fac_left:
-            fac_display = "FAP Right"
+            fac_display = "Right"
             fac_side = "Right"
         elif fac_left > fac_right:
-            fac_display = "FAP Left"
+            fac_display = "Left"
             fac_side = "Left"
         else:
-            fac_display = "FAP Left / Right"
+            fac_display = "Left / Right"
             fac_side = "Left / Right"
     if not fac_display and show_ap_fac:
-        fac_display = "FAP -"
+        fac_display = "-"
     default_ap = "B3" if fid == "B" else "A3"
     default_fac = "B4" if fid == "B" else "A4"
     return {

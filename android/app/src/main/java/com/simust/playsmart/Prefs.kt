@@ -146,7 +146,7 @@ object Prefs {
             .replace(Regex("""&v=[^&]*"""), "")
             .replace(Regex("""\?v=[^&]*&"""), "?")
             .replace(Regex("""\?v=[^&]*$"""), "")
-        out += if (out.contains("?")) "&v=2.23" else "?v=2.23"
+        out += if (out.contains("?")) "&v=2.24" else "?v=2.24"
         return out
     }
 }

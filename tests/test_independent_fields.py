@@ -933,11 +933,11 @@ class ResultRingTests(unittest.TestCase):
             "fac_side": "Right",
             "fac_display": "FAC Right",
         })
-        self.assertEqual(specs["A3"]["label"], "AP")
+        self.assertEqual(specs["A3"]["label"], "Action Preference")
         self.assertEqual(specs["A3"]["lines"], ["R75% / L25%"])
         self.assertAlmostEqual(specs["A3"]["percent"], 75.0)
-        self.assertEqual(specs["A4"]["label"], "FAC")
-        self.assertEqual(specs["A4"]["lines"], ["FAC Right"])
+        self.assertEqual(specs["A4"]["label"], "First Action Preference")
+        self.assertEqual(specs["A4"]["lines"], ["Right"])
         plain = player._result_ring_specs({
             "slice_aet": "B1",
             "slice_acc": "B2",

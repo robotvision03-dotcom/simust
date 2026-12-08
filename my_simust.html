@@ -940,6 +940,15 @@
             border-top: 1px solid var(--line);
             padding-top: 10px;
         }
+        .player-results-grid .aep-fac-block small {
+            white-space: normal;
+            overflow: visible;
+            text-overflow: clip;
+            letter-spacing: 0.01em;
+            font-size: 0.68rem;
+            line-height: 1.2;
+            text-transform: none;
+        }
         .player-results-grid article:hover {
             background: #10243f;
         }
@@ -6055,27 +6064,58 @@
                     aepRight = aepRightCount / aepGoalCount * 100;
                     aepLeft = aepLeftCount / aepGoalCount * 100;
                 }
+                function portalScreens(screens) {
+                    if (!screens) return [];
+                    if (Array.isArray(screens)) return screens;
+                    return String(screens).split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+                }
+                function portalSide(raw) {
+                    var text = String(raw || '').trim();
+                    if (!text) return '';
+                    var upper = text.toUpperCase();
+                    if (upper === 'N/A' || upper === '-' || upper === '—' || upper === 'NONE') return '';
+                    if ((upper.endsWith('L') || upper.endsWith('R')) && upper.length >= 2 && /[0-9]/.test(upper.charAt(upper.length - 2))) {
+                        upper = upper.slice(0, -1);
+                    }
+                    var named = upper.match(/^[AB]([1-6])$/);
+                    if (named) return parseInt(named[1], 10) <= 3 ? 'Left' : 'Right';
+                    var digits = upper.replace(/[^0-9]/g, '');
+                    if (!digits) return '';
+                    var num = parseInt(digits, 10);
+                    if (num >= 1 && num <= 6) return num <= 3 ? 'Left' : 'Right';
+                    if ({ 5: 1, 6: 1, 7: 1, 12: 1, 13: 1, 14: 1 }[num]) return 'Left';
+                    if ({ 2: 1, 3: 1, 4: 1, 9: 1, 10: 1, 11: 1 }[num]) return 'Right';
+                    return '';
+                }
                 var videoGroups = {};
                 actions.forEach(function(a, idx) {
                     var vid = a.video_index || Math.floor(idx / 4) + 1;
                     if (!videoGroups[vid]) videoGroups[vid] = [];
-                    videoGroups[vid].push({ _idx: idx, screens: a.screens || [], aep: a.aep || 'N/A' });
+                    videoGroups[vid].push(Object.assign({}, a, { _idx: idx }));
                 });
                 var facR = 0,
                     facL = 0,
                     facT = 0;
                 Object.keys(videoGroups).forEach(function(vid) {
-                    var group = videoGroups[vid];
-                    if (group.length === 0) return;
-                    group.sort(function(a, b) { return (a._idx || 0) - (b._idx || 0); });
-                    var first = group[0];
-                    var screens = first.screens || [];
-                    if (screens.length === 2) {
-                        var aep = first.aep || 'N/A';
-                        if (aep === 'Right') { facR++;
-                            facT++; } else if (aep === 'Left') { facL++;
-                            facT++; }
+                    var group = videoGroups[vid].slice().sort(function(a, b) {
+                        return (a._idx || 0) - (b._idx || 0);
+                    });
+                    var side = '';
+                    for (var gi = 0; gi < group.length; gi++) {
+                        var row = group[gi];
+                        var screens = portalScreens(row.screens);
+                        if (!(row.aep_dual_pass || row.ap_action || screens.length === 2)) continue;
+                        side = portalSide(row.winning_screen);
+                        if (!side && (row.aep === 'Left' || row.aep === 'Right')) side = row.aep;
+                        if (!side) {
+                            var result = String(row.result || '').toLowerCase();
+                            if (result === 'correct' || result === 'late' || !result) side = portalSide(screens[0]);
+                        }
+                        break;
                     }
+                    if (side === 'Right') { facR++;
+                        facT++; } else if (side === 'Left') { facL++;
+                        facT++; }
                 });
                 var facRightPct = facT > 0 ? (facR / facT * 100) : 0;
                 var facLeftPct = facT > 0 ? (facL / facT * 100) : 0;
@@ -6266,12 +6306,12 @@
 
                     var stackedCol = '<article class="aep-fac-col">' +
                         '<div class="aep-fac-block">' +
-                            '<small>AEP</small>' +
+                            '<small>Action Preference</small>' +
                             '<strong><span class="num-ltr">' + aepValue + '</span></strong>' +
                             '<span>' + (totalGoals > 0 ? (totalGoals + ' goals') : 'No data') + '</span>' +
                         '</div>' +
                         '<div class="aep-fac-block">' +
-                            '<small>FAC</small>' +
+                            '<small>First Action Preference</small>' +
                             '<strong><span class="num-ltr">' + facValue + '</span></strong>' +
                             '<span>' + (facTotal > 0 ? ('(' + facTotal + ' first actions)') : 'No data') + '</span>' +
                         '</div>' +

@@ -195,6 +195,45 @@ def screen_content_offset_y(screen_id) -> int:
         return 0
 
 
+ACTION_PREFERENCE_LABEL = "Action Preference"
+FIRST_ACTION_PREFERENCE_LABEL = "First Action Preference"
+
+# Longer tokens first so "aep" is not treated as "ap".
+_PREFERENCE_PREFIXES = (
+    "first action preference",
+    "action preference",
+    "fap",
+    "fac",
+    "aep",
+    "ap",
+)
+
+
+def preference_side_line(raw, side="") -> str:
+    """Value drawn inside the preference ring: Left, Right, or a dash.
+
+    Older panels stored ``FAP Left`` / ``FAC Right``. The ring label already
+    says the full name, so the center line keeps only the side.
+    """
+    text = str(raw or "").strip()
+    low = text.lower()
+    for prefix in _PREFERENCE_PREFIXES:
+        if (
+            low == prefix
+            or low.startswith(prefix + " ")
+            or low.startswith(prefix + ":")
+            or low.startswith(prefix + "-")
+        ):
+            text = text[len(prefix):].strip(" :-")
+            break
+    if text in ("", "-"):
+        side_text = str(side or "").strip()
+        if side_text in ("Left", "Right", "Left / Right"):
+            return side_text
+        return "-"
+    return text
+
+
 def screen_number(screen_id) -> str:
     """The 1–6 name shown on that field. A3 and B3 both display as 3."""
     text = str(screen_id or "")
