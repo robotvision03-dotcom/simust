@@ -324,7 +324,7 @@
         .auto-badge { background: var(--green); color: #07111f; border-radius: 6px; padding: 2px 8px; font-size: 10px; font-weight: 800; margin-inline-start: 8px; animation: pulse 1s infinite; }
         .metric-ring { background: var(--portal-panel); border-radius: 8px; border: 1px solid var(--line); padding: 14px 10px 10px 10px; text-align: center; transition: background 0.15s; display: flex; flex-direction: column; align-items: center; }
         .metric-ring:hover { background: #10243f; }
-        .metric-ring .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #9ca3af; margin-bottom: 4px; font-weight: 700; }
+        .metric-ring .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.3px; color: #9ca3af; margin-bottom: 4px; font-weight: 700; white-space: normal; line-height: 1.25; }
         .metric-ring .value { font-size: 22px; font-weight: 800; }
         .metric-ring .sub { font-size: 11px; color: #8090a5; }
         .ring-chart-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; }
@@ -1122,7 +1122,7 @@
             }, [rightPct, leftPct]);
             return React.createElement('div', { className: "ring-chart-wrapper" },
                 React.createElement('canvas', { ref: canvasRef, width: 63, height: 63, style: { maxWidth: 63, maxHeight: 63 } }),
-                React.createElement('div', { className: "text-xs font-bold mt-1" }, 'AEP'),
+                React.createElement('div', { className: "text-xs font-bold mt-1", style: { whiteSpace: 'normal', lineHeight: '1.2', maxWidth: '120px' } }, 'Action Preference'),
                 React.createElement('div', { className: "text-xs text-gray-400" },
                     "R " + rightPct.toFixed(0) + "% / L " + leftPct.toFixed(0) + "%"
                 ),
@@ -2634,11 +2634,13 @@
                         React.createElement('thead', null,
                             React.createElement('tr', null,
                                 ['Series ID', 'Action', 'Screens', 'Result', 'Winning Screen', 'Session Dur (s)',
-                                    'AEP', 'FAP', 'AE'
+                                    'Action Preference', 'First Action Preference', 'AE'
                                 ].map(function(h) {
+                                    var longName = h.indexOf('Preference') !== -1;
                                     return React.createElement('th', {
                                         key: h,
-                                        dir: typeof simustTextDir === 'function' ? simustTextDir(h) : 'auto'
+                                        dir: typeof simustTextDir === 'function' ? simustTextDir(h) : 'auto',
+                                        style: longName ? { whiteSpace: 'normal', lineHeight: '1.25', maxWidth: '96px' } : null
                                     }, h);
                                 })
                             )
@@ -2795,8 +2797,8 @@
             var facRightPct = facTotal > 0 ? (facRight / facTotal * 100) : 0;
             var facLeftPct = facTotal > 0 ? (facLeft / facTotal * 100) : 0;
             var facDisplay = facTotal > 0 ?
-                "FAP: R " + facRightPct.toFixed(0) + "% / L " + facLeftPct.toFixed(0) + "%" :
-                'FAP: No data';
+                "R " + facRightPct.toFixed(0) + "% / L " + facLeftPct.toFixed(0) + "%" :
+                '';
 
             var aetColor = avgFinishingTime > 0 ?
                 (aetPercent >= 50 ? 'text-green-400' : aetPercent >= 25 ? 'text-yellow-400' :
@@ -2849,7 +2851,7 @@
                         React.createElement(MetricRingChart, { value: aac, color: '#2ecc71', label: '', sub: '' })
                     ),
                     React.createElement('div', { className: "metric-ring" },
-                        React.createElement('div', { className: "label" }, "AEP (Left / Right)"),
+                        React.createElement('div', { className: "label" }, "Action Preference"),
                         React.createElement('div', { className: "value text-sm" },
                             React.createElement('span', { className: "text-blue-400" }, leftPct.toFixed(0) +
                                 "%"),
@@ -2896,7 +2898,7 @@
                 facTotal > 0 ?
                 React.createElement('div', { className: "panel p-3 text-center mb-4" },
                     React.createElement('div', { className: "text-gray-400 text-xs uppercase" },
-                        "First Action Preference (FAP)"),
+                        "First Action Preference"),
                     React.createElement('div', { className: "text-lg font-bold" },
                         React.createElement('span', { className: "text-red-400" }, facRightPct.toFixed(0) +
                             "% Right"),
@@ -7060,6 +7062,9 @@
                     selectedPlayersAreReserved(playerA && playerA.id, playerB && playerB.id);
                 // Any selected field without a live booking must use admin/coach password.
                 var useAdminTest = !reservedPlay && (needsAdminA || needsAdminB || !!adminTestPlay);
+                var staffWithPassword = (role === 'admin' || role === 'coach' || role === 'manager')
+                    && !!String(adminTestPass || '').trim();
+                if (staffWithPassword) useAdminTest = true;
                 if (!playerA && !playerB) {
                     setError("Please select a Field A and/or Field B player first");
                     setTimeout(function() { setError(""); }, 3000);
@@ -8279,6 +8284,8 @@
                 if (!playerId || !level) return false;
                 if (levelNeedsSubdirectory(level) && !sub) return false;
                 var passOk = !!String(adminTestPass || '').trim();
+                var staffWithPassword = (role === 'admin' || role === 'coach' || role === 'manager') && passOk;
+                if (staffWithPassword) return true;
                 // No reservation: password alone arms Realtime Play (checkbox optional).
                 if (fieldNeedsAdminPassword(fid)) {
                     return passOk;
@@ -8302,6 +8309,14 @@
                 var ready = fieldPlayReady(fid);
                 var fieldRunning = !!(runningFields && runningFields[fid]);
                 var playLabel = fieldRunning ? t("playing") : t("realtimePlay");
+                var staffOpenTests = (role === 'admin' || role === 'coach' || role === 'manager')
+                    && !!String(adminTestPass || '').trim();
+                var menuLevels = staffOpenTests
+                    ? allLevels.map(function(lvl) { return lvl.id; })
+                    : (isB ? unlockedLevelsB : unlockedLevels);
+                var menuPlaylists = staffOpenTests
+                    ? (LEVEL_SUBDIRS['L00-Foundation'] || []).slice()
+                    : (isB ? unlockedPlaylistsB : unlockedPlaylists);
                 return React.createElement('section', {
                     className: "field-region field-region-" + fid.toLowerCase()
                 },
@@ -8326,8 +8341,8 @@
                         onNewPlayerChange: setNewPlayer,
                         getSelectedPlayer: getSelectedPlayerB,
                         allLevels: allLevels,
-                        unlockedLevels: unlockedLevelsB,
-                        unlockedPlaylists: unlockedPlaylistsB,
+                        unlockedLevels: menuLevels,
+                        unlockedPlaylists: menuPlaylists,
                         sessionCredits: sessionCreditsB,
                         eligibleLevels: eligibleLevelsB,
                         completedLevels: completedLevelsB,
@@ -8372,8 +8387,8 @@
                         onNewPlayerChange: setNewPlayer,
                         getSelectedPlayer: getSelectedPlayer,
                         allLevels: allLevels,
-                        unlockedLevels: unlockedLevels,
-                        unlockedPlaylists: unlockedPlaylists,
+                        unlockedLevels: menuLevels,
+                        unlockedPlaylists: menuPlaylists,
                         sessionCredits: sessionCredits,
                         eligibleLevels: eligibleLevels,
                         completedLevels: completedLevels,

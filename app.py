@@ -1127,6 +1127,42 @@ def booking_play_deadline_info(player_id: str, field: str = "A", now: Optional[d
     }
 
 
+def _play_override_flags(data: dict, users: dict):
+    """Admin/coach password or a signed-in remote staff member.
+
+    The public site verifies the password the operator typed. The lab must
+    honor that, because the lab copy of the admin password can differ.
+    Returns (admin_test_override, remote_staff). Override skips both the
+    level lock and the reservation window. Staff alone skips only the window.
+    """
+    admin_password = str(
+        (data or {}).get("admin_password") or (data or {}).get("adminPassword") or ""
+    ).strip()
+    host_admin_ok = bool((data or {}).get("_remote") and (data or {}).get("_host_admin_ok"))
+    if ((data or {}).get("admin_test") or admin_password) and not admin_password and not host_admin_ok:
+        raise HTTPException(401, "Enter the admin password to start a test play.")
+    admin_test_override = False
+    if host_admin_ok:
+        admin_test_override = True
+    elif admin_password:
+        if not _verify_operator_override_password(users, admin_password):
+            raise HTTPException(401, "Password is not correct")
+        admin_test_override = True
+    remote_staff = False
+    if (data or {}).get("_remote"):
+        remote_role = str((data or {}).get("_remote_role") or "").strip().lower()
+        actor = str((data or {}).get("_remote_actor") or "").strip()
+        if not remote_role and actor:
+            remote_role = str((users.get(actor) or {}).get("role") or "").strip().lower()
+        remote_staff = remote_role in RESERVATION_STAFF_ROLES
+        if remote_staff:
+            logger.info(
+                "Remote operator %s is staff; starting without a live booking window",
+                actor or remote_role,
+            )
+    return admin_test_override, remote_staff
+
+
 def require_active_booking_for_play(player_id: str, field: str = "A", now: Optional[datetime] = None) -> dict:
     """Raise 403 unless the player has a live scheduled booking on this field."""
     field_id = _reservation_field_id(field)
@@ -3834,26 +3870,7 @@ async def start_realtime_playback(req: Request):
             score_field = play_slots[0][1]
 
         users = load_users()
-        admin_password = str(
-            data.get("admin_password") or data.get("adminPassword") or ""
-        ).strip()
-        admin_test_override = False
-        if data.get("admin_test") and not admin_password:
-            raise HTTPException(401, "Enter the admin password to start a test play.")
-        if admin_password:
-            if not _verify_operator_override_password(users, admin_password):
-                raise HTTPException(401, "Password is not correct")
-            admin_test_override = True
-        remote_actor = str(data.get("_remote_actor") or "").strip()
-        remote_staff = False
-        if data.get("_remote") and remote_actor:
-            remote_role = str((users.get(remote_actor) or {}).get("role") or "").strip().lower()
-            remote_staff = remote_role in RESERVATION_STAFF_ROLES
-        if remote_staff:
-            logger.info(
-                "Remote operator %s is staff; starting without a live booking window",
-                remote_actor,
-            )
+        admin_test_override, remote_staff = _play_override_flags(data, users)
 
         resolved_slots = []
         for pid, fid, entry in play_slots:
@@ -4587,16 +4604,7 @@ async def join_realtime_field(req: Request):
         raise HTTPException(400, "Choose a player for this field")
     sub = str(data.get("subdirectory") or "").strip()
     users = load_users()
-    admin_password = str(
-        data.get("admin_password") or data.get("adminPassword") or ""
-    ).strip()
-    admin_test_override = False
-    if data.get("admin_test") or admin_password:
-        if not admin_password:
-            raise HTTPException(401, "Enter the admin password to start a test play.")
-        if not _verify_operator_override_password(users, admin_password):
-            raise HTTPException(401, "Password is not correct")
-        admin_test_override = True
+    admin_test_override, remote_staff = _play_override_flags(data, users)
     if player_id not in users:
         raise HTTPException(404, f"Player not found: {player_id}")
     if not admin_test_override:
@@ -4604,7 +4612,8 @@ async def join_realtime_field(req: Request):
         ok, reason = simust_progress.can_play(progress, level_id, sub)
         if not ok:
             raise HTTPException(403, f"{player_id}: {reason}")
-        require_active_booking_for_play(player_id, fid)
+        if not remote_staff:
+            require_active_booking_for_play(player_id, fid)
     directory = _join_field_directory(level_id, sub)
     path = os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json")
     try:
@@ -11121,6 +11130,16 @@ async def remote_command(request: Request):
         raise HTTPException(400, "Invalid JSON")
     action = (data.get("action") or data.get("path") or "").strip().lstrip("/")
     payload = dict(data.get("payload") or {})
+    for stamped in ("_remote", "_remote_actor", "_remote_role", "_host_admin_ok", "_queued_at", "_queued_ts"):
+        payload.pop(stamped, None)
+    if action in ("start-realtime-playback", "join-realtime-field") and role in RESERVATION_STAFF_ROLES:
+        payload["_remote_role"] = role
+        admin_password = str(payload.get("admin_password") or payload.get("adminPassword") or "").strip()
+        if admin_password:
+            if not _verify_operator_override_password(load_users(), admin_password):
+                raise HTTPException(401, "Password is not correct")
+            payload["admin_test"] = True
+            payload["_host_admin_ok"] = True
     if action in REMOTE_STAFF_ONLY_ACTIONS and role not in RESERVATION_STAFF_ROLES:
         raise HTTPException(403, "Only coach, manager, or admin can run lab operator commands")
     if role == "player" and action == "start-realtime-playback":
