@@ -5068,16 +5068,54 @@
                 return open + '<path fill="currentColor" d="M12 7h-1V5.2a3 3 0 0 0-6 0V7H4.5A1.5 1.5 0 0 0 3 8.5v5A1.5 1.5 0 0 0 4.5 15h7A1.5 1.5 0 0 0 13 13.5v-5A1.5 1.5 0 0 0 12 7zM6.5 5.2a1.5 1.5 0 0 1 3 0V7h-3z"/>' + close;
             }
 
+            function isRemovedCogfitLevel(levelId) {
+                var text = String(levelId || '');
+                return text.indexOf('Elders') !== -1 || text.toUpperCase().indexOf('COGFIT') !== -1;
+            }
+
+            function sanitizeProgress(progress) {
+                var src = progress || {};
+                var unlocked = (src.unlocked_levels || []).filter(function(id) {
+                    return !isRemovedCogfitLevel(id);
+                });
+                var completed = (src.completed_levels || []).filter(function(id) {
+                    return !isRemovedCogfitLevel(id);
+                });
+                if (unlocked.indexOf('L00-Foundation') === -1) unlocked = ['L00-Foundation'].concat(unlocked);
+                var current = String(src.current_level || 'L00-Foundation');
+                if (isRemovedCogfitLevel(current) || unlocked.indexOf(current) === -1) {
+                    // Prefer the highest unlocked football set still on the ladder.
+                    current = 'L00-Foundation';
+                    for (var i = ALL_LEVELS.length - 1; i >= 0; i--) {
+                        if (unlocked.indexOf(ALL_LEVELS[i]) !== -1) {
+                            current = ALL_LEVELS[i];
+                            break;
+                        }
+                    }
+                }
+                return Object.assign({}, src, {
+                    unlocked_levels: unlocked,
+                    completed_levels: completed,
+                    current_level: current
+                });
+            }
+
             function mainLevelFloorCount(mainId) {
                 var count = 0;
+                var found = false;
                 for (var i = 0; i < ALL_LEVELS.length; i++) {
-                    if (getMainLevelId(ALL_LEVELS[i]) === mainId) break;
+                    if (getMainLevelId(ALL_LEVELS[i]) === mainId) {
+                        found = true;
+                        break;
+                    }
                     count++;
                 }
-                return count;
+                // Unknown / removed bands (old COGFIT) must not count as 100%.
+                return found ? count : 0;
             }
 
             function developmentProgressUnits(progress) {
+                progress = sanitizeProgress(progress);
                 var completed = progress.completed_levels || [];
                 var done = {};
                 for (var i = 0; i < completed.length; i++) done[completed[i]] = true;
@@ -5098,7 +5136,7 @@
                     }
                 }
                 // Floor for the shown main level; never below day-one of that level.
-                // e.g. Activated starts at 26/126 (~20.6%).
+                // Unknown ids stay at 0 so a new Foundation player is not 100%.
                 var atLeast = floor;
                 if (currentIdx >= 0) atLeast = Math.max(atLeast, currentIdx);
                 return Math.max(atLeast, completedCount);
@@ -5115,22 +5153,17 @@
                     return fb || key;
                 };
 
+                progress = sanitizeProgress(progress);
                 var completed = progress.completed_levels || [];
-                // Latest unlocked set is the player's CURRENT DEVELOPMENT LEVEL.
+                // Use the saved current development level (not a stale COGFIT unlock).
                 var current = progress.current_level || "L00-Foundation";
-                var unlocked = progress.unlocked_levels || [];
-                for (var ui = ALL_LEVELS.length - 1; ui >= 0; ui--) {
-                    if (unlocked.indexOf(ALL_LEVELS[ui]) !== -1 && ALL_LEVELS[ui].indexOf('L00-Foundation') !== 0) {
-                        current = ALL_LEVELS[ui];
-                        break;
-                    }
-                }
 
-                var total = ALL_LEVELS.length || 126;
-                var units = developmentProgressUnits(Object.assign({}, progress, { current_level: current }));
+                var total = ALL_LEVELS.length || 96;
+                var units = developmentProgressUnits(progress);
                 var pct = total > 0 ? Math.min(100, (units / total) * 100) : 0;
                 var currentMain = getMainLevelId(current);
                 var currentIndex = getMainLevelIndex(current);
+                if (currentIndex < 0) currentIndex = 0;
                 var colorSet = getLevelColor(current);
                 activeLevelFill = colorSet.light;
                 var subLabel = '';
@@ -5149,7 +5182,7 @@
                     subLabel = current.split('/').slice(1).join('/');
                 }
 
-                var mainName = t('levelEntry', 'Entry');
+                var mainName = t('levelFoundation', 'Foundation');
                 var description = t('levelTrackJourney', 'Track your journey through the SIMUST levels.');
                 var levelNumber = "";
                 if (currentMain === "L00-Foundation") {
@@ -6026,19 +6059,10 @@
             }
 
             function progressLevelLabel(progress) {
-                // CURRENT DEVELOPMENT LEVEL = latest unlocked set (game-save checkpoint).
-                var unlocked = (progress && progress.unlocked_levels) || [];
-                var raw = (progress && progress.current_level) || 'L00-Foundation';
-                if (unlocked.length) {
-                    for (var i = ALL_LEVELS.length - 1; i >= 0; i--) {
-                        if (unlocked.indexOf(ALL_LEVELS[i]) !== -1 && ALL_LEVELS[i].indexOf('L00-Foundation') !== 0) {
-                            raw = ALL_LEVELS[i];
-                            break;
-                        }
-                    }
-                }
-                var playlist = (progress && progress.current_playlist) || '';
-                if (!playlist && progress && progress.unlocked_playlists && progress.unlocked_playlists.length) {
+                progress = sanitizeProgress(progress);
+                var raw = progress.current_level || 'L00-Foundation';
+                var playlist = progress.current_playlist || '';
+                if (!playlist && progress.unlocked_playlists && progress.unlocked_playlists.length) {
                     var sfOrder = ['SF-30N', 'SF-60N', 'SF-110N', 'SF-180N'];
                     for (var s = sfOrder.length - 1; s >= 0; s--) {
                         if (progress.unlocked_playlists.indexOf(sfOrder[s]) !== -1) {
@@ -6047,7 +6071,7 @@
                         }
                     }
                 }
-                var name = raw;
+                var name = 'Foundation';
                 if (raw.indexOf('L00-Foundation') === 0) name = 'Foundation' + (playlist ? (' · ' + playlist) : '');
                 else if (raw.indexOf('L01-Entry') === 0) name = 'Entry' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');
                 else if (raw.indexOf('L02-Activated') === 0) name = 'Activated' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');

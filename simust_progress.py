@@ -124,30 +124,43 @@ def ensure_progress(user: Dict[str, Any]) -> Dict[str, Any]:
         progress["unlocked_playlists"] = playlists
     # COGFIT is not part of the level ladder. Drop leftover ids so a pass
     # cannot snap CURRENT back to Focus and then skip ahead.
-    levels = [
-        lvl for lvl in levels
-        if "Elders" not in str(lvl) and "COGFIT" not in str(lvl).upper()
-    ]
+    def _is_cogfit(value):
+        text = str(value or "")
+        return "Elders" in text or "COGFIT" in text.upper()
+
+    levels = [lvl for lvl in levels if not _is_cogfit(lvl)]
     progress["unlocked_levels"] = levels
     if FOUNDATION_LEVEL not in levels:
         levels.append(FOUNDATION_LEVEL)
         progress["unlocked_levels"] = levels
     progress["unlocked_levels"] = _migrate_level_list(progress.get("unlocked_levels") or [])
-    progress["completed_levels"] = _migrate_level_list(progress.get("completed_levels") or [])
-    progress["eligible_levels"] = _migrate_level_list(progress.get("eligible_levels") or [])
-    progress["manually_locked_levels"] = _migrate_level_list(
-        progress.get("manually_locked_levels") or []
-    )
+    progress["completed_levels"] = [
+        lvl for lvl in _migrate_level_list(progress.get("completed_levels") or [])
+        if not _is_cogfit(lvl)
+    ]
+    progress["eligible_levels"] = [
+        lvl for lvl in _migrate_level_list(progress.get("eligible_levels") or [])
+        if not _is_cogfit(lvl)
+    ]
+    progress["manually_locked_levels"] = [
+        lvl for lvl in _migrate_level_list(progress.get("manually_locked_levels") or [])
+        if not _is_cogfit(lvl)
+    ]
     progress["manually_locked_playlists"] = [
         str(name).strip()
         for name in (progress.get("manually_locked_playlists") or [])
         if str(name).strip()
     ]
-    progress["current_level"] = normalize_level_id(str(progress.get("current_level") or FOUNDATION_LEVEL)) or FOUNDATION_LEVEL
+    cur_raw = str(progress.get("current_level") or FOUNDATION_LEVEL)
+    if _is_cogfit(cur_raw):
+        cur_raw = FOUNDATION_LEVEL
+    progress["current_level"] = normalize_level_id(cur_raw) or FOUNDATION_LEVEL
     results = dict(progress.get("challenge_results") or {})
     if results:
         migrated = {}
         for key, value in results.items():
+            if _is_cogfit(key):
+                continue
             migrated[normalize_level_id(str(key))] = value
         progress["challenge_results"] = migrated
     if not progress.get("current_level"):
@@ -158,7 +171,7 @@ def ensure_progress(user: Dict[str, Any]) -> Dict[str, Any]:
     unlocked = {normalize_level_id(x) for x in (progress.get("unlocked_levels") or [])}
     unlocked.add(FOUNDATION_LEVEL)
     cur = normalize_level_id(str(progress.get("current_level") or FOUNDATION_LEVEL))
-    if cur not in unlocked:
+    if _is_cogfit(cur) or cur not in unlocked:
         progress["current_level"] = FOUNDATION_LEVEL
     if progress.get("current_level") == FOUNDATION_LEVEL:
         progress["current_playlist"] = highest_foundation_playlist(progress)

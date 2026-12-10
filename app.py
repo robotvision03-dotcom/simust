@@ -10602,8 +10602,10 @@ async def get_players(request: Request):
                 try:
                     with open(progress_file, 'r') as f:
                         progress = json.load(f)
-                except:
-                    pass
+                except Exception:
+                    progress = simust_progress.default_progress()
+            progress = simust_progress.ensure_progress({"progress": progress})
+            progress = simust_progress.sync_current_development_level(progress, ALL_LEVELS)
             avg_ae, avg_acc, latest_ae = compute_player_ae_acc(folder)
             session_count = 0
             try:

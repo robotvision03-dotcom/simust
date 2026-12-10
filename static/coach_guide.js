@@ -52,7 +52,7 @@
     { group: "Coach tools" },
     { id: "unlock", label: "Unlock & level-up" },
     { id: "timing", label: "Timing tables" },
-    { id: "ap-fac", label: "AP & FAP (Players)" },
+    { id: "ap-fac", label: "Action Preference & First Action Preference (Players)" },
     { id: "manual", label: "Manual Coach" },
     { id: "tips", label: "Quick tips" },
   ];
@@ -87,32 +87,32 @@
     ];
   }
 
-  /** Shared AP / FAP coach copy used on Entry / Activated / HP / Elite Players pages. */
+  /** Shared Action Preference / First Action Preference coach copy. */
   function playersApFacBlocks(opts) {
     opts = opts || {};
     var blocks = [
       {
         type: "h3",
-        text: "AP & FAP (preference rings)",
+        text: "Action Preference & First Action Preference (preference rings)",
       },
       {
         type: "p",
         text:
-          "On Players C1, some actions light two legal pass goals at once — one on the Left half (screens 1–3) and one on the Right half (screens 4–6). Play may light any of the six screens (including 3 and 4). After the test, screen 3 shows AP and screen 4 shows FAP.",
+          "On Players C1, some actions light two legal pass goals at once — one on the Left half (screens 1–3) and one on the Right half (screens 4–6). Play may light any of the six screens (including 3 and 4). After the test, screen 3 shows Action Preference and screen 4 shows First Action Preference.",
       },
       {
         type: "p",
         text:
-          "Action Preference (AP) counts which side the athlete finishes first on those dual-goal actions only (Correct). First Action Preference (FAP) is the side of the first Correct dual-goal action in each test. Screen 3 shows AP as R% / L%; screen 4 shows FAP Left or FAP Right.",
+          "Action Preference counts which side the athlete finishes first on those dual-goal actions only (Correct). First Action Preference is the side of the first Correct dual-goal action in each test. Screen 3 shows Action Preference as R% / L%; screen 4 shows First Action Preference as Left or Right.",
       },
       {
         type: "table",
-        headers: ["Set", "Dual-goal AP share", "AP seating", "Other actions"],
+        headers: ["Set", "Dual-goal Action Preference share", "Action Preference seating", "Other actions"],
         rows: [
           [
             "C1.T1–T2",
             "30% of actions (3 of 10)",
-            "AP actions first, in order",
+            "Action Preference actions first, in order",
             "Normal single-pass actions",
           ],
           [
@@ -135,7 +135,7 @@
         type: "callout",
         kind: "",
         html:
-          "<strong>Offside traps.</strong> An action is never both an offside trap and a dual-goal AP. Traps still place posts on screens 3 and 4; other HP actions fill all six screens.",
+          "<strong>Offside traps.</strong> An action is never both an offside trap and a dual-goal Action Preference. Traps still place posts on screens 3 and 4; other HP actions fill all six screens.",
       });
     }
     return blocks;
@@ -422,7 +422,7 @@
         {
           type: "p",
           text:
-            "5 tests × 10 actions. Always 4 lit screens per field. On most actions, kick only the single pass image — opponents / teammates are distractors. On a share of actions, two pass goals light at once (pass + pass-copy on opposite halves) so we can measure Left vs Right preference (AP / FAP).",
+            "5 tests × 10 actions. Always 4 lit screens per field. On most actions, kick only the single pass image — opponents / teammates are distractors. On a share of actions, two pass goals light at once (pass + pass-copy on opposite halves) so we can measure Left vs Right preference (Action Preference / First Action Preference).",
         },
         {
           type: "table",
@@ -430,7 +430,7 @@
           rows: [
             [
               "C1.T1–T2",
-              "4 lit screens; AP actions first in order",
+              "4 lit screens; Action Preference actions first in order",
               "30% of actions — pass + pass-copy",
             ],
             [
@@ -519,7 +519,7 @@
       kicker: "L02 · Activated",
       title: "Activated band",
       lead:
-        "Activated adds dual-goal AP/FAP preference work and odd-one-out thinking while keeping Entry-style timing. Pass-left / pass-right side goals stay on Elite only.",
+        "Activated adds dual-goal Action Preference / First Action Preference work and odd-one-out thinking while keeping Entry-style timing. Pass-left / pass-right side goals stay on Elite only.",
       blocks: [
         {
           type: "h2",
@@ -604,7 +604,7 @@
       kicker: "L03 · High Performance",
       title: "High Performance band",
       lead:
-        "HP raises clutter, mixes dual-goal AP/FAP with offside-trap pictures, and introduces Sum — encode a red reference, then find two numbers that add to it. No pass-left / pass-right on HP.",
+        "HP raises clutter, mixes dual-goal Action Preference / First Action Preference with offside-trap pictures, and introduces Sum — encode a red reference, then find two numbers that add to it. No pass-left / pass-right on HP.",
       blocks: [
         {
           type: "h2",
@@ -720,7 +720,7 @@
   function pageApFac() {
     return {
       kicker: "Players metrics",
-      title: "AP & FAP",
+      title: "Action Preference & First Action Preference",
       lead:
         "Action Preference and First Action Preference measure Left vs Right finishing choice on dual-goal Players actions (Entry, Activated, High Performance, and Elite C1).",
       blocks: [
@@ -731,18 +731,18 @@
         {
           type: "p",
           text:
-            "On a dual-goal AP action, two legal pass pictures light at once — one on the Left half (arena screens 1–3) and one on the Right half (4–6). Any of the six screens may light during play. Either goal is Correct; we record which side they finish first.",
+            "On a dual-goal Action Preference action, two legal pass pictures light at once — one on the Left half (arena screens 1–3) and one on the Right half (4–6). Any of the six screens may light during play. Either goal is Correct; we record which side they finish first.",
         },
         {
           type: "h2",
-          text: "How much AP per test",
+          text: "How much Action Preference per test",
         },
         {
           type: "table",
-          headers: ["Players set", "Dual-goal AP", "Seating", "Lit screens"],
+          headers: ["Players set", "Dual-goal Action Preference", "Seating", "Lit screens"],
           rows: [
-            ["C1.T1–T2", "30% (3 of 10)", "AP first, in order", "Entry 4 · Activated 5 · HP 6"],
-            ["C1.T3–T5", "50% (5 of 10)", "AP shuffled", "Entry 4 · Activated 5 · HP 6"],
+            ["C1.T1–T2", "30% (3 of 10)", "Action Preference first, in order", "Entry 4 · Activated 5 · HP 6"],
+            ["C1.T3–T5", "50% (5 of 10)", "Action Preference shuffled", "Entry 4 · Activated 5 · HP 6"],
           ],
         },
         {
@@ -755,13 +755,13 @@
           rows: [
             [
               "3",
-              "AP (Action Preference)",
+              "Action Preference",
               "Among Correct dual-goal finishes: share that went Right vs Left — shown as R% / L%",
             ],
             [
               "4",
-              "FAP (First Action Preference)",
-              "Per test, the side of the first dual-goal action that was Correct — FAP Left or FAP Right",
+              "First Action Preference",
+              "Per test, the side of the first dual-goal action that was Correct — Left or Right",
             ],
           ],
         },
@@ -769,12 +769,12 @@
           type: "callout",
           kind: "tip",
           html:
-            "<strong>Bands.</strong> Same AP/FAP rules on Entry, Activated, High Performance, and Elite Players. Pass-left / pass-right side goals are Elite-only (not Activated or HP). On HP, offside-trap actions never run at the same time as dual-goal AP. On Elite, AP seats advance on the first finish (normal multi-goal seats still require every mouth).",
+            "<strong>Bands.</strong> Same Action Preference / First Action Preference rules on Entry, Activated, High Performance, and Elite Players. Pass-left / pass-right side goals are Elite-only (not Activated or HP). On HP, offside-trap actions never run at the same time as dual-goal Action Preference. On Elite, Action Preference seats advance on the first finish (normal multi-goal seats still require every mouth).",
         },
         {
           type: "p",
           text:
-            "Simple single-pass actions still matter for Accuracy and Efficiency — they just do not move the AP or FAP rings.",
+            "Simple single-pass actions still matter for Accuracy and Efficiency — they just do not move the Action Preference or First Action Preference rings.",
         },
       ],
     };
@@ -785,7 +785,7 @@
       kicker: "L04 · Elite",
       title: "Elite band",
       lead:
-        "Elite merges Field A and Field B into one 12-screen puzzle. Players C1 uses dual-goal AP/FAP preference seats and is the only Players band that mixes pass-left / pass-right side goals; later Components use 12 actions per test.",
+        "Elite merges Field A and Field B into one 12-screen puzzle. Players C1 uses dual-goal Action Preference / First Action Preference seats and is the only Players band that mixes pass-left / pass-right side goals; later Components use 12 actions per test.",
       blocks: [
         {
           type: "h2",
