@@ -2595,11 +2595,16 @@
                                             : item.value;
                                         return React.createElement('div', {
                                             key: item.value + (item.locked ? '-locked' : '-open'),
-                                            className: "level-sub-row" + (item.value === selectedSubValue ? " active" : "")
+                                            className: "level-sub-row"
+                                                + (item.value === selectedSubValue ? " active" : "")
+                                                + (item.locked ? " locked" : "")
                                         },
                                             React.createElement('button', {
                                                 type: "button",
                                                 className: "level-sub-pick",
+                                                title: item.locked
+                                                    ? "Locked until the player passes the previous set (admin password can still start a test)"
+                                                    : undefined,
                                                 onClick: function() {
                                                     if (!listExpanded && item.value === selectedSubValue) return;
                                                     pickSubLevel(shownMain, item.value);
@@ -8325,14 +8330,10 @@
                 var ready = fieldPlayReady(fid);
                 var fieldRunning = !!(runningFields && runningFields[fid]);
                 var playLabel = fieldRunning ? t("playing") : t("realtimePlay");
-                var staffOpenTests = (role === 'admin' || role === 'coach' || role === 'manager')
-                    && !!String(adminTestPass || '').trim();
-                var menuLevels = staffOpenTests
-                    ? allLevels.map(function(lvl) { return lvl.id; })
-                    : (isB ? unlockedLevelsB : unlockedLevels);
-                var menuPlaylists = staffOpenTests
-                    ? (LEVEL_SUBDIRS['L00-Foundation'] || []).slice()
-                    : (isB ? unlockedPlaylistsB : unlockedPlaylists);
+                // Always show the player's real unlock state. Staff password may
+                // still start a locked test, but a new player must not look fully open.
+                var menuLevels = isB ? unlockedLevelsB : unlockedLevels;
+                var menuPlaylists = isB ? unlockedPlaylistsB : unlockedPlaylists;
                 return React.createElement('section', {
                     className: "field-region field-region-" + fid.toLowerCase()
                 },
