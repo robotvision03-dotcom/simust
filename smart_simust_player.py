@@ -393,8 +393,6 @@ except ImportError:
 SCREEN_SAVER_SCALE = 0.60
 # Key → candidate filenames (elite file is currently misspelled "eite.mp4").
 LEVEL_INTRO_FILES = {
-    # Elders uses the SIMUST still logo (no band intro video).
-    "elders": ("logo_simust.jpeg", "logo_simust.png"),
     "foundation": ("foundation.mp4",),
     "entry": ("entry.mp4",),
     "activated": ("activated.mp4",),
@@ -416,8 +414,6 @@ OPENING_LOGO_TEXT_LIFT_LINES = 3
 WC_TEXT_EDGE_MARGIN = 0.10
 WC_TEXT_BOTTOM_LIFT = 0.0
 LEVEL_OPENING_LOGO_FILES = {
-    # Elders: SIMUST brand logo (still), not the Foundation intro video.
-    "elders": ("logo_simust.jpeg", "logo_simust.png", "logo_image.png"),
     "foundation": ("logo_video_foundation.mp4",),
     "entry": ("logo_video_Entry.mp4",),
     "activated": ("logo_video_activated.mp4",),
@@ -431,10 +427,6 @@ ACTIVATED_LOGO_VIDEO = "logo_video_activated.mp4"
 ACTIVATED_LOGO_MAX_WIDTH = OPENING_LOGO_MAX_WIDTH
 ACTIVATED_LOGO_MAX_HEIGHT = OPENING_LOGO_MAX_HEIGHT
 _LEVEL_INTRO_PATH_RULES = (
-    (re.compile(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        re.I,
-    ), "elders"),
     (re.compile(r"L00-Foundation|Foundation-Challenge", re.I), "foundation"),
     (re.compile(r"L01-Entry", re.I), "entry"),
     (re.compile(r"L02-Activated", re.I), "activated"),
@@ -679,13 +671,6 @@ ELITE_PLAYERS_PASS_RIGHT = "pass-right.png"
 ELITE_PLAYERS_PER_FIELD = {1: 3, 2: 4, 3: 6, 4: 6, 5: 6}
 # Operator / beginning-info content names — same folders as the frontend picker.
 BAND_CONTENT_SET_LABELS = {
-    "L00-Elders": {
-        0: "Focus",
-        1: "Remember",
-        2: "React",
-        3: "Think",
-        4: "Move",
-    },
     "L01-Entry": {0: "Players", 1: "Numbers"},
     "L02-Activated": {0: "Players", 1: "Numbers", 2: "Divergent"},
     "L03-HighPerformance": {0: "Players", 1: "Numbers", 2: "Divergent", 3: "Sum"},
@@ -778,333 +763,21 @@ WC_PLAYERS_VIDEO_EXTS = (".mp4", ".mov", ".avi", ".mkv", ".webm")
 # Arena halves for CrossBall goals (ball arrives from that side).
 WC_CROSSBALL_LEFT_ARENAS = (1, 2, 3)
 WC_CROSSBALL_RIGHT_ARENAS = (4, 5, 6)
-# COGFIT Focus (Concentration & Attention) — alternate Field A / Field B.
+# COGFIT is removed. Keep tiny stubs so leftover paint helpers do not NameError.
+ELDERS_FOCUS_BG = (0, 0, 0)
 ELDERS_FOCUS_ACTIONS_PER_TEST = 10
-ELDERS_FOCUS_INSTRUCTION_MS = 5000
-# Per finished screen: Accuracy ring hold, then peer-field continue cue.
-ELDERS_FOCUS_RESULT_HOLD_MS = 5000
-# Destination screen: show number + "Screen N continue here" before next test.
-ELDERS_FOCUS_NEXT_FIELD_CUE_MS = 10000
-# Per-screen action countdown (top corner). Ends the screen on 0 if <10 hits.
 ELDERS_FOCUS_SCREEN_TIMER_SEC = 20
-# Instruction text between the two Top/Bottom shapes.
-ELDERS_FOCUS_INSTR_POINT = 14
-ELDERS_FOCUS_INSTR_POS = (0.5, 0.50)
-# Always-visible cabinet screen number (top center).
 ELDERS_FOCUS_NUM_POINT = 18
 ELDERS_FOCUS_NUM_POS = (0.5, 0.08)
-# Countdown timer (top-right corner).
 ELDERS_FOCUS_TIMER_POINT = 16
 ELDERS_FOCUS_TIMER_POS = (0.82, 0.08)
-# C1.T1 timing × this factor vs Entry baseline.
-ELDERS_FOCUS_C1T1_TIME_SCALE = 3.0
-ELDERS_FOCUS_SMALL_SCALE = 0.55
-ELDERS_FOCUS_COLORS = (
-    ("red", (220, 38, 38)),
-    ("blue", (37, 99, 235)),
-    ("green", (22, 163, 74)),
-    ("yellow", (234, 179, 8)),
-    ("purple", (147, 51, 234)),
-    ("orange", (249, 115, 22)),
-    ("cyan", (8, 145, 178)),
-    ("pink", (236, 72, 153)),
-)
-# C1.T1–T5: alternate fields + task (color / smaller shape).
-# T1 A red → T2 B small circle → T3 A small rectangle → T4 B small polygon → T5 A small ellipse.
-ELDERS_FOCUS_TEST_PLAN = {
-    1: {
-        "field": "A",
-        "task": "color",
-        "shape": "circle",
-        "target": "red",
-        "instruction": "Hit the Red Color\nusing ball",
-    },
-    2: {
-        "field": "B",
-        "task": "small",
-        "shape": "circle",
-        "target": "",
-        "instruction": "Hit the smaller circle\nusing ball",
-    },
-    3: {
-        "field": "A",
-        "task": "small",
-        "shape": "rectangle",
-        "target": "",
-        "instruction": "Hit the smaller rectangle\nusing ball",
-    },
-    4: {
-        "field": "B",
-        "task": "small",
-        "shape": "polygon",
-        "target": "",
-        "instruction": "Hit the smaller polygon\nusing ball",
-    },
-    5: {
-        "field": "A",
-        "task": "small",
-        "shape": "ellipse",
-        "target": "",
-        "instruction": "Hit the smaller ellipse\nusing ball",
-    },
-}
-# Legacy color-name map (T1 still uses red).
-ELDERS_FOCUS_TARGET_BY_TEST = {
-    1: "red",
-    2: "blue",
-    3: "green",
-    4: "orange",
-    5: "purple",
-}
-ELDERS_FOCUS_BG = (232, 213, 183)  # warm COGFIT brand fill
-# COGFIT Remember (Memory) — same field-wide A↔B flow as Focus (C2.T1–T5).
-ELDERS_REMEMBER_ACTIONS_PER_TEST = 10
-ELDERS_REMEMBER_INSTRUCTION_MS = 5000
-ELDERS_REMEMBER_RESULT_HOLD_MS = 5000
-ELDERS_REMEMBER_NEXT_FIELD_CUE_MS = 10000
-ELDERS_REMEMBER_SCREEN_TIMER_SEC = 20
-ELDERS_REMEMBER_C2T1_TIME_SCALE = 3.0
-ELDERS_REMEMBER_SMALL_SCALE = 0.55
-ELDERS_REMEMBER_BG = ELDERS_FOCUS_BG
-# C2.T1–T5: encode → blank → probe; alternate fields like Focus.
-ELDERS_REMEMBER_TEST_PLAN = {
-    1: {
-        "field": "A",
-        "task": "location",
-        "shape": "circle",
-        "encode_ms": 2000,
-        "blank_ms": 600,
-        "instruction": "Remember which half lights up\nthen hit that half",
-    },
-    2: {
-        "field": "B",
-        "task": "color",
-        "shape": "circle",
-        "encode_ms": 1600,
-        "blank_ms": 600,
-        "instruction": "Remember the color\nthen hit that color",
-    },
-    3: {
-        "field": "A",
-        "task": "shape",
-        "shape": "rectangle",
-        "encode_ms": 1400,
-        "blank_ms": 500,
-        "instruction": "Remember the shape\nthen hit that shape",
-    },
-    4: {
-        "field": "B",
-        "task": "size",
-        "shape": "circle",
-        "encode_ms": 1200,
-        "blank_ms": 500,
-        "instruction": "Remember which half was smaller\nthen hit that half",
-    },
-    5: {
-        "field": "A",
-        "task": "color_shape",
-        "shape": "ellipse",
-        "encode_ms": 1000,
-        "blank_ms": 400,
-        "instruction": "Remember the colored shape\nthen hit the match",
-    },
-}
-# COGFIT React (C3 / S2) — speeded choice + inhibition.
-ELDERS_REACT_TEST_PLAN = {
-    1: {
-        "field": "A",
-        "task": "flash",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the half that lights up\nas fast as you can",
-    },
-    2: {
-        "field": "B",
-        "task": "go_nogo",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "GREEN = hit that half\nRED = hit the other half",
-    },
-    3: {
-        "field": "A",
-        "task": "opposite",
-        "shape": "circle",
-        "encode_ms": 900,
-        "blank_ms": 350,
-        "instruction": "Watch the flash\nthen hit the opposite half",
-    },
-    4: {
-        "field": "B",
-        "task": "switch",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Actions 1–5: hit the lit half\nActions 6–10: hit the opposite",
-    },
-    5: {
-        "field": "A",
-        "task": "conflict",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit by the WORD (TOP/BOT)\nignore the color location",
-    },
-}
-# COGFIT Think (C4 / S3) — rules & odd-one-out decisions.
-ELDERS_THINK_TEST_PLAN = {
-    1: {
-        "field": "A",
-        "task": "odd_color",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the different color",
-    },
-    2: {
-        "field": "B",
-        "task": "odd_shape",
-        "shape": "rectangle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the different shape",
-    },
-    3: {
-        "field": "A",
-        "task": "rule_color",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the named color",
-    },
-    4: {
-        "field": "B",
-        "task": "quantity",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the larger shape",
-    },
-    5: {
-        "field": "A",
-        "task": "rule_combo",
-        "shape": "ellipse",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the matching\ncolor + shape",
-    },
-}
-# COGFIT Move (C5 / S4) — spatial / directional goals.
-ELDERS_MOVE_TEST_PLAN = {
-    1: {
-        "field": "A",
-        "task": "top",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Always hit the TOP half",
-    },
-    2: {
-        "field": "B",
-        "task": "bottom",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Always hit the BOTTOM half",
-    },
-    3: {
-        "field": "A",
-        "task": "alternate",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Odd actions → TOP\nEven actions → BOTTOM",
-    },
-    4: {
-        "field": "B",
-        "task": "follow",
-        "shape": "circle",
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "instruction": "Hit the half with the mark",
-    },
-    5: {
-        "field": "A",
-        "task": "far",
-        "shape": "circle",
-        "encode_ms": 700,
-        "blank_ms": 300,
-        "instruction": "See the cue\nthen hit the far half",
-    },
-}
-ELDERS_COGFIT_SHARED = {
-    "actions_per_test": 10,
-    "instruction_ms": 5000,
-    "result_hold_ms": 5000,
-    "peer_number_ms": 10000,
-    "screen_timer_sec": 20,
-    "t1_time_scale": 3.0,
-    "bg": ELDERS_FOCUS_BG,
-}
-# mode → series_group / component / playlist flags
-ELDERS_COGFIT_MODES = {
-    "focus": {
-        "component": "C1",
-        "series_group": 0,
-        "s_key": "S0",
-        "label": "Focus",
-        "title": "Concentration & Attention",
-        "flag": "elders_focus",
-        "plan": ELDERS_FOCUS_TEST_PLAN,
-    },
-    "remember": {
-        "component": "C2",
-        "series_group": 1,
-        "s_key": "S1",
-        "label": "Remember",
-        "title": "Memory / Remember",
-        "flag": "elders_remember",
-        "plan": ELDERS_REMEMBER_TEST_PLAN,
-    },
-    "react": {
-        "component": "C3",
-        "series_group": 2,
-        "s_key": "S2",
-        "label": "React",
-        "title": "Reaction / Inhibition",
-        "flag": "elders_react",
-        "plan": ELDERS_REACT_TEST_PLAN,
-    },
-    "think": {
-        "component": "C4",
-        "series_group": 3,
-        "s_key": "S3",
-        "label": "Think",
-        "title": "Decision / Think",
-        "flag": "elders_think",
-        "plan": ELDERS_THINK_TEST_PLAN,
-    },
-    "move": {
-        "component": "C5",
-        "series_group": 4,
-        "s_key": "S4",
-        "label": "Move",
-        "title": "Spatial / Move",
-        "flag": "elders_move",
-        "plan": ELDERS_MOVE_TEST_PLAN,
-    },
-}
-# Activated A-T1..A-T5: same 5 tests × 6 screens as Entry.
-# Tests 1, 2, 4 and 5 use this order on screens 1–6. Test 3 shuffles these numbers.
-# Every set repeats the numbers. Set 1 uses Entry A-T1 timing; each later set is 10% faster.
-ACTIVATED_TEST_NUMBERS = {
-    1: ["10", "30", "50", "60", "40", "20"],
-    2: ["08", "06", "01", "11", "7", "3"],
-    3: ["22", "16", "12", "17", "21", "13"],
-    4: ["25", "05", "18", "07", "13", "23"],
-    5: ["20", "15", "11", "17", "19", "13"],
-}
+ELDERS_FOCUS_INSTR_POINT = 14
+ELDERS_FOCUS_INSTR_POS = (0.5, 0.50)
+ELDERS_FOCUS_RESULT_HOLD_MS = 5000
+ELDERS_FOCUS_NEXT_FIELD_CUE_MS = 10000
+ELDERS_FOCUS_INSTRUCTION_MS = 5000
+ELDERS_COGFIT_SHARED = {}
+ELDERS_COGFIT_MODES = {}
 # Activated A1.T1..A1.T5: odd-one-out on each field (5 same / 1 different).
 # T1/T2=1-digit, T3=2-digit, T4=3-digit, T5=similar 3-letter triples (e.g. LOL vs TOL).
 # Timing matches Entry/Activated: set 1 is 3.0s; each later set is 10% faster.
@@ -1667,84 +1340,60 @@ def _band_series_num(*paths, band: str) -> Optional[int]:
 
 
 def _elders_focus_series_num(*paths) -> Optional[int]:
-    """COGFIT Focus S0.T1..S0.T5 (operator C1.T1..T5) → series 1..5."""
-    blob = " ".join(str(p or "") for p in paths)
-    if not re.search(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        blob,
-        re.I,
-    ):
-        return None
-    if not re.search(r"S0[.-]T[1-5]|Focus|/S0\.|/Focus", blob, re.I):
-        if not re.search(r"S0[.-]T[1-5]", blob, re.I):
-            return None
-    match = re.search(r"S0[.-]T([1-5])", blob, re.I)
-    if match:
-        return int(match.group(1))
+    """COGFIT removed — never match a Focus playlist."""
     return None
 
 
 def _elders_remember_series_num(*paths) -> Optional[int]:
-    """COGFIT Remember S1.T1..S1.T5 (operator C2.T1..T5) → series 1..5."""
-    blob = " ".join(str(p or "") for p in paths)
-    if not re.search(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        blob,
-        re.I,
-    ):
-        return None
-    if not re.search(r"S1[.-]T[1-5]|Remember|/S1\.|/Remember|/Memory", blob, re.I):
-        return None
-    # Prefer explicit S1.T#; avoid matching Focus S0.
-    match = re.search(r"S1[.-]T([1-5])", blob, re.I)
-    if match:
-        return int(match.group(1))
+    """COGFIT removed — never match a Remember playlist."""
     return None
 
 
 def _elders_react_series_num(*paths) -> Optional[int]:
-    """COGFIT React S2.T1..S2.T5 (operator C3.T1..T5) → series 1..5."""
-    blob = " ".join(str(p or "") for p in paths)
-    if not re.search(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        blob,
-        re.I,
-    ):
-        return None
-    if not re.search(r"S2[.-]T[1-5]|React|/S2\.|/React", blob, re.I):
-        return None
-    match = re.search(r"S2[.-]T([1-5])", blob, re.I)
-    return int(match.group(1)) if match else None
+    """COGFIT removed — never match a React playlist."""
+    return None
 
 
 def _elders_think_series_num(*paths) -> Optional[int]:
-    """COGFIT Think S3.T1..S3.T5 (operator C4.T1..T5) → series 1..5."""
-    blob = " ".join(str(p or "") for p in paths)
-    if not re.search(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        blob,
-        re.I,
-    ):
-        return None
-    if not re.search(r"S3[.-]T[1-5]|Think|/S3\.|/Think", blob, re.I):
-        return None
-    match = re.search(r"S3[.-]T([1-5])", blob, re.I)
-    return int(match.group(1)) if match else None
+    """COGFIT removed — never match a Think playlist."""
+    return None
 
 
 def _elders_move_series_num(*paths) -> Optional[int]:
-    """COGFIT Move S4.T1..S4.T5 (operator C5.T1..T5) → series 1..5."""
-    blob = " ".join(str(p or "") for p in paths)
-    if not re.search(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        blob,
-        re.I,
-    ):
-        return None
-    if not re.search(r"S4[.-]T[1-5]|Move|/S4\.|/Move", blob, re.I):
-        return None
-    match = re.search(r"S4[.-]T([1-5])", blob, re.I)
-    return int(match.group(1)) if match else None
+    """COGFIT removed — never match a Move playlist."""
+    return None
+
+
+def _elders_cogfit_mode(entry=None) -> str:
+    return ""
+
+
+def _elders_cogfit_make_trial(*args, **kwargs) -> dict:
+    return {}
+
+
+def _elders_cogfit_is_remember(entry=None) -> bool:
+    return False
+
+
+def _elders_cogfit_uses_encode(entry=None) -> bool:
+    return False
+
+
+def _elders_cogfit_plan(entry=None, test_num: int = 1) -> dict:
+    return {}
+
+
+def _elders_cogfit_instruction(entry=None, test_num: int = 1, target: str = "") -> str:
+    return ""
+
+
+def _elders_cogfit_component(entry=None) -> str:
+    return ""
+
+
+def _elders_cogfit_title(entry=None) -> str:
+    return ""
 
 
 def _entry_s0_series_num(*paths) -> Optional[int]:
@@ -4162,1123 +3811,6 @@ def _entry_s0_screen_assignment(
     for screen, path in zip(lit_slots, leftover_paths):
         assignment[int(screen)] = path
     return assignment, goal_screen
-
-
-def _elders_mix_rgb(a, b, t: float) -> Tuple[int, int, int]:
-    """Blend RGB ``a`` toward ``b`` by ``t`` (0=keep a, 1=full b)."""
-    t = max(0.0, min(1.0, float(t)))
-    return (
-        int(round(a[0] * (1.0 - t) + b[0] * t)),
-        int(round(a[1] * (1.0 - t) + b[1] * t)),
-        int(round(a[2] * (1.0 - t) + b[2] * t)),
-    )
-
-
-def _elders_focus_target_name(test_num: int) -> str:
-    n = max(1, min(5, int(test_num or 1)))
-    plan = ELDERS_FOCUS_TEST_PLAN.get(n) or {}
-    return str(plan.get("target") or ELDERS_FOCUS_TARGET_BY_TEST.get(n) or "red")
-
-
-def _elders_focus_plan(test_num: int) -> dict:
-    n = max(1, min(5, int(test_num or 1)))
-    return dict(ELDERS_FOCUS_TEST_PLAN.get(n) or ELDERS_FOCUS_TEST_PLAN[1])
-
-
-def _elders_focus_pick_pair(
-    test_num: int = 1, target_name: str = "", shape: str = "circle",
-) -> Tuple[dict, dict, str]:
-    """Two Top/Bottom shapes; exactly one is the red (or named) target color."""
-    n = max(1, min(5, int(test_num or 1)))
-    similarity = (n - 1) / 4.0 * 0.82
-    want = str(target_name or _elders_focus_target_name(n)).strip().lower() or "red"
-    shape_n = str(shape or "circle").strip().lower() or "circle"
-    palette = list(ELDERS_FOCUS_COLORS)
-    target = next((c for c in palette if c[0] == want), palette[0])
-    others = [c for c in palette if c[0] != target[0]] or palette[1:]
-    if similarity < 0.25:
-        preferred = {
-            "red": ("yellow", "cyan", "green"),
-            "blue": ("yellow", "orange", "red"),
-            "green": ("red", "pink", "purple"),
-            "orange": ("blue", "cyan", "purple"),
-            "purple": ("yellow", "green", "cyan"),
-        }
-        names = preferred.get(target[0]) or tuple(c[0] for c in others)
-        pool = [c for c in others if c[0] in names] or others
-        other = random.choice(pool)
-        distractor_rgb = tuple(other[1])
-        distractor_name = other[0]
-    else:
-        other = random.choice(others)
-        distractor_rgb = _elders_mix_rgb(other[1], target[1], similarity)
-        distractor_name = other[0]
-    target_spec = {
-        "name": target[0], "rgb": tuple(target[1]), "scale": 1.0, "shape": shape_n,
-    }
-    other_spec = {
-        "name": distractor_name, "rgb": distractor_rgb, "scale": 1.0, "shape": shape_n,
-    }
-    goal_half = "T" if random.random() < 0.5 else "B"
-    if goal_half == "T":
-        return target_spec, other_spec, "T"
-    return other_spec, target_spec, "B"
-
-
-def _elders_focus_pick_size_pair(shape: str = "circle") -> Tuple[dict, dict, str]:
-    """Two same-color shapes; exactly one is smaller (hit the smaller one)."""
-    shape_n = str(shape or "circle").strip().lower() or "circle"
-    color = random.choice(list(ELDERS_FOCUS_COLORS))
-    small = float(ELDERS_FOCUS_SMALL_SCALE)
-    big_spec = {
-        "name": color[0], "rgb": tuple(color[1]), "scale": 1.0, "shape": shape_n,
-    }
-    small_spec = {
-        "name": color[0], "rgb": tuple(color[1]), "scale": small, "shape": shape_n,
-    }
-    goal_half = "T" if random.random() < 0.5 else "B"
-    if goal_half == "T":
-        return small_spec, big_spec, "T"
-    return big_spec, small_spec, "B"
-
-
-def _elders_focus_make_screen_colors(test_num: int, sid: str) -> Tuple[dict, str]:
-    """Build Top/Bottom paint + goal region id for one Focus screen."""
-    plan = _elders_focus_plan(test_num)
-    task = str(plan.get("task") or "color")
-    shape = str(plan.get("shape") or "circle")
-    target = str(plan.get("target") or "")
-    if task == "color":
-        top_c, bot_c, goal_half = _elders_focus_pick_pair(test_num, target, shape)
-    else:
-        top_c, bot_c, goal_half = _elders_focus_pick_size_pair(shape)
-    goal_rid = f"{sid}{goal_half}"
-    spec = {
-        "top": dict(top_c),
-        "bottom": dict(bot_c),
-        "red_half": goal_half,
-        "goal_region": goal_rid,
-        "task": task,
-        "shape": shape,
-        "target": target,
-        "test_num": int(test_num),
-    }
-    return spec, goal_rid
-
-
-def _elders_focus_instruction(test_num: int = 1, target: str = "") -> str:
-    plan = _elders_focus_plan(test_num)
-    text = str(plan.get("instruction") or "").strip()
-    if text:
-        return text
-    title = str(target or plan.get("target") or "red")
-    title = title[:1].upper() + title[1:]
-    return f"Hit the {title} Color\nusing ball"
-
-
-def _build_elders_focus_playlist(series_num: int, active_fields) -> List[dict]:
-    """COGFIT Focus: alternate Field A / B across C1.T1–T5.
-
-    T1 A red → T2 B smaller circle → T3 A smaller rectangle →
-    T4 B smaller polygon → T5 A smaller ellipse.
-    Always uses both cabinet halves (even if only Field A is booked) so the
-    player moves A→B→A→B→A. No final results film.
-    """
-    booked = [f for f in ("A", "B") if f in set(active_fields or [])]
-    if not booked:
-        return []
-    # Focus needs both halves for the go-to / alternate design.
-    active = ["A", "B"]
-    series = max(1, min(5, int(series_num or 1)))
-    on_ms, gap_ms = _entry_series_timing_ms(series)
-    if series == 1:
-        scale = float(ELDERS_FOCUS_C1T1_TIME_SCALE)
-        on_ms = max(1, int(round(on_ms * scale)))
-        gap_ms = max(0, int(round(gap_ms * scale)))
-    actions_per_test = int(ELDERS_FOCUS_ACTIONS_PER_TEST)
-    instr_ms = int(ELDERS_FOCUS_INSTRUCTION_MS)
-    if series == 1:
-        instr_ms = max(1, int(round(instr_ms * float(ELDERS_FOCUS_C1T1_TIME_SCALE))))
-    test_num = 1
-    plan = _elders_focus_plan(test_num)
-    play_fid = str(plan.get("field") or "A")
-    if play_fid not in active:
-        play_fid = "A"
-    next_fid = "B" if play_fid == "A" else "A"
-    target = str(plan.get("target") or "red")
-    field_screens = {}
-    screen_colors = {}
-    # Live goals only on the starting play field; peer field shows numbers only.
-    goals = []
-    for n in range(1, 7):
-        sid = f"{play_fid}{n}"
-        spec, goal_rid = _elders_focus_make_screen_colors(test_num, sid)
-        spec["countdown"] = int(ELDERS_FOCUS_SCREEN_TIMER_SEC)
-        spec["show_number"] = True
-        goals.append(goal_rid)
-        screen_colors[sid] = spec
-    field_screens[play_fid] = goals
-    for n in range(1, 7):
-        sid = f"{next_fid}{n}"
-        # Idle half stays empty until its test starts (no standby numbers).
-        screen_colors[sid] = {
-            "top": {"name": "bg", "rgb": ELDERS_FOCUS_BG, "scale": 1.0, "shape": "circle"},
-            "bottom": {"name": "bg", "rgb": ELDERS_FOCUS_BG, "scale": 1.0, "shape": "circle"},
-            "red_half": "",
-            "goal_region": "",
-            "task": "idle",
-            "shape": "circle",
-            "test_num": 0,
-            "show_number": False,
-            "empty": True,
-        }
-    field_screens[next_fid] = []
-    budget_ms = max(on_ms, actions_per_test * on_ms * ENTRY_TEST_COUNT)
-    playlist = [{
-        "kind": "labeled_action",
-        "index": 1,
-        "test_num": 1,
-        "action_in_set": 1,
-        "actions_in_set": actions_per_test,
-        "is_last_in_set": True,
-        "timing_scale": 1.0,
-        "fixed_timing": True,
-        "on_ms": on_ms,
-        "gap_ms": gap_ms,
-        "budget_ms": int(budget_ms),
-        "action_num": 1,
-        "action": "COLOR",
-        "no_fillers": True,
-        "elders_focus": True,
-        "elders_color_task": True,
-        "elders_independent_screens": True,
-        "elders_chain_tests": int(ENTRY_TEST_COUNT),
-        "elders_dual_field_chain": True,
-        # Whole field finishes → results → clear idle field → intro → other field.
-        "elders_field_wide_handoff": True,
-        "elders_lane_count": 6,
-        "elders_task": str(plan.get("task") or "color"),
-        "elders_shape": str(plan.get("shape") or "circle"),
-        "elders_target_color": target,
-        "elders_dual_round": True,
-        "screen_goal_tb": True,
-        "elders_accuracy_only": True,
-        "elders_no_final_results": True,
-        "elders_skip_per_video_results": True,
-        "elders_play_field": play_fid,
-        "elders_play_fields": list(active),
-        "elders_booked_fields": list(booked),
-        "elders_next_field": next_fid,
-        "elders_spawn_peer_on_done": False,
-        "elders_peer_task": str(_elders_focus_plan(2).get("task") or "small"),
-        "elders_show_screen_numbers": True,
-        "elders_force_both_fields": True,
-        "elders_screen_timer_sec": int(ELDERS_FOCUS_SCREEN_TIMER_SEC),
-        "elders_result_hold_ms": int(ELDERS_FOCUS_RESULT_HOLD_MS),
-        "elders_peer_number_ms": int(ELDERS_FOCUS_NEXT_FIELD_CUE_MS),
-        "require_all_goals": True,
-        "instruction_ms": int(instr_ms),
-        "instruction_text": _elders_focus_instruction(test_num, target),
-        "arena_pair": (1, 1),
-        "field_screens": field_screens,
-        "screen_colors": dict(screen_colors),
-        "gap_screen_images": {},
-        "screen_images": {},
-        "background_rgb": tuple(ELDERS_FOCUS_BG),
-        "label": (
-            f"COGFIT Focus C1.T1–T{ENTRY_TEST_COUNT} "
-            f"A/B alternate {actions_per_test}/screen "
-            f"booked={''.join(booked)} on={on_ms}ms"
-        ),
-        "path": f"image://COGFIT/Focus/S0.T{series}/C1.T1-T{ENTRY_TEST_COUNT}/AB",
-        "series_group": 0,
-        "series_num": int(series),
-    }]
-    logger.info(
-        "COGFIT Focus: A/B alternate C1.T1–T%s × %s actions start=%s next=%s booked=%s",
-        ENTRY_TEST_COUNT,
-        actions_per_test,
-        play_fid,
-        next_fid,
-        booked,
-    )
-    return _stamp_finish_balls(playlist)
-
-
-def _elders_remember_plan(test_num: int) -> dict:
-    n = max(1, min(5, int(test_num or 1)))
-    return dict(ELDERS_REMEMBER_TEST_PLAN.get(n) or ELDERS_REMEMBER_TEST_PLAN[1])
-
-
-def _elders_remember_instruction(test_num: int = 1) -> str:
-    plan = _elders_remember_plan(test_num)
-    return str(plan.get("instruction") or "Remember, then hit the match").strip()
-
-
-def _elders_react_plan(test_num: int) -> dict:
-    n = max(1, min(5, int(test_num or 1)))
-    return dict(ELDERS_REACT_TEST_PLAN.get(n) or ELDERS_REACT_TEST_PLAN[1])
-
-
-def _elders_think_plan(test_num: int) -> dict:
-    n = max(1, min(5, int(test_num or 1)))
-    return dict(ELDERS_THINK_TEST_PLAN.get(n) or ELDERS_THINK_TEST_PLAN[1])
-
-
-def _elders_move_plan(test_num: int) -> dict:
-    n = max(1, min(5, int(test_num or 1)))
-    return dict(ELDERS_MOVE_TEST_PLAN.get(n) or ELDERS_MOVE_TEST_PLAN[1])
-
-
-def _elders_cogfit_mode(entry) -> str:
-    e = entry or {}
-    if e.get("elders_remember") or e.get("elders_memory"):
-        return "remember"
-    if e.get("elders_react"):
-        return "react"
-    if e.get("elders_think"):
-        return "think"
-    if e.get("elders_move"):
-        return "move"
-    if e.get("elders_focus"):
-        return "focus"
-    return "focus"
-
-
-def _elders_cogfit_is_remember(entry) -> bool:
-    return _elders_cogfit_mode(entry) == "remember"
-
-
-def _elders_cogfit_uses_encode(entry) -> bool:
-    """True when trials may run encode→blank before probe (Remember / some React/Move)."""
-    return _elders_cogfit_mode(entry) in ("remember", "react", "move")
-
-
-def _elders_cogfit_plan(entry, test_num: int) -> dict:
-    mode = _elders_cogfit_mode(entry)
-    if mode == "remember":
-        return _elders_remember_plan(test_num)
-    if mode == "react":
-        return _elders_react_plan(test_num)
-    if mode == "think":
-        return _elders_think_plan(test_num)
-    if mode == "move":
-        return _elders_move_plan(test_num)
-    return _elders_focus_plan(test_num)
-
-
-def _elders_cogfit_instruction(entry, test_num: int = 1, target: str = "") -> str:
-    mode = _elders_cogfit_mode(entry)
-    plan = _elders_cogfit_plan(entry, test_num)
-    text = str(plan.get("instruction") or "").strip()
-    if text:
-        return text
-    if mode == "remember":
-        return _elders_remember_instruction(test_num)
-    return _elders_focus_instruction(test_num, target)
-
-
-def _elders_cogfit_component(entry) -> str:
-    meta = ELDERS_COGFIT_MODES.get(_elders_cogfit_mode(entry)) or {}
-    return str(meta.get("component") or "C1")
-
-
-def _elders_cogfit_title(entry) -> str:
-    meta = ELDERS_COGFIT_MODES.get(_elders_cogfit_mode(entry)) or {}
-    return str(meta.get("title") or "Concentration & Attention")
-
-
-def _elders_bg_half_spec(shape: str = "circle") -> dict:
-    return {
-        "name": "bg",
-        "rgb": tuple(ELDERS_REMEMBER_BG),
-        "scale": 1.0,
-        "shape": str(shape or "circle"),
-    }
-
-
-def _elders_remember_make_trial(test_num: int, sid: str) -> dict:
-    """Build encode / blank / probe Top/Bottom paints for one Remember action."""
-    plan = _elders_remember_plan(test_num)
-    task = str(plan.get("task") or "location")
-    shape = str(plan.get("shape") or "circle")
-    try:
-        encode_ms = int(plan.get("encode_ms") or 1500)
-    except (TypeError, ValueError):
-        encode_ms = 1500
-    try:
-        blank_ms = int(plan.get("blank_ms") or 500)
-    except (TypeError, ValueError):
-        blank_ms = 500
-    goal_half = "T" if random.random() < 0.5 else "B"
-    bg = _elders_bg_half_spec(shape)
-    palette = list(ELDERS_FOCUS_COLORS)
-    target = random.choice(palette)
-    distractors = [c for c in palette if c[0] != target[0]] or palette[1:]
-    distractor = random.choice(distractors)
-
-    def _half(name, rgb, scale=1.0, shp=None):
-        return {
-            "name": name,
-            "rgb": tuple(rgb),
-            "scale": float(scale),
-            "shape": str(shp or shape),
-        }
-
-    def _pack(top, bot, goal="", phase="probe", show_number=True):
-        return {
-            "top": dict(top),
-            "bottom": dict(bot),
-            "red_half": goal if phase == "probe" else "",
-            "goal_region": f"{sid}{goal}" if goal and phase == "probe" else "",
-            "task": task,
-            "shape": shape,
-            "target": str(target[0]),
-            "test_num": int(test_num),
-            "show_number": bool(show_number),
-            "mem_phase": phase,
-        }
-
-    if task == "location":
-        lit = _half(target[0], target[1], 1.0, "circle")
-        encode = _pack(
-            lit if goal_half == "T" else bg,
-            lit if goal_half == "B" else bg,
-            goal="",
-            phase="encode",
-        )
-        blank = _pack(bg, bg, goal="", phase="blank")
-        # Probe: identical fills — player must recall which half lit.
-        probe_fill = _half("mark", (180, 160, 130), 1.0, "circle")
-        probe = _pack(probe_fill, dict(probe_fill), goal=goal_half, phase="probe")
-    elif task == "color":
-        lit = _half(target[0], target[1], 1.0, "circle")
-        encode = _pack(
-            lit if goal_half == "T" else bg,
-            lit if goal_half == "B" else bg,
-            goal="",
-            phase="encode",
-        )
-        blank = _pack(bg, bg, goal="", phase="blank")
-        other = _half(distractor[0], distractor[1], 1.0, "circle")
-        if goal_half == "T":
-            probe = _pack(lit, other, goal="T", phase="probe")
-        else:
-            probe = _pack(other, lit, goal="B", phase="probe")
-    elif task == "shape":
-        shapes = ("circle", "rectangle", "polygon", "ellipse")
-        memorized = shape if shape in shapes else "rectangle"
-        other_shape = random.choice([s for s in shapes if s != memorized] or ["circle"])
-        lit = _half(target[0], target[1], 1.0, memorized)
-        encode = _pack(
-            lit if goal_half == "T" else bg,
-            lit if goal_half == "B" else bg,
-            goal="",
-            phase="encode",
-        )
-        blank = _pack(bg, bg, goal="", phase="blank")
-        other = _half(distractor[0], distractor[1], 1.0, other_shape)
-        if goal_half == "T":
-            probe = _pack(
-                _half(target[0], target[1], 1.0, memorized),
-                other,
-                goal="T",
-                phase="probe",
-            )
-        else:
-            probe = _pack(
-                other,
-                _half(target[0], target[1], 1.0, memorized),
-                goal="B",
-                phase="probe",
-            )
-    elif task == "size":
-        small = float(ELDERS_REMEMBER_SMALL_SCALE)
-        big = _half(target[0], target[1], 1.0, shape)
-        sm = _half(target[0], target[1], small, shape)
-        if goal_half == "T":
-            encode = _pack(sm, big, goal="", phase="encode")
-        else:
-            encode = _pack(big, sm, goal="", phase="encode")
-        blank = _pack(bg, bg, goal="", phase="blank")
-        # Probe: equal size — recall which half was smaller.
-        equal = _half(target[0], target[1], 1.0, shape)
-        probe = _pack(equal, dict(equal), goal=goal_half, phase="probe")
-    else:
-        # color_shape: remember color + shape together.
-        memorized = shape if shape else "ellipse"
-        other_shape = "circle" if memorized != "circle" else "rectangle"
-        lit = _half(target[0], target[1], 1.0, memorized)
-        encode = _pack(
-            lit if goal_half == "T" else bg,
-            lit if goal_half == "B" else bg,
-            goal="",
-            phase="encode",
-        )
-        blank = _pack(bg, bg, goal="", phase="blank")
-        match = _half(target[0], target[1], 1.0, memorized)
-        foil = _half(distractor[0], distractor[1], 1.0, other_shape)
-        if goal_half == "T":
-            probe = _pack(match, foil, goal="T", phase="probe")
-        else:
-            probe = _pack(foil, match, goal="B", phase="probe")
-
-    goal_rid = f"{sid}{goal_half}"
-    probe["goal_region"] = goal_rid
-    probe["red_half"] = goal_half
-    return {
-        "task": task,
-        "shape": shape,
-        "target": str(target[0]),
-        "encode_ms": encode_ms,
-        "blank_ms": blank_ms,
-        "encode": encode,
-        "blank": blank,
-        "probe": probe,
-        "goal_region": goal_rid,
-        "goal_half": goal_half,
-    }
-
-
-def _build_elders_remember_playlist(series_num: int, active_fields) -> List[dict]:
-    """COGFIT Remember: alternate Field A / B across C2.T1–T5 (memory).
-
-    Same field-wide handoff as Focus: results 5s → empty idle field →
-    beginning info + starting video → other field. Each action is
-    encode → blank → probe (Top/Bottom finish balls).
-    """
-    booked = [f for f in ("A", "B") if f in set(active_fields or [])]
-    if not booked:
-        return []
-    active = ["A", "B"]
-    series = max(1, min(5, int(series_num or 1)))
-    on_ms, gap_ms = _entry_series_timing_ms(series)
-    if series == 1:
-        scale = float(ELDERS_REMEMBER_C2T1_TIME_SCALE)
-        on_ms = max(1, int(round(on_ms * scale)))
-        gap_ms = max(0, int(round(gap_ms * scale)))
-    actions_per_test = int(ELDERS_REMEMBER_ACTIONS_PER_TEST)
-    instr_ms = int(ELDERS_REMEMBER_INSTRUCTION_MS)
-    if series == 1:
-        instr_ms = max(1, int(round(instr_ms * float(ELDERS_REMEMBER_C2T1_TIME_SCALE))))
-    test_num = 1
-    plan = _elders_remember_plan(test_num)
-    play_fid = str(plan.get("field") or "A")
-    if play_fid not in active:
-        play_fid = "A"
-    next_fid = "B" if play_fid == "A" else "A"
-    field_screens = {play_fid: [], next_fid: []}
-    screen_colors = {}
-    # Start in encode (no live goals until probe). Goals filled when armed.
-    for n in range(1, 7):
-        sid = f"{play_fid}{n}"
-        trial = _elders_remember_make_trial(test_num, sid)
-        spec = dict(trial["encode"])
-        spec["countdown"] = int(ELDERS_REMEMBER_SCREEN_TIMER_SEC)
-        spec["show_number"] = True
-        # Stash trial pieces on the color map for init (rebuilt on arm too).
-        spec["remember_trial"] = trial
-        screen_colors[sid] = spec
-        field_screens[play_fid].append("")  # placeholder; live goals set at probe
-    field_screens[play_fid] = []
-    for n in range(1, 7):
-        sid = f"{next_fid}{n}"
-        screen_colors[sid] = {
-            "top": _elders_bg_half_spec(),
-            "bottom": _elders_bg_half_spec(),
-            "red_half": "",
-            "goal_region": "",
-            "task": "idle",
-            "shape": "circle",
-            "test_num": 0,
-            "show_number": False,
-            "empty": True,
-        }
-    budget_ms = max(on_ms, actions_per_test * on_ms * ENTRY_TEST_COUNT)
-    playlist = [{
-        "kind": "labeled_action",
-        "index": 1,
-        "test_num": 1,
-        "action_in_set": 1,
-        "actions_in_set": actions_per_test,
-        "is_last_in_set": True,
-        "timing_scale": 1.0,
-        "fixed_timing": True,
-        "on_ms": on_ms,
-        "gap_ms": gap_ms,
-        "budget_ms": int(budget_ms),
-        "action_num": 1,
-        "action": "COLOR",
-        "no_fillers": True,
-        "elders_remember": True,
-        "elders_memory": True,
-        "elders_independent_screens": True,
-        "elders_chain_tests": int(ENTRY_TEST_COUNT),
-        "elders_dual_field_chain": True,
-        "elders_field_wide_handoff": True,
-        "elders_lane_count": 6,
-        "elders_task": str(plan.get("task") or "location"),
-        "elders_shape": str(plan.get("shape") or "circle"),
-        "elders_target_color": "",
-        "elders_dual_round": True,
-        "screen_goal_tb": True,
-        "elders_accuracy_only": True,
-        "elders_no_final_results": True,
-        "elders_skip_per_video_results": True,
-        "elders_play_field": play_fid,
-        "elders_play_fields": list(active),
-        "elders_booked_fields": list(booked),
-        "elders_next_field": next_fid,
-        "elders_spawn_peer_on_done": False,
-        "elders_show_screen_numbers": True,
-        "elders_force_both_fields": True,
-        "elders_screen_timer_sec": int(ELDERS_REMEMBER_SCREEN_TIMER_SEC),
-        "elders_result_hold_ms": int(ELDERS_REMEMBER_RESULT_HOLD_MS),
-        "elders_peer_number_ms": int(ELDERS_REMEMBER_NEXT_FIELD_CUE_MS),
-        "require_all_goals": True,
-        "instruction_ms": int(instr_ms),
-        "instruction_text": _elders_remember_instruction(test_num),
-        "arena_pair": (1, 1),
-        "field_screens": field_screens,
-        "screen_colors": dict(screen_colors),
-        "gap_screen_images": {},
-        "screen_images": {},
-        "background_rgb": tuple(ELDERS_REMEMBER_BG),
-        "label": (
-            f"COGFIT Remember C2.T1–T{ENTRY_TEST_COUNT} "
-            f"A/B alternate {actions_per_test}/screen "
-            f"booked={''.join(booked)} on={on_ms}ms"
-        ),
-        "path": f"image://COGFIT/Remember/S1.T{series}/C2.T1-T{ENTRY_TEST_COUNT}/AB",
-        "series_group": 1,
-        "series_num": int(series),
-    }]
-    logger.info(
-        "COGFIT Remember: A/B alternate C2.T1–T%s × %s actions start=%s next=%s booked=%s",
-        ENTRY_TEST_COUNT,
-        actions_per_test,
-        play_fid,
-        next_fid,
-        booked,
-    )
-    return _stamp_finish_balls(playlist)
-
-
-def _elders_half_spec(name, rgb, scale=1.0, shape="circle") -> dict:
-    return {
-        "name": str(name),
-        "rgb": tuple(rgb),
-        "scale": float(scale),
-        "shape": str(shape or "circle"),
-    }
-
-
-def _elders_pack_tb(sid, top, bot, goal="", phase="probe", task="", shape="circle", target=""):
-    return {
-        "top": dict(top),
-        "bottom": dict(bot),
-        "red_half": goal if phase == "probe" else "",
-        "goal_region": f"{sid}{goal}" if goal and phase == "probe" else "",
-        "task": task,
-        "shape": shape,
-        "target": target,
-        "show_number": True,
-        "mem_phase": phase,
-    }
-
-
-def _elders_react_make_trial(test_num: int, sid: str, action_n: int = 1) -> dict:
-    """React trial: flash / go-nogo / opposite / switch / conflict."""
-    plan = _elders_react_plan(test_num)
-    task = str(plan.get("task") or "flash")
-    shape = str(plan.get("shape") or "circle")
-    encode_ms = int(plan.get("encode_ms") or 0)
-    blank_ms = int(plan.get("blank_ms") or 0)
-    cue_half = "T" if random.random() < 0.5 else "B"
-    bg = _elders_bg_half_spec(shape)
-    green = _elders_half_spec("green", (22, 163, 74), 1.0, shape)
-    red = _elders_half_spec("red", (220, 38, 38), 1.0, shape)
-    lit = _elders_half_spec("lit", (234, 179, 8), 1.0, shape)
-    dim = _elders_half_spec("dim", (160, 145, 120), 0.7, shape)
-    mark = _elders_half_spec("mark", (180, 160, 130), 1.0, shape)
-
-    if task == "go_nogo":
-        is_go = random.random() < 0.5
-        cue = green if is_go else red
-        goal_half = cue_half if is_go else ("B" if cue_half == "T" else "T")
-        encode = _elders_pack_tb(
-            sid,
-            cue if cue_half == "T" else bg,
-            cue if cue_half == "B" else bg,
-            phase="encode",
-            task=task,
-            shape=shape,
-        )
-        # Immediate probe: both halves show cue color vs dim; goal follows rule.
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, cue, dim, goal="T", phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, dim, cue, goal="B", phase="probe", task=task, shape=shape
-            )
-        blank = _elders_pack_tb(sid, bg, bg, phase="blank", task=task, shape=shape)
-        encode_ms = blank_ms = 0
-        goal_rid = f"{sid}{goal_half}"
-    elif task == "opposite":
-        goal_half = "B" if cue_half == "T" else "T"
-        encode = _elders_pack_tb(
-            sid,
-            lit if cue_half == "T" else bg,
-            lit if cue_half == "B" else bg,
-            phase="encode",
-            task=task,
-            shape=shape,
-        )
-        blank = _elders_pack_tb(sid, bg, bg, phase="blank", task=task, shape=shape)
-        probe = _elders_pack_tb(
-            sid, mark, dict(mark), goal=goal_half, phase="probe", task=task, shape=shape
-        )
-        goal_rid = f"{sid}{goal_half}"
-    elif task == "switch":
-        # 1–5: hit cue; 6–10: hit opposite.
-        hit_same = int(action_n or 1) <= 5
-        goal_half = cue_half if hit_same else ("B" if cue_half == "T" else "T")
-        encode = blank = None
-        encode_ms = blank_ms = 0
-        if cue_half == "T":
-            probe = _elders_pack_tb(
-                sid, lit, dim, goal=goal_half, phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, dim, lit, goal=goal_half, phase="probe", task=task, shape=shape
-            )
-        goal_rid = f"{sid}{goal_half}"
-    elif task == "conflict":
-        # Word rule: TOP/BOT label implied by which half carries the bright "word" color.
-        # Color location may disagree; goal follows the named word half.
-        word_half = "T" if random.random() < 0.5 else "B"
-        color_half = "B" if word_half == "T" else "T"  # conflict
-        word_fill = _elders_half_spec(
-            "TOP" if word_half == "T" else "BOT", (37, 99, 235), 1.0, shape
-        )
-        color_fill = _elders_half_spec("color", (220, 38, 38), 1.0, shape)
-        encode = blank = None
-        encode_ms = blank_ms = 0
-        if word_half == "T":
-            # Top = word target, bottom = conflicting color splash
-            probe = _elders_pack_tb(
-                sid, word_fill, color_fill, goal="T", phase="probe",
-                task=task, shape=shape, target="TOP",
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, color_fill, word_fill, goal="B", phase="probe",
-                task=task, shape=shape, target="BOT",
-            )
-        goal_half = word_half
-        goal_rid = f"{sid}{goal_half}"
-        _ = color_half
-    else:
-        # flash — hit the lit half.
-        goal_half = cue_half
-        encode = blank = None
-        encode_ms = blank_ms = 0
-        if cue_half == "T":
-            probe = _elders_pack_tb(
-                sid, lit, dim, goal="T", phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, dim, lit, goal="B", phase="probe", task=task, shape=shape
-            )
-        goal_rid = f"{sid}{goal_half}"
-
-    if encode is None:
-        encode = dict(probe)
-        encode["mem_phase"] = "encode"
-        encode["goal_region"] = ""
-        encode["red_half"] = ""
-    if blank is None:
-        blank = _elders_pack_tb(sid, bg, bg, phase="blank", task=task, shape=shape)
-    probe["goal_region"] = goal_rid
-    probe["red_half"] = goal_half
-    return {
-        "task": task,
-        "shape": shape,
-        "target": str(probe.get("target") or ""),
-        "encode_ms": int(encode_ms),
-        "blank_ms": int(blank_ms),
-        "encode": encode,
-        "blank": blank,
-        "probe": probe,
-        "goal_region": goal_rid,
-        "goal_half": goal_half,
-    }
-
-
-def _elders_think_make_trial(test_num: int, sid: str, action_n: int = 1) -> dict:
-    """Think trial: odd-one-out, named rule, quantity, combo."""
-    plan = _elders_think_plan(test_num)
-    task = str(plan.get("task") or "odd_color")
-    shape = str(plan.get("shape") or "circle")
-    goal_half = "T" if random.random() < 0.5 else "B"
-    palette = list(ELDERS_FOCUS_COLORS)
-    a = random.choice(palette)
-    b = random.choice([c for c in palette if c[0] != a[0]] or palette)
-    bg = _elders_bg_half_spec(shape)
-    shapes = ("circle", "rectangle", "polygon", "ellipse")
-
-    if task == "odd_shape":
-        main = shape if shape in shapes else "circle"
-        odd = random.choice([s for s in shapes if s != main] or ["rectangle"])
-        odd_half = _elders_half_spec(a[0], a[1], 1.0, odd)
-        same = _elders_half_spec(a[0], a[1], 1.0, main)
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, odd_half, same, goal="T", phase="probe", task=task, shape=odd
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, same, odd_half, goal="B", phase="probe", task=task, shape=odd
-            )
-    elif task == "rule_color":
-        want = a
-        other = b
-        w = _elders_half_spec(want[0], want[1], 1.0, shape)
-        o = _elders_half_spec(other[0], other[1], 1.0, shape)
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, w, o, goal="T", phase="probe", task=task, shape=shape,
-                target=want[0],
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, o, w, goal="B", phase="probe", task=task, shape=shape,
-                target=want[0],
-            )
-        # Instruction already says named color; stamp target for overlays.
-        probe["instruction_hint"] = f"Hit {want[0]}"
-    elif task == "quantity":
-        big = _elders_half_spec(a[0], a[1], 1.0, shape)
-        small = _elders_half_spec(a[0], a[1], float(ELDERS_REMEMBER_SMALL_SCALE), shape)
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, big, small, goal="T", phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, small, big, goal="B", phase="probe", task=task, shape=shape
-            )
-    elif task == "rule_combo":
-        want_shape = shape if shape in shapes else "ellipse"
-        foil_shape = "circle" if want_shape != "circle" else "rectangle"
-        match = _elders_half_spec(a[0], a[1], 1.0, want_shape)
-        foil = _elders_half_spec(b[0], b[1], 1.0, foil_shape)
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, match, foil, goal="T", phase="probe", task=task,
-                shape=want_shape, target=a[0],
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, foil, match, goal="B", phase="probe", task=task,
-                shape=want_shape, target=a[0],
-            )
-    else:
-        # odd_color
-        odd = _elders_half_spec(a[0], a[1], 1.0, shape)
-        same = _elders_half_spec(b[0], b[1], 1.0, shape)
-        # Two same + one different: top/bottom only — different color is the odd one.
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, odd, same, goal="T", phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, same, odd, goal="B", phase="probe", task=task, shape=shape
-            )
-
-    goal_rid = f"{sid}{goal_half}"
-    probe["goal_region"] = goal_rid
-    probe["red_half"] = goal_half
-    encode = dict(probe)
-    encode["mem_phase"] = "encode"
-    encode["goal_region"] = ""
-    encode["red_half"] = ""
-    blank = _elders_pack_tb(sid, bg, bg, phase="blank", task=task, shape=shape)
-    return {
-        "task": task,
-        "shape": shape,
-        "target": str(probe.get("target") or ""),
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "encode": encode,
-        "blank": blank,
-        "probe": probe,
-        "goal_region": goal_rid,
-        "goal_half": goal_half,
-    }
-
-
-def _elders_move_make_trial(test_num: int, sid: str, action_n: int = 1) -> dict:
-    """Move trial: fixed half, alternate, follow mark, far half."""
-    plan = _elders_move_plan(test_num)
-    task = str(plan.get("task") or "top")
-    shape = str(plan.get("shape") or "circle")
-    encode_ms = int(plan.get("encode_ms") or 0)
-    blank_ms = int(plan.get("blank_ms") or 0)
-    bg = _elders_bg_half_spec(shape)
-    fill = _elders_half_spec("move", (37, 99, 235), 1.0, shape)
-    mark = _elders_half_spec("mark", (234, 179, 8), 1.0, shape)
-    dim = _elders_half_spec("dim", (160, 145, 120), 0.75, shape)
-
-    if task == "bottom":
-        goal_half = "B"
-        probe = _elders_pack_tb(
-            sid, dim, fill, goal="B", phase="probe", task=task, shape=shape
-        )
-        encode = blank = None
-        encode_ms = blank_ms = 0
-    elif task == "alternate":
-        goal_half = "T" if (int(action_n or 1) % 2) == 1 else "B"
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, fill, dim, goal="T", phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, dim, fill, goal="B", phase="probe", task=task, shape=shape
-            )
-        encode = blank = None
-        encode_ms = blank_ms = 0
-    elif task == "follow":
-        goal_half = "T" if random.random() < 0.5 else "B"
-        if goal_half == "T":
-            probe = _elders_pack_tb(
-                sid, mark, dim, goal="T", phase="probe", task=task, shape=shape
-            )
-        else:
-            probe = _elders_pack_tb(
-                sid, dim, mark, goal="B", phase="probe", task=task, shape=shape
-            )
-        encode = blank = None
-        encode_ms = blank_ms = 0
-    elif task == "far":
-        cue_half = "T" if random.random() < 0.5 else "B"
-        goal_half = "B" if cue_half == "T" else "T"
-        encode = _elders_pack_tb(
-            sid,
-            mark if cue_half == "T" else bg,
-            mark if cue_half == "B" else bg,
-            phase="encode",
-            task=task,
-            shape=shape,
-        )
-        blank = _elders_pack_tb(sid, bg, bg, phase="blank", task=task, shape=shape)
-        probe = _elders_pack_tb(
-            sid, fill, dict(fill), goal=goal_half, phase="probe", task=task, shape=shape
-        )
-    else:
-        # top
-        goal_half = "T"
-        probe = _elders_pack_tb(
-            sid, fill, dim, goal="T", phase="probe", task=task, shape=shape
-        )
-        encode = blank = None
-        encode_ms = blank_ms = 0
-
-    goal_rid = f"{sid}{goal_half}"
-    if encode is None:
-        encode = dict(probe)
-        encode["mem_phase"] = "encode"
-        encode["goal_region"] = ""
-        encode["red_half"] = ""
-    if blank is None:
-        blank = _elders_pack_tb(sid, bg, bg, phase="blank", task=task, shape=shape)
-    probe["goal_region"] = goal_rid
-    probe["red_half"] = goal_half
-    return {
-        "task": task,
-        "shape": shape,
-        "target": "",
-        "encode_ms": int(encode_ms),
-        "blank_ms": int(blank_ms),
-        "encode": encode,
-        "blank": blank,
-        "probe": probe,
-        "goal_region": goal_rid,
-        "goal_half": goal_half,
-    }
-
-
-def _elders_cogfit_make_trial(mode: str, test_num: int, sid: str, action_n: int = 1) -> dict:
-    mode = str(mode or "focus").lower()
-    if mode == "remember":
-        return _elders_remember_make_trial(test_num, sid)
-    if mode == "react":
-        return _elders_react_make_trial(test_num, sid, action_n)
-    if mode == "think":
-        return _elders_think_make_trial(test_num, sid, action_n)
-    if mode == "move":
-        return _elders_move_make_trial(test_num, sid, action_n)
-    spec, goal_rid = _elders_focus_make_screen_colors(test_num, sid)
-    return {
-        "task": str(spec.get("task") or "color"),
-        "shape": str(spec.get("shape") or "circle"),
-        "target": str(spec.get("target") or ""),
-        "encode_ms": 0,
-        "blank_ms": 0,
-        "encode": dict(spec),
-        "blank": dict(spec),
-        "probe": dict(spec),
-        "goal_region": goal_rid,
-        "goal_half": goal_rid[-1] if goal_rid else "T",
-    }
-
-
-def _build_elders_cogfit_mode_playlist(
-    mode: str, series_num: int, active_fields
-) -> List[dict]:
-    """Shared A↔B field-wide playlist for React / Think / Move (and similar)."""
-    meta = ELDERS_COGFIT_MODES.get(mode)
-    if not meta:
-        return []
-    booked = [f for f in ("A", "B") if f in set(active_fields or [])]
-    if not booked:
-        return []
-    active = ["A", "B"]
-    series = max(1, min(5, int(series_num or 1)))
-    shared = ELDERS_COGFIT_SHARED
-    on_ms, gap_ms = _entry_series_timing_ms(series)
-    if series == 1:
-        scale = float(shared["t1_time_scale"])
-        on_ms = max(1, int(round(on_ms * scale)))
-        gap_ms = max(0, int(round(gap_ms * scale)))
-    actions_per_test = int(shared["actions_per_test"])
-    instr_ms = int(shared["instruction_ms"])
-    if series == 1:
-        instr_ms = max(1, int(round(instr_ms * float(shared["t1_time_scale"]))))
-    test_num = 1
-    plan = _elders_cogfit_plan({meta["flag"]: True}, test_num)
-    play_fid = str(plan.get("field") or "A")
-    if play_fid not in active:
-        play_fid = "A"
-    next_fid = "B" if play_fid == "A" else "A"
-    field_screens = {play_fid: [], next_fid: []}
-    screen_colors = {}
-    bg = tuple(shared["bg"])
-    for n in range(1, 7):
-        sid = f"{play_fid}{n}"
-        trial = _elders_cogfit_make_trial(mode, test_num, sid, 1)
-        # Start paint: encode frame if timed, else probe.
-        if int(trial.get("encode_ms") or 0) > 0:
-            spec = dict(trial["encode"])
-        else:
-            spec = dict(trial["probe"])
-        spec["countdown"] = int(shared["screen_timer_sec"])
-        spec["show_number"] = True
-        screen_colors[sid] = spec
-    for n in range(1, 7):
-        sid = f"{next_fid}{n}"
-        screen_colors[sid] = {
-            "top": _elders_bg_half_spec(),
-            "bottom": _elders_bg_half_spec(),
-            "red_half": "",
-            "goal_region": "",
-            "task": "idle",
-            "shape": "circle",
-            "test_num": 0,
-            "show_number": False,
-            "empty": True,
-        }
-    budget_ms = max(on_ms, actions_per_test * on_ms * ENTRY_TEST_COUNT)
-    flag = str(meta["flag"])
-    entry = {
-        "kind": "labeled_action",
-        "index": 1,
-        "test_num": 1,
-        "action_in_set": 1,
-        "actions_in_set": actions_per_test,
-        "is_last_in_set": True,
-        "timing_scale": 1.0,
-        "fixed_timing": True,
-        "on_ms": on_ms,
-        "gap_ms": gap_ms,
-        "budget_ms": int(budget_ms),
-        "action_num": 1,
-        "action": "COLOR",
-        "no_fillers": True,
-        flag: True,
-        "elders_independent_screens": True,
-        "elders_chain_tests": int(ENTRY_TEST_COUNT),
-        "elders_dual_field_chain": True,
-        "elders_field_wide_handoff": True,
-        "elders_lane_count": 6,
-        "elders_task": str(plan.get("task") or ""),
-        "elders_shape": str(plan.get("shape") or "circle"),
-        "elders_target_color": str(plan.get("target") or ""),
-        "elders_dual_round": True,
-        "screen_goal_tb": True,
-        "elders_accuracy_only": True,
-        "elders_no_final_results": True,
-        "elders_skip_per_video_results": True,
-        "elders_play_field": play_fid,
-        "elders_play_fields": list(active),
-        "elders_booked_fields": list(booked),
-        "elders_next_field": next_fid,
-        "elders_spawn_peer_on_done": False,
-        "elders_show_screen_numbers": True,
-        "elders_force_both_fields": True,
-        "elders_screen_timer_sec": int(shared["screen_timer_sec"]),
-        "elders_result_hold_ms": int(shared["result_hold_ms"]),
-        "elders_peer_number_ms": int(shared["peer_number_ms"]),
-        "require_all_goals": True,
-        "instruction_ms": int(instr_ms),
-        "instruction_text": _elders_cogfit_instruction({flag: True}, test_num),
-        "arena_pair": (1, 1),
-        "field_screens": field_screens,
-        "screen_colors": dict(screen_colors),
-        "gap_screen_images": {},
-        "screen_images": {},
-        "background_rgb": bg,
-        "label": (
-            f"COGFIT {meta['label']} {meta['component']}.T1–T{ENTRY_TEST_COUNT} "
-            f"A/B alternate {actions_per_test}/screen "
-            f"booked={''.join(booked)} on={on_ms}ms"
-        ),
-        "path": (
-            f"image://COGFIT/{meta['label']}/{meta['s_key']}.T{series}/"
-            f"{meta['component']}.T1-T{ENTRY_TEST_COUNT}/AB"
-        ),
-        "series_group": int(meta["series_group"]),
-        "series_num": int(series),
-    }
-    logger.info(
-        "COGFIT %s: A/B alternate %s.T1–T%s × %s actions start=%s next=%s booked=%s",
-        meta["label"],
-        meta["component"],
-        ENTRY_TEST_COUNT,
-        actions_per_test,
-        play_fid,
-        next_fid,
-        booked,
-    )
-    return _stamp_finish_balls([entry])
-
-
-def _build_elders_react_playlist(series_num: int, active_fields) -> List[dict]:
-    return _build_elders_cogfit_mode_playlist("react", series_num, active_fields)
-
-
-def _build_elders_think_playlist(series_num: int, active_fields) -> List[dict]:
-    return _build_elders_cogfit_mode_playlist("think", series_num, active_fields)
-
-
-def _build_elders_move_playlist(series_num: int, active_fields) -> List[dict]:
-    return _build_elders_cogfit_mode_playlist("move", series_num, active_fields)
 
 
 def _build_entry_s0_playlist(series_num: int, active_fields) -> List[dict]:
@@ -8833,7 +7365,7 @@ def _series_set_label(level_id: str, subdirectory: str = "") -> Optional[str]:
 def _component_set_label(level_id: str, subdirectory: str = "") -> Optional[str]:
     """Wall / beginning-info Component label (C1.T1). Internal ids stay S*.
 
-    Entry / Activated / HP / Elite / World Class / COGFIT: S0→C1, S1→C2, …
+    Entry / Activated / HP / Elite / World Class: S0→C1, S1→C2, …
     """
     series = _series_set_label(level_id, subdirectory)
     if not series:
@@ -8846,7 +7378,6 @@ def _component_set_label(level_id: str, subdirectory: str = "") -> Optional[str]
     component = series_num
     band = _main_band_id(f"{level_id or ''} {subdirectory or ''}")
     if band in (
-        "L00-Elders",
         "L01-Entry",
         "L02-Activated",
         "L03-HighPerformance",
@@ -8887,12 +7418,6 @@ def _level_display_parts(level_id: str, subdirectory: str = "") -> Tuple[str, Op
         return "High Performance", series_label
     if re.search(r"L02-Activated", text, re.I):
         return "Activated", series_label
-    if re.search(
-        r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-        text,
-        re.I,
-    ):
-        return "COGFIT", series_label
     if re.search(r"L01-Entry", text, re.I):
         return "Entry", series_label
     if sf:
@@ -9031,7 +7556,6 @@ def _gap_result_mark(result) -> str:
 
 # Brand fills as CURRENT DEVELOPMENT LEVEL on the My SIMUST player page.
 _LEVEL_BRAND_RGB = {
-    "elders": (232, 213, 183),
     "foundation": (125, 255, 168),
     "entry": (241, 243, 245),
     "activated": (175, 195, 213),
@@ -9041,7 +7565,6 @@ _LEVEL_BRAND_RGB = {
 }
 # Legacy pair kept for any caller that still expects (bg, fg) page fills.
 _LEVEL_PAGE_BG = {
-    "elders": ((232, 213, 183), (59, 47, 30)),
     "foundation": ((125, 255, 168), (12, 28, 18)),
     "entry": ((241, 243, 245), (40, 44, 48)),
     "activated": ((175, 195, 213), (12, 22, 36)),
@@ -9083,8 +7606,6 @@ def _level_brand_key(level_id: str, subdirectory: str = "", entry: dict = None) 
             key = "activated"
         elif re.search(r"\bEntry\b", text, re.I):
             key = "entry"
-        elif re.search(r"(?<![A-Za-z])Elders(?![A-Za-z])", text, re.I):
-            key = "elders"
         elif re.search(r"Foundation|SF-\d+N", text, re.I):
             key = "foundation"
     return key or "foundation"
@@ -9105,8 +7626,6 @@ def _level_intro_key_from_id(level_id: str) -> Optional[str]:
     main = raw.split("/")[0].strip()
     low = main.lower().replace("_", "-").replace(" ", "-")
     aliases = {
-        "l00-elders": "elders",
-        "elders": "elders",
         "l00-foundation": "foundation",
         "foundation": "foundation",
         "l01-entry": "entry",
@@ -9219,9 +7738,8 @@ def _opening_logo_video_for_level(level_id: str = "", subdirectory: str = "") ->
     return None
 
 
-# Development band order for continue / level-up detection (L00 → L05).
+# Development band order for continue / level-up detection (Foundation → WC).
 _MAIN_BAND_ORDER = (
-    "L00-Elders",
     "L00-Foundation",
     "L01-Entry",
     "L02-Activated",
@@ -9246,7 +7764,6 @@ def _main_band_id(value) -> Optional[str]:
         ),
         (r"L02[-_]?Activated|(?<![A-Za-z])Activated(?![A-Za-z])", "L02-Activated"),
         (r"L01[-_]?Entry|(?<![A-Za-z])Entry(?![A-Za-z])", "L01-Entry"),
-        (r"L00[-_]?Elders|L00[-_]?COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])", "L00-Elders"),
         (
             r"L00[-_]?Foundation|(?<![A-Za-z])Foundation(?![A-Za-z])|"
             r"SF-?(?:30|60|110|180)N",
@@ -12017,7 +10534,12 @@ class ImageActionCanvas(QtWidgets.QWidget):
         """Lazy .player (PLYR1) animation controller from static/siamak_files."""
         controller = getattr(self, "_coded_players", None)
         if controller is None:
-            from player_qt import PlayerController
+            try:
+                from player_qt import PlayerController
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Coded .player playback needs player_qt.py next to the app"
+                ) from exc
             controller = PlayerController(
                 self, QtCore, QtGui, _sid, _field_for_screen, SLICE_ORDER,
             )
@@ -15957,89 +14479,15 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             self._label_mode = False
             return []
 
-        elders_focus_num = _elders_focus_series_num(*level_bits)
-        if elders_focus_num:
-            playlist = _build_elders_focus_playlist(elders_focus_num, active)
-            if playlist:
-                self._label_mode = True
-                # Focus always shows both cabinet halves (A play + B standby numbers).
-                self._phase_active = ["A", "B"]
-                try:
-                    _write_players_fields_active(["A", "B"])
-                except Exception:
-                    pass
-                try:
-                    self._elders_ensure_both_sim_fields()
-                except Exception:
-                    logger.exception("COGFIT could not enable Field B simulation")
-                logger.info(
-                    "COGFIT Focus S0.T%s playlist: A/B visible, %s actions/screen, timer=%ss",
-                    elders_focus_num,
-                    ELDERS_FOCUS_ACTIONS_PER_TEST,
-                    ELDERS_FOCUS_SCREEN_TIMER_SEC,
-                )
-                return playlist
-            logger.error("Elders Focus S0.T%s playlist empty", elders_focus_num)
-            self._label_mode = False
-            return []
-
-        elders_remember_num = _elders_remember_series_num(*level_bits)
-        if elders_remember_num:
-            playlist = _build_elders_remember_playlist(elders_remember_num, active)
-            if playlist:
-                self._label_mode = True
-                self._phase_active = ["A", "B"]
-                try:
-                    _write_players_fields_active(["A", "B"])
-                except Exception:
-                    pass
-                try:
-                    self._elders_ensure_both_sim_fields()
-                except Exception:
-                    logger.exception("COGFIT Remember could not enable Field B simulation")
-                logger.info(
-                    "COGFIT Remember S1.T%s playlist: A/B visible, %s actions/screen, timer=%ss",
-                    elders_remember_num,
-                    ELDERS_REMEMBER_ACTIONS_PER_TEST,
-                    ELDERS_REMEMBER_SCREEN_TIMER_SEC,
-                )
-                return playlist
-            logger.error("Elders Remember S1.T%s playlist empty", elders_remember_num)
-            self._label_mode = False
-            return []
-
-        for _mode_key, _series_fn, _build_fn in (
-            ("react", _elders_react_series_num, _build_elders_react_playlist),
-            ("think", _elders_think_series_num, _build_elders_think_playlist),
-            ("move", _elders_move_series_num, _build_elders_move_playlist),
+        # COGFIT / Elders playlists are removed from the product.
+        blob_bits = " ".join(str(bit or "") for bit in level_bits)
+        if re.search(
+            r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
+            blob_bits,
+            re.I,
         ):
-            _series_n = _series_fn(*level_bits)
-            if not _series_n:
-                continue
-            playlist = _build_fn(_series_n, active)
-            if playlist:
-                self._label_mode = True
-                self._phase_active = ["A", "B"]
-                try:
-                    _write_players_fields_active(["A", "B"])
-                except Exception:
-                    pass
-                try:
-                    self._elders_ensure_both_sim_fields()
-                except Exception:
-                    logger.exception(
-                        "COGFIT %s could not enable Field B simulation", _mode_key
-                    )
-                meta = ELDERS_COGFIT_MODES.get(_mode_key) or {}
-                logger.info(
-                    "COGFIT %s %s.T%s playlist: A/B visible, %s actions/screen",
-                    meta.get("label") or _mode_key,
-                    meta.get("s_key") or "?",
-                    _series_n,
-                    ELDERS_COGFIT_SHARED.get("actions_per_test"),
-                )
-                return playlist
-            logger.error("COGFIT %s playlist empty for series %s", _mode_key, _series_n)
+            self._playlist_block_reason = "COGFIT is removed"
+            logger.error(self._playlist_block_reason)
             self._label_mode = False
             return []
 
@@ -16497,7 +14945,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             # Playing static/foundation.mp4 next was a second, darker logo on top.
             # Foundation / Elders beginning-info already shows the band logo
             # (Foundation video loop, Elders SIMUST still). Skip a second intro.
-            if key in ("foundation", "elders"):
+            if key == "foundation":
                 return None
             hit = _intro_video_for_key(key)
             if hit:
@@ -16508,13 +14956,13 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if directory:
             for pat, key in _LEVEL_INTRO_PATH_RULES:
                 if pat.search(directory):
-                    if key in ("foundation", "elders"):
+                    if key == "foundation":
                         return None
                     hit = _intro_video_for_key(key)
                     if hit:
                         return hit
         root = directory or self.video_directory or self._level_root
-        if _detect_level_intro_key(root) in ("foundation", "elders"):
+        if _detect_level_intro_key(root) == "foundation":
             return None
         return _find_level_intro_video(root)
 
@@ -16545,6 +14993,56 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if self.videoframe:
             self.videoframe.hide()
 
+    def _silence_opening_fields(self, active):
+        """Drop goal cues for the half that is opening. Leave a live sibling alone.
+
+        Joining Field B used to mark every active field as opening and then
+        force-clear the shared cue, so Field A's cylinders vanished with B's.
+        """
+        active_keys = []
+        for fid in active or []:
+            key = str(fid).upper()[:1]
+            if key in ("A", "B") and key not in active_keys:
+                active_keys.append(key)
+        try:
+            prior = {
+                str(k).upper()[:1]
+                for k in (getattr(self, "_fields_opening", None) or set())
+                if str(k).upper()[:1] in ("A", "B")
+            }
+        except Exception:
+            prior = set()
+        parts = getattr(self, "_field_opening_playlists", None) or {}
+
+        def mid_test(name):
+            rows = parts.get(name) or []
+            if not rows:
+                return False
+            try:
+                return not self._field_series_finished(name)
+            except Exception:
+                return True
+
+        if prior:
+            starting = [name for name in active_keys if name in prior]
+            if not starting:
+                starting = list(active_keys)
+        else:
+            starting = list(active_keys)
+        live_other = [
+            name for name in ("A", "B")
+            if name not in starting and mid_test(name)
+        ]
+        self._fields_opening = set(starting)
+        self._intro_fields = list(starting)
+        if starting:
+            _silence_image_action_cue_for_fields(starting)
+        if not live_other and (
+            not parts or set(starting) >= {"A", "B"}
+        ):
+            _clear_image_action_cue(force_end=True)
+        return starting
+
     def _begin_level_intro(self, next_index=0):
         """Every test: opening card with logo, then the starting video, then the test."""
         next_index = int(next_index)
@@ -16565,25 +15063,12 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         # Beginning-info logos are not an action. Drop leftover finish-balls cues
         # so the green cylinder / sim shot cannot fire before the test starts.
         try:
-            opening = set(getattr(self, "_fields_opening", None) or set())
-            for fid in active_fields:
-                key = str(fid).upper()[:1]
-                if key in ("A", "B"):
-                    opening.add(key)
-            self._fields_opening = opening
-        except Exception:
-            pass
-        try:
-            _silence_image_action_cue_for_fields(active_fields)
-            # Single-field / all active fields opening: force realtime teardown even
-            # if a stale sibling half is still sitting in image_action_cue.json.
-            parts = getattr(self, "_field_opening_playlists", None) or {}
-            if not parts or set(str(f).upper()[:1] for f in active_fields) >= {"A", "B"}:
-                _clear_image_action_cue(force_end=True)
+            self._silence_opening_fields(active_fields)
         except Exception:
             _clear_image_action_cue(force_end=True)
         # Only clear saver on fields that are opening — free field keeps its saver.
-        for fid in active_fields:
+        opening_now = list(getattr(self, "_intro_fields", None) or active_fields)
+        for fid in opening_now:
             try:
                 self._stop_field_screensaver(fid)
             except Exception:
@@ -16708,17 +15193,10 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         self._hide_waiting_overlay()
         active = self._active_fields()
         # Starting video is not an action — cylinders stay off until the first PASS.
+        # Only the field that is opening is silenced. A sibling already mid-test
+        # keeps its goal cue.
         try:
-            opening = set(getattr(self, "_fields_opening", None) or set())
-            for fid in active:
-                key = str(fid).upper()[:1]
-                if key in ("A", "B"):
-                    opening.add(key)
-            self._fields_opening = opening
-            _silence_image_action_cue_for_fields(active)
-            parts = getattr(self, "_field_opening_playlists", None) or {}
-            if not parts or set(str(f).upper()[:1] for f in active) >= {"A", "B"}:
-                _clear_image_action_cue(force_end=True)
+            self._silence_opening_fields(active)
         except Exception:
             try:
                 _clear_image_action_cue(force_end=True)
@@ -16727,7 +15205,8 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         # Hold/stop saver only on fields that are starting — free field keeps looping.
         hold = dict(getattr(self, "_screensaver_hold_until", None) or {})
         until = time.time() + 30.0
-        for fid in active:
+        intro_fields = list(getattr(self, "_intro_fields", None) or active)
+        for fid in intro_fields:
             key = str(fid).upper()[:1]
             if key not in ("A", "B"):
                 continue
@@ -16738,7 +15217,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 pass
         # Drop stale holds on fields that are not starting so their saver can continue.
         for key in ("A", "B"):
-            if key not in {str(f).upper()[:1] for f in active}:
+            if key not in {str(f).upper()[:1] for f in intro_fields}:
                 hold.pop(key, None)
         self._screensaver_hold_until = hold
         self.display_phase = "level_intro"
@@ -16748,7 +15227,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             pass
         screen_to_video = {}
         by_field = {}
-        for fid in active:
+        for fid in intro_fields:
             intro = self._intro_video_for_field(fid)
             by_field[fid] = intro
             if not intro:
@@ -16843,7 +15322,11 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         # Never canvas.clear() — that kills the free field's coded screensaver.
         hold = dict(getattr(self, "_screensaver_hold_until", None) or {})
         until = time.time() + 8.0
-        starting = {str(f).upper()[:1] for f in self._active_fields() if str(f).upper()[:1] in ("A", "B")}
+        starting = {
+            str(f).upper()[:1]
+            for f in (getattr(self, "_intro_fields", None) or self._active_fields())
+            if str(f).upper()[:1] in ("A", "B")
+        }
         for key in starting:
             try:
                 hold[key] = max(float(hold.get(key) or 0), until)

@@ -7,7 +7,24 @@ __pycache__/
 lab.env
 instagram_session.json
 *.log
+
+# Live lab state (one file each — never commit copies)
 users.json
+users.json.bak
+users.json.*
+reservations.json
+reservations.json.bak
+reservations.json.*
+lab_runtime/
+
+# Local capture / leftover media in the project root
+/*.jpg
+/*.jpeg
+/*.apk
+capture_*.jpg
+*_report.txt
+*_issues.txt
+
 simust_reports/
 simust_player/
 simust_realtime_recordings/

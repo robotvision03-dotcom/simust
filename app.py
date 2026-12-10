@@ -119,18 +119,25 @@ async def guard_lab_only_on_public_host(request: Request, call_next):
             response.headers.setdefault(key, value)
     return response
 
-os.makedirs("static", exist_ok=True)   
+os.makedirs("static", exist_ok=True)
+
+# Live account / booking files stay at the project root (deploy scripts expect
+# that). Backups and write temps go under lab_runtime/ so Notepad++ does not
+# fill with users.json.bak / users.json.*.tmp copies.
+LAB_RUNTIME_DIR = "lab_runtime"
+os.makedirs(LAB_RUNTIME_DIR, exist_ok=True)
 
 USERS_FILE = "users.json"
+USERS_BAK_FILE = os.path.join(LAB_RUNTIME_DIR, "users.json.bak")
 _USERS_IO_LOCK = threading.Lock()
 # Serializes load→modify→save so the 15s My SIMUST pull cannot wipe a rename.
 _USERS_RMW_LOCK = threading.Lock()
 
 
 def load_users():
-    """Load accounts. Falls back to users.json.bak if the main file is corrupt."""
+    """Load accounts. Falls back to the runtime backup if the main file is corrupt."""
     with _USERS_IO_LOCK:
-        for path in (USERS_FILE, USERS_FILE + ".bak"):
+        for path in (USERS_FILE, USERS_BAK_FILE, USERS_FILE + ".bak"):
             if not os.path.exists(path):
                 continue
             try:
@@ -149,10 +156,12 @@ def save_users(users):
     """Atomically write accounts so concurrent lock/unlock cannot corrupt the file."""
     payload = users if isinstance(users, dict) else {}
     with _USERS_IO_LOCK:
-        tmp = (
-            f"{USERS_FILE}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
+        os.makedirs(LAB_RUNTIME_DIR, exist_ok=True)
+        tmp = os.path.join(
+            LAB_RUNTIME_DIR,
+            f"users.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp",
         )
-        bak = USERS_FILE + ".bak"
+        bak = USERS_BAK_FILE
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
@@ -181,6 +190,26 @@ def save_users(users):
                     os.remove(tmp)
             except OSError:
                 pass
+        # Old root copies from earlier builds — keep the folder clean.
+        for stale in (
+            USERS_FILE + ".bak",
+            USERS_FILE + ".before_rewrite",
+        ):
+            try:
+                if os.path.isfile(stale):
+                    os.remove(stale)
+            except OSError:
+                pass
+        try:
+            for name in os.listdir("."):
+                if name.startswith("users.json.") and name.endswith(".tmp"):
+                    os.remove(name)
+                if name.startswith("users.json.") and (
+                    ".corrupt" in name or ".before_rewrite" in name
+                ):
+                    os.remove(name)
+        except OSError:
+            pass
     if not PUBLIC_MODE:
         try:
             simust_push.push_accounts_async(payload)
@@ -1194,39 +1223,6 @@ def require_active_booking_for_play(player_id: str, field: str = "A", now: Optio
 # ============================================================
 
 PROGRESSION = {
-    # COGFIT (was Elders) sits before Foundation. Focus=S0 … Move=S4 (C1–C5).
-    "L00-Elders": {
-        "display": "COGFIT",
-        "threshold_acc": 0,
-        "threshold_ae": 65,
-        "themes": {
-            "S0.T1": [],
-            "S0.T2": [],
-            "S0.T3": [],
-            "S0.T4": [],
-            "S0.T5": [],
-            "S1.T1": [],
-            "S1.T2": [],
-            "S1.T3": [],
-            "S1.T4": [],
-            "S1.T5": [],
-            "S2.T1": [],
-            "S2.T2": [],
-            "S2.T3": [],
-            "S2.T4": [],
-            "S2.T5": [],
-            "S3.T1": [],
-            "S3.T2": [],
-            "S3.T3": [],
-            "S3.T4": [],
-            "S3.T5": [],
-            "S4.T1": [],
-            "S4.T2": [],
-            "S4.T3": [],
-            "S4.T4": [],
-            "S4.T5": [],
-        },
-    },
     "L00-Foundation": {
         "display": "Foundation",
         # SF-30N through SF-180N: AE-only unlock at 65%.
@@ -1438,6 +1434,21 @@ def get_main_level(level_id: str) -> str:
     if level_id == "L00-Foundation":
         return "L00-Foundation"
     return level_id.split('/')[0]  # first part
+
+
+def _is_removed_cogfit_level(level_id: str = "", *extra) -> bool:
+    """COGFIT / Elders is removed from the product ladder and operator."""
+    blob = " ".join(str(part or "") for part in (level_id,) + extra)
+    if not blob.strip():
+        return False
+    return bool(
+        re.search(
+            r"L00-Elders|L00-COGFIT|(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
+            blob,
+            re.I,
+        )
+    )
+
 
 def get_next_level(current_level_id: str) -> Optional[str]:
     """Return the next level to open after a pass.
@@ -3823,6 +3834,8 @@ async def start_realtime_playback(req: Request):
         player_surname = data.get("player_surname", "")
         player_player_id = data.get("player_player_id", player_id)
         subdirectory = data.get("subdirectory")  # optional, e.g., "SF-30N"
+        if _is_removed_cogfit_level(level_id, subdirectory):
+            raise HTTPException(400, "COGFIT is removed. Choose Foundation or a football level.")
 
         # --- Paid session unlock gate (every selected field player) ---
         players_payload = data.get("players") or []
@@ -3920,15 +3933,8 @@ async def start_realtime_playback(req: Request):
                 if not os.path.exists(base):
                     os.makedirs(base, exist_ok=True)
                 return base
-            # Elders Focus/Remember/… playlists are generated in the player — no asset pack.
-            if str(slot_level or "").startswith("L00-Elders") or re.search(
-                r"(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-                str(slot_level or ""),
-                re.I,
-            ):
-                launch = os.path.join(base, sub) if sub else base
-                os.makedirs(launch, exist_ok=True)
-                return launch
+            if _is_removed_cogfit_level(slot_level, sub):
+                raise HTTPException(400, "COGFIT is removed. Choose Foundation or a football level.")
             launch = os.path.join(base, sub) if sub else base
             if os.path.isdir(launch):
                 return launch
@@ -3949,20 +3955,12 @@ async def start_realtime_playback(req: Request):
         if not levels_differ:
             level_path = get_level_path(level_id)
             launch_path = level_path
-            elders_level = str(level_id or "").startswith("L00-Elders") or bool(
-                re.search(
-                    r"(?<![A-Za-z])Elders(?![A-Za-z])|(?<![A-Za-z])COGFIT(?![A-Za-z])",
-                    str(level_id or ""),
-                    re.I,
-                )
-            )
+            if _is_removed_cogfit_level(level_id, subdirectory):
+                raise HTTPException(400, "COGFIT is removed. Choose Foundation or a football level.")
             if subdirectory and level_id != "L00-Foundation":
                 launch_path = os.path.join(level_path, subdirectory)
                 if not os.path.isdir(launch_path):
-                    if elders_level:
-                        os.makedirs(launch_path, exist_ok=True)
-                    else:
-                        raise HTTPException(400, f"Subdirectory not found: {launch_path}")
+                    raise HTTPException(400, f"Subdirectory not found: {launch_path}")
             elif level_id == "L00-Foundation":
                 if not os.path.exists(level_path):
                     os.makedirs(level_path, exist_ok=True)
@@ -4594,6 +4592,8 @@ async def join_realtime_field(req: Request):
     level_id = str(data.get("level") or "").strip()
     if not level_id:
         raise HTTPException(400, "Choose a level for this field")
+    if _is_removed_cogfit_level(level_id, data.get("subdirectory")):
+        raise HTTPException(400, "COGFIT is removed. Choose Foundation or a football level.")
     if _combined_level(level_id):
         raise HTTPException(
             400,
@@ -5909,34 +5909,25 @@ async def goal_lines_paint_save(req: Request):
 
 
 # ============================================================
-# SCREEN TOP / BOTTOM GOAL REGIONS (Elders Focus — A1T / A1B …)
+# LEGACY SCREEN TOP / BOTTOM ENDPOINTS (COGFIT removed)
 # ============================================================
-# Top/Bottom goals use pencil paint (simust_goal_paint), not the unused
-# simust_screen_goals rectangle store — do not import that optional lab module.
+# Kept as empty stubs so old operator clients do not 404. Goal Area
+# calibration uses /goal-lines and pencil paint only.
 
 
 def screen_goals_status_snapshot() -> dict:
-    """Top/Bottom goals use pencil paint (same store as Goal Area), not rectangles."""
+    """COGFIT Top/Bottom regions are removed — empty payload for old clients."""
     try:
         gl = goal_lines_status_snapshot()
     except Exception:
         gl = {}
-    paints = (gl.get("paints") or {}).get("screens") or {}
-    tb_ids = (
-        [f"A{n}{s}" for n in range(1, 7) for s in ("T", "B")]
-        + [f"B{n}{s}" for n in range(1, 7) for s in ("T", "B")]
-    )
-    painted = {sid: paints[sid] for sid in tb_ids if sid in paints}
     return {
         "version": 1,
-        "mode": "paint",
+        "mode": "removed",
         "regions": {},
-        "paints": {"screens": painted, "painted_count": len(painted)},
-        "saved_count": len(painted),
-        "order": {
-            "A": [f"A{n}{s}" for n in range(1, 7) for s in ("T", "B")],
-            "B": [f"B{n}{s}" for n in range(1, 7) for s in ("T", "B")],
-        },
+        "paints": {"screens": {}, "painted_count": 0},
+        "saved_count": 0,
+        "order": {"A": [], "B": []},
         "frame": gl.get("frame") or {},
     }
 
@@ -10640,6 +10631,34 @@ async def get_players(request: Request):
                 "latestAe": latest_ae,
                 "sessionCount": session_count,
                 "sessions": []
+            })
+
+    # A manager sees the coaches in the same club. The operator player
+    # list stays players-only so a coach account is not started as a test.
+    if viewer and str(viewer.get("role") or "").strip().lower() == "manager":
+        club = str(viewer.get("club") or "").strip()
+        for username, user_data in users.items():
+            if str(user_data.get("role") or "").strip().lower() != "coach":
+                continue
+            if club and str(user_data.get("club") or "").strip() != club:
+                continue
+            players.append({
+                "id": username,
+                "name": user_data.get("name", username),
+                "surname": user_data.get("surname", ""),
+                "playerId": username,
+                "role": "coach",
+                "club": user_data.get("club", ""),
+                "team": user_data.get("team", ""),
+                "age": user_data.get("age", ""),
+                "gender": user_data.get("gender", ""),
+                "image": "",
+                "progress": {},
+                "avgAe": None,
+                "avgAcc": None,
+                "latestAe": None,
+                "sessionCount": 0,
+                "sessions": [],
             })
 
     visible = []

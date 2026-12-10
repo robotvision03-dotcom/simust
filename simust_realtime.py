@@ -7270,10 +7270,11 @@ class SimustRealtimeCamera:
             was_cue_off = bool(getattr(ch, "_image_cue_was_off", False))
             if not field_on:
                 ch._image_cue_was_off = True
-                # Results / beginning-info / starting video silence this half in the
-                # cue. Drop pending appear AND any live finish_balls session — a
-                # leftover active session kept drawing the cylinder through rings
-                # and intro clips (Entry S1 Field A).
+                # This half was taken out of the cue (results / its own opening).
+                # Drop its appear and live cylinder. A sibling that is still
+                # listed in the cue is not touched. A global force_end is the
+                # only path that clears every field, and the player must not
+                # send that while the other half is mid-test.
                 if ch.kp_appear_frames_left is not None or ch._pending_cue_info is not None:
                     ch.kp_appear_frames_left = None
                     ch._pending_cue_info = None

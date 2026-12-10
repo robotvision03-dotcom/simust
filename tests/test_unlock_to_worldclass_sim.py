@@ -127,11 +127,7 @@ class UnlockToWorldClassSim(unittest.TestCase):
         self.assertEqual(progress["unlocked_playlists"], chain)
         self.assertEqual(progress["passed_playlists"], chain)
         self.assertIn("L01-Entry/S0.T1", progress["unlocked_levels"])
-        # CURRENT may stay on COGFIT Focus if that set is still open; Entry is unlocked.
-        self.assertIn(
-            progress["current_level"],
-            ("L01-Entry/S0.T1", "L00-Elders/S0.T1", "L00-Foundation"),
-        )
+        self.assertEqual(progress["current_level"], "L01-Entry/S0.T1")
         report.append("Passing SF-180N opens Entry S0.T1. SF-30N through SF-180N stay open.")
 
         stored = (progress.get("challenge_results") or {}).get("L00-Foundation") or {}
@@ -143,19 +139,13 @@ class UnlockToWorldClassSim(unittest.TestCase):
                 "passed_playlists still lists every Foundation set that was passed."
             )
 
-        # Finish COGFIT first so CURRENT tracks Entry → World Class (not Focus).
-        for level in [lvl for lvl in ALL_LEVELS if lvl.startswith("L00-Elders/")]:
-            apply_session_progress(
-                users, PLAYER_ID, level, "", PASS_SERIES, from_final=True
-            )
-        report.append("Passed every COGFIT set so development CURRENT can leave Focus.")
-
         # Every S*.T5 is in the unlock chain; last set of a band opens the next band.
-        # Skip COGFIT / Foundation — this walk is Entry → World Class.
+        # Skip Foundation — this walk is Entry → World Class.
         series_levels = [
             level for level in ALL_LEVELS
             if level.startswith(("L01-", "L02-", "L03-", "L04-", "L05-"))
         ]
+        self.assertFalse(any("Elders" in level or "COGFIT" in level for level in ALL_LEVELS))
         self.assertEqual(series_levels[0], "L01-Entry/S0.T1")
         self.assertEqual(series_levels[-1], "L05-WorldClass/S4.T5")
         self.assertIn("L01-Entry/S1.T5", series_levels)
@@ -346,7 +336,7 @@ class UnlockToWorldClassSim(unittest.TestCase):
             "L00-Foundation": {"passed": True, "subdirectory": "SF-180N"},
         }
         for level in ALL_LEVELS:
-            if level.startswith(("L00-Elders/", "L01-", "L02-", "L03-", "L04-Elite")):
+            if level.startswith(("L01-", "L02-", "L03-", "L04-Elite")):
                 if level not in prog["unlocked_levels"]:
                     prog["unlocked_levels"].append(level)
                 if not level.startswith("L04-Elite"):

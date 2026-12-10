@@ -131,7 +131,7 @@
         .tab-button { background: transparent; color: #8190a5; border: none; border-bottom: 2px solid transparent; padding: 14px 22px; font-weight: 800; cursor: pointer; transition: all 0.2s; font-size: 13px; letter-spacing: 0.04em; }
         .tab-button.active { color: #fff; border-bottom-color: var(--gold); background: #276ce51a; }
         .tab-button:hover { color: #dce7f5; background: #276ce50d; }
-        /* 7 bands: COGFIT … World Class (was 6 cols — World Class got clipped). */
+        /* 6 bands: Foundation … World Class. */
         .level-main-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; width: 100%; align-items: start; }
         .level-main-wrap { position: relative; min-width: 0; z-index: 1; }
         .level-main-wrap.open { z-index: 80; }
@@ -872,9 +872,6 @@
                 'goal-lines/preview': true,
                 'goal-lines/paint/save': true,
                 'goal-lines/paint/clear': true,
-                'screen-goals/save': true,
-                'screen-goals/clear': true,
-                'screen-goals/reset-defaults': true,
                 'goal-lines/sculpt/mesh': true,
                 'goal-lines/sculpt/save': true,
                 'goal-lines/sculpt/reload': true,
@@ -1346,7 +1343,6 @@
             }
         };
         var LEVEL_MAIN_BUTTONS = [
-            { id: 'L00-Elders', label: 'COGFIT', bg: '#E8D5B7', fg: '#3b2f1e' },
             { id: 'L00-Foundation', label: 'Foundation', bg: '#7dffa8', fg: '#0c1c12' },
             { id: 'L01-Entry', label: 'Entry', bg: '#F1F3F5', fg: '#282c30' },
             { id: 'L02-Activated', label: 'Activated', bg: '#AFC3D5', fg: '#0c1624' },
@@ -1357,13 +1353,6 @@
         // Operator content folders: click set → reveal that component's 5 tests.
         // series = internal S# (Entry S0/S1; other bands S1/S2/S3).
         var BAND_CONTENT_SETS = {
-            'L00-Elders': [
-                { key: 'focus', series: 0, component: 1, label: 'Focus', blurb: 'C1.T1–T5 attention: color / smaller shape (Top/Bottom); A↔B field-wide' },
-                { key: 'remember', series: 1, component: 2, label: 'Remember', blurb: 'C2.T1–T5 memory: encode→blank→probe (location/color/shape/size)' },
-                { key: 'react', series: 2, component: 3, label: 'React', blurb: 'C3.T1–T5 reaction: flash, go/nogo, opposite, switch, conflict' },
-                { key: 'think', series: 3, component: 4, label: 'Think', blurb: 'C4.T1–T5 decision: odd-one-out, named rule, quantity, combo' },
-                { key: 'move', series: 4, component: 5, label: 'Move', blurb: 'C5.T1–T5 spatial: top/bottom, alternate, follow mark, far half' }
-            ],
             'L01-Entry': [
                 { key: 'players', series: 0, component: 1, label: 'Players', blurb: '4 lit screens; dual-goal AP/FAP (T1–T2 30% in order, T3–T5 50% random)' },
                 { key: 'numbers', series: 1, component: 2, label: 'Numbers', blurb: 'Finish on the correct digit' }
@@ -1398,7 +1387,6 @@
         var mainLevelIdOf = function(levelId) {
             var id = String(levelId || '');
             if (!id) return '';
-            if (id.indexOf('Elders') !== -1 || id.indexOf('COGFIT') !== -1) return 'L00-Elders';
             if (id.indexOf('Foundation') !== -1) return 'L00-Foundation';
             return id.split('/')[0];
         };
@@ -3696,8 +3684,8 @@
             var screens = screensState[0];
             var setScreens = screensState[1];
             var orderState = useState({
-                A: ['A1','A1T','A1B','A1L','A2','A2T','A2B','A2L','A2R','A3','A3T','A3B','A3L','A3R','A4','A4T','A4B','A4L','A4R','A5','A5T','A5B','A5L','A5R','A6','A6T','A6B','A6R','A7'],
-                B: ['B1','B1T','B1B','B1L','B2','B2T','B2B','B2L','B2R','B3','B3T','B3B','B3L','B3R','B4','B4T','B4B','B4L','B4R','B5','B5T','B5B','B5L','B5R','B6','B6T','B6B','B6R','B7']
+                A: ['A1','A1L','A2','A2L','A2R','A3','A3L','A3R','A4','A4L','A4R','A5','A5L','A5R','A6','A6R','A7'],
+                B: ['B1','B1L','B2','B2L','B2R','B3','B3L','B3R','B4','B4L','B4R','B5','B5L','B5R','B6','B6R','B7']
             });
             var order = orderState[0];
             var setOrder = orderState[1];
@@ -4167,7 +4155,7 @@
             return React.createElement('div', { className: 'panel p-5 mt-8' },
                 React.createElement('h3', { className: 'gold-accent font-bold mb-2' }, 'Goal Area and HIP Zone'),
                 React.createElement('p', { className: 'text-sm text-gray-400 mb-4' },
-                    'One camera image. The white pencil draws each goal area (centers A1–A6, mouths A7/B7, sides L/R, and Top/Bottom A1T/A1B … for COGFIT Focus). The red pencil draws the HIP zone. The two lines stay separate.'),
+                    'One camera image. The white pencil draws each goal area (centers A1–A6, mouths A7/B7, and sides L/R). The red pencil draws the HIP zone. The two lines stay separate.'),
                 React.createElement('div', { className: 'flex flex-wrap gap-2 mb-4' },
                     React.createElement('button', {
                         className: 'btn-primary',
@@ -7215,7 +7203,7 @@
                     player_name: primary.name,
                     player_surname: primary.surname,
                     player_player_id: primary.playerId,
-                    visualization_enabled: (role === 'admin') && !!visualizationEnabledRef.current,
+                    visualization_enabled: (role === 'admin' || role === 'coach' || role === 'manager') && !!visualizationEnabledRef.current,
                     simulation_enabled: !!(simulationFieldsRef.current.A || simulationFieldsRef.current.B),
                     // Exact Sim A/B toggles (default OFF). Server must not force ON.
                     simulation_fields: {
@@ -7996,12 +7984,7 @@
                 loadPlayers();
                 var hostPlayerRefresh = setInterval(function() {
                     loadPlayers();
-                }, 15000);
-                // Default OFF. Only an admin can turn visualization on from the control row.
-                    visualizationEnabledRef.current = false;
-                    setVisualizationEnabled(false);
-                    localStorage.setItem('simust_visualization', JSON.stringify(false));
-                    axios.post("/set-visualization", { enabled: false }).catch(function() {});
+                }, 4000);
                 // Always boot Sim A/B OFF. Operator can turn either on at any time
                 // (including when both fields are running); never restore leftover ON.
                 applySimulationFields({ A: false, B: false }, false);
@@ -8207,15 +8190,6 @@
                     setActiveTab('main');
                 }
             }, [role, activeTab]);
-
-            useEffect(function() {
-                if (role === 'admin') return;
-                if (!visualizationEnabledRef.current && !visualizationEnabled) return;
-                visualizationEnabledRef.current = false;
-                setVisualizationEnabled(false);
-                localStorage.setItem('simust_visualization', JSON.stringify(false));
-                axios.post("/set-visualization", { enabled: false }).catch(function() {});
-            }, [role]);
 
             useEffect(function() {
                 if (!loggedIn) return;
@@ -8463,7 +8437,7 @@
                     React.createElement('p', { className: "field-note" },
                         "Elite / World Class plays both fields from this Play button. The other field does not need a player."
                     ) : null,
-                    isAdmin ?
+                    isOperatorStaff ?
                     React.createElement('div', { className: "flex items-center gap-3 mb-3" },
                         React.createElement('span', { className: "text-white font-bold" }, "Sim " + fid),
                         React.createElement('label', {
@@ -8594,7 +8568,7 @@
                                 React.createElement('span', { className: "slider" })
                             )
                         ),
-                        isAdmin ?
+                        isOperatorStaff ?
                         React.createElement('label', {
                             className: "cabinet-switch",
                             title: "Sim Mode 1: cannot unlock. Mode 2: always unlock / level up."
@@ -8856,7 +8830,7 @@
                                 }
                             })
                         ) : null,
-                        isAdmin ?
+                        isOperatorStaff ?
                         React.createElement('div', { className: "flex items-center gap-4 mb-4 flex-wrap" },
                             React.createElement('span', { className: "text-white font-bold" },
                                 t("visualization")),

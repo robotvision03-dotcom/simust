@@ -228,6 +228,38 @@ class PlayerOpeningCueSilenceTests(unittest.TestCase):
             self.assertNotIn("A", cue.get("fields") or {})
             self.assertIn("B", cue.get("fields") or {})
 
+    def test_joining_field_b_keeps_live_field_a_goals(self):
+        import smart_simust_player as player
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cue_path = os.path.join(tmp, "image_action_cue.json")
+            with open(cue_path, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "active": True,
+                        "finish_balls": True,
+                        "seq": 3,
+                        "timestamp": time.time(),
+                        "fields": {
+                            "A": {"action": "PASS", "screens": ["A2"], "seq": 3},
+                            "B": {"action": "PASS", "screens": ["B4"], "seq": 2},
+                        },
+                    },
+                    handle,
+                )
+            dummy = types.SimpleNamespace(
+                _fields_opening={"B"},
+                _field_opening_playlists={"A": [{"on_ms": 3000}], "B": [{"on_ms": 3000}]},
+                _field_series_finished=lambda name: False,
+            )
+            with patch.object(player, "IMAGE_ACTION_CUE_FILE", cue_path):
+                player.SmartPlayerWindow._silence_opening_fields(dummy, ["A", "B"])
+            with open(cue_path, "r", encoding="utf-8") as handle:
+                cue = json.load(handle)
+            self.assertFalse(cue.get("force_end"))
+            self.assertIn("A", cue.get("fields") or {})
+            self.assertEqual(set(dummy._intro_fields), {"B"})
+
 
 if __name__ == "__main__":
     unittest.main()
