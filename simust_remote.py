@@ -69,11 +69,41 @@ GET_STATUS_KEYS = {
 
 COMMANDS_FILE = os.environ.get("SIMUST_REMOTE_FILE", "remote_commands.json")
 REMOTE_COMMAND_TTL_SEC = int(os.environ.get("SIMUST_REMOTE_COMMAND_TTL", "90"))
+# Long-poll wait for lab pull (Play/Stop should wake immediately on enqueue).
+try:
+    LONG_POLL_MAX_SEC = float(os.environ.get("SIMUST_REMOTE_LONG_POLL_SEC") or 25)
+except (TypeError, ValueError):
+    LONG_POLL_MAX_SEC = 25.0
 _LOCK = threading.Lock()
+_WAKE = threading.Event()
+
+# Process Stop/Pause/Vis before Start so remote controls are never stuck behind a start.
+_ACTION_PRIORITY = {
+    "stop-realtime": 0,
+    "pause-realtime": 1,
+    "set-visualization": 1,
+    "manual-coach/stop": 1,
+    "manual-coach/start": 2,
+    "manual-coach/cue": 2,
+    "manual-coach/clear": 2,
+    "cabinet-controls": 3,
+    "join-realtime-field": 4,
+    "start-realtime-playback": 5,
+}
 
 
 def _empty_state() -> Dict[str, Any]:
     return {"pending": [], "status": {"lab_online": False, "updated_at": ""}}
+
+
+def _priority(action: str) -> int:
+    return int(_ACTION_PRIORITY.get(str(action or "").strip(), 50))
+
+
+def _sort_pending(pending: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    indexed = list(enumerate(pending or []))
+    indexed.sort(key=lambda pair: (_priority(pair[1].get("action")), pair[0]))
+    return [row for _i, row in indexed]
 
 
 def _load() -> Dict[str, Any]:
@@ -138,17 +168,47 @@ def enqueue(action: str, payload: Dict[str, Any], actor: str) -> Dict[str, Any]:
         pending.append(item)
         state["pending"] = pending[-50:]
         _save(state)
+    # Wake any lab long-poll waiting on export-remote-commands.
+    _WAKE.set()
     return item
 
 
 def take_pending(limit: int = 20) -> List[Dict[str, Any]]:
     with _LOCK:
         state = _load()
-        pending = _fresh_pending([row for row in state.get("pending") or [] if isinstance(row, dict)])
+        pending = _sort_pending(
+            _fresh_pending([row for row in state.get("pending") or [] if isinstance(row, dict)])
+        )
         taken = pending[: max(1, int(limit))] if pending else []
         state["pending"] = pending[len(taken) :]
         _save(state)
+        if not state["pending"]:
+            _WAKE.clear()
     return taken
+
+
+def wait_take_pending(timeout_sec: float = 0.0, limit: int = 20) -> List[Dict[str, Any]]:
+    """Return pending commands, waiting up to timeout_sec when the queue is empty.
+
+    Used by the lab long-poll so Play/Stop from My SIMUST / Android arrive in
+    tens of milliseconds after enqueue instead of waiting for the next 1s tick.
+    """
+    try:
+        timeout_sec = float(timeout_sec or 0.0)
+    except (TypeError, ValueError):
+        timeout_sec = 0.0
+    timeout_sec = max(0.0, min(float(LONG_POLL_MAX_SEC), timeout_sec))
+    if timeout_sec <= 0:
+        return take_pending(limit=limit)
+    deadline = time.time() + timeout_sec
+    while True:
+        taken = take_pending(limit=limit)
+        if taken:
+            return taken
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return []
+        _WAKE.wait(timeout=remaining)
 
 
 def peek_pending(limit: int = 20) -> List[Dict[str, Any]]:

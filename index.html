@@ -2963,6 +2963,163 @@
             ]
         };
 
+        var PlayEventsPanel = function(props) {
+            var players = props.players || [];
+            var showToast = props.showToast;
+            var eventsState = useState([]);
+            var events = eventsState[0];
+            var setEvents = eventsState[1];
+            var loadingState = useState(false);
+            var loading = loadingState[0];
+            var setLoading = loadingState[1];
+            var playerFilterState = useState('');
+            var playerFilter = playerFilterState[0];
+            var setPlayerFilter = playerFilterState[1];
+            var eventFilterState = useState('');
+            var eventFilter = eventFilterState[0];
+            var setEventFilter = eventFilterState[1];
+            var metaState = useState({ events_root: '', active_session_id: '', count: 0 });
+            var meta = metaState[0];
+            var setMeta = metaState[1];
+            var autoState = useState(true);
+            var autoRefresh = autoState[0];
+            var setAutoRefresh = autoState[1];
+
+            var loadEvents = function() {
+                setLoading(true);
+                var qs = ['limit=250'];
+                if (playerFilter) qs.push('player_id=' + encodeURIComponent(playerFilter));
+                if (eventFilter) qs.push('event=' + encodeURIComponent(eventFilter));
+                axios.get('/play-events?' + qs.join('&')).then(function(res) {
+                    var data = (res && res.data) || {};
+                    setEvents(Array.isArray(data.events) ? data.events : []);
+                    setMeta({
+                        events_root: data.events_root || '',
+                        active_session_id: data.active_session_id || '',
+                        count: data.count || 0
+                    });
+                }).catch(function(err) {
+                    var msg = (err && err.response && err.response.data && err.response.data.detail) ||
+                        (err && err.message) || 'Could not load play events';
+                    if (showToast) showToast(String(msg), 'error');
+                }).finally(function() { setLoading(false); });
+            };
+
+            useEffect(function() {
+                loadEvents();
+            }, [playerFilter, eventFilter]);
+
+            useEffect(function() {
+                if (!autoRefresh) return undefined;
+                var timer = setInterval(loadEvents, 4000);
+                return function() { clearInterval(timer); };
+            }, [autoRefresh, playerFilter, eventFilter]);
+
+            var severityColor = function(sev) {
+                if (sev === 'error') return '#f87171';
+                if (sev === 'warning') return '#fbbf24';
+                return '#86efac';
+            };
+
+            var summarize = function(row) {
+                var bits = [];
+                if (row.player_id) bits.push(row.player_id);
+                if (row.level) bits.push(row.level);
+                if (row.subdirectory) bits.push(row.subdirectory);
+                if (row.unlocked_next) bits.push('→ ' + row.unlocked_next);
+                if (row.reason) bits.push(row.reason);
+                if (row.stop_reason) bits.push(row.stop_reason);
+                if (row.block_reason) bits.push(row.block_reason);
+                if (row.force_pass) bits.push('force_pass');
+                if (row.sim_mode != null) bits.push('sim' + row.sim_mode);
+                if (row.ae != null) bits.push('AE ' + row.ae);
+                if (row.continue_play === false) bits.push('no continue');
+                if (row.continue_play === true) bits.push('continue');
+                return bits.join(' · ');
+            };
+
+            return React.createElement('div', { className: 'panel p-5' },
+                React.createElement('div', { className: 'flex flex-wrap items-center justify-between gap-3 mb-4' },
+                    React.createElement('div', null,
+                        React.createElement('h2', { className: 'gold-accent font-black text-xl' }, 'Play event log'),
+                        React.createElement('p', { className: 'text-sm text-gray-400 mt-1' },
+                            'Tracks realtime start/stop, Sim Mode 2 level-up, unlock blocks, and continue failures.')
+                    ),
+                    React.createElement('div', { className: 'flex flex-wrap gap-2 items-center' },
+                        React.createElement('label', { className: 'text-xs text-gray-400 flex items-center gap-2' },
+                            React.createElement('input', {
+                                type: 'checkbox',
+                                checked: !!autoRefresh,
+                                onChange: function(e) { setAutoRefresh(!!e.target.checked); }
+                            }),
+                            'Auto refresh'
+                        ),
+                        React.createElement('button', {
+                            type: 'button',
+                            className: 'btn-primary px-4 py-2 font-bold',
+                            disabled: loading,
+                            onClick: loadEvents
+                        }, loading ? 'Loading…' : 'Refresh')
+                    )
+                ),
+                React.createElement('div', { className: 'flex flex-wrap gap-3 mb-4' },
+                    React.createElement('select', {
+                        className: 'bg-black/40 border border-gray-700 rounded px-3 py-2 text-sm',
+                        value: playerFilter,
+                        onChange: function(e) { setPlayerFilter(e.target.value); }
+                    },
+                        React.createElement('option', { value: '' }, 'All players'),
+                        players.map(function(p) {
+                            var id = p.id || p.playerId || '';
+                            return React.createElement('option', { key: id, value: id },
+                                ((p.name || '') + ' ' + (p.surname || '')).trim() || id);
+                        })
+                    ),
+                    React.createElement('select', {
+                        className: 'bg-black/40 border border-gray-700 rounded px-3 py-2 text-sm',
+                        value: eventFilter,
+                        onChange: function(e) { setEventFilter(e.target.value); }
+                    },
+                        React.createElement('option', { value: '' }, 'All events'),
+                        ['play_start', 'play_stop', 'play_abort', 'level_up', 'level_up_blocked',
+                            'progress_apply', 'final_continue_decision', 'continue_skipped',
+                            'continue_restart_failed', 'band_level_up_video', 'session_continue_restart'
+                        ].map(function(ev) {
+                            return React.createElement('option', { key: ev, value: ev }, ev);
+                        })
+                    )
+                ),
+                React.createElement('p', { className: 'text-xs text-gray-500 mb-3' },
+                    (meta.count || 0) + ' events' +
+                    (meta.active_session_id ? ' · session ' + meta.active_session_id : '') +
+                    (meta.events_root ? ' · ' + meta.events_root : '')
+                ),
+                React.createElement('div', {
+                    className: 'overflow-auto border border-gray-800 rounded',
+                    style: { maxHeight: '62vh' }
+                },
+                    events.length ? events.map(function(row, idx) {
+                        return React.createElement('div', {
+                            key: (row.epoch || idx) + '-' + (row.event || '') + '-' + idx,
+                            className: 'px-3 py-2 border-b border-gray-800/80 text-sm',
+                            style: { borderLeft: '3px solid ' + severityColor(row.severity) }
+                        },
+                            React.createElement('div', { className: 'flex flex-wrap gap-2 items-baseline' },
+                                React.createElement('span', { className: 'text-gray-500 text-xs' }, row.ts || ''),
+                                React.createElement('span', {
+                                    className: 'font-bold',
+                                    style: { color: severityColor(row.severity) }
+                                }, row.event || 'event'),
+                                React.createElement('span', { className: 'text-gray-300' }, summarize(row))
+                            )
+                        );
+                    }) :
+                    React.createElement('div', { className: 'p-6 text-gray-500 text-sm' },
+                        loading ? 'Loading…' : 'No play events yet. Start Realtime Play (Sim Mode 2) to record level-up tracking.')
+                )
+            );
+        };
+
         var ManualCoachPanel = function(props) {
             var showToast = props.showToast;
             var isAdmin = !!props.isAdmin;
@@ -2996,17 +3153,31 @@
             var refreshStatus = function() {
                 axios.get('/manual-coach/status').then(function(res) {
                     var data = (res && res.data) || {};
+                    // Remote /remote/status may return the full blob if the key is missing.
+                    if (data && data['manual-coach/status'] && typeof data['manual-coach/status'] === 'object') {
+                        data = data['manual-coach/status'];
+                    }
                     var lit = Array.isArray(data.lit_screens) ? data.lit_screens : [];
                     if (!lit.length && data.lit_screen) lit = [data.lit_screen];
-                    setStatus({
-                        active: !!data.active,
-                        lit_screen: data.lit_screen || null,
-                        lit_screens: lit,
-                        waiting_hit: !!data.waiting_hit,
-                        last_hit: data.last_hit || null,
-                        message: data.message || '',
-                        session_running: !!data.session_running,
-                        seq: data.seq || 0
+                    var nextActive = !!data.active;
+                    var nextSession = !!data.session_running;
+                    setStatus(function(prev) {
+                        // Keep optimistic Manual-start active until lab status confirms or errors.
+                        if (window.SIMUST_PUBLIC && prev && prev.active && !nextActive &&
+                            /queued|starting/i.test(String(prev.message || ''))) {
+                            nextActive = true;
+                            nextSession = true;
+                        }
+                        return {
+                            active: nextActive,
+                            lit_screen: data.lit_screen || null,
+                            lit_screens: lit,
+                            waiting_hit: !!data.waiting_hit,
+                            last_hit: data.last_hit || null,
+                            message: data.message || (prev && prev.message) || '',
+                            session_running: nextSession || nextActive,
+                            seq: data.seq || 0
+                        };
                     });
                 }).catch(function() {});
             };
@@ -3025,12 +3196,14 @@
             var applyVisFields = function(next, toastOn) {
                 var fields = { A: !!next.A, B: !!next.B };
                 setVisFields(fields);
-                axios.post('/set-visualization', { fields: fields }).then(function() {
+                axios.post('/set-visualization', { fields: fields }).then(function(res) {
                     if (!toastOn) return;
-                    if (fields.A && fields.B) showToast && showToast('Vis Area A + B ON', 'info');
-                    else if (fields.A) showToast && showToast('Vis Area A ON', 'info');
-                    else if (fields.B) showToast && showToast('Vis Area B ON', 'info');
-                    else showToast && showToast('Visualization OFF', 'info');
+                    var queued = window.SIMUST_PUBLIC && res && res.data && res.data.status === 'queued';
+                    var prefix = queued ? 'Queued for lab — ' : '';
+                    if (fields.A && fields.B) showToast && showToast(prefix + 'Vis Area A + B ON', 'info');
+                    else if (fields.A) showToast && showToast(prefix + 'Vis Area A ON', 'info');
+                    else if (fields.B) showToast && showToast(prefix + 'Vis Area B ON', 'info');
+                    else showToast && showToast(prefix + 'Visualization OFF', 'info');
                 }).catch(function(err) {
                     showToast && showToast(
                         (err && err.response && err.response.data && err.response.data.detail) ||
@@ -3041,7 +3214,8 @@
             };
 
             var toggleVisArea = function(fid, enabled) {
-                if (!running) {
+                // Remote start returns "queued" before status.active flips — still allow Area A/B.
+                if (!running && !status.session_running) {
                     showToast && showToast('Start Manual first, then press Area A or B', 'info');
                     return;
                 }
@@ -3054,15 +3228,37 @@
                 setBusy(true);
                 // Always start with camera vis off; Area A/B buttons turn halves on.
                 setVisFields({ A: false, B: false });
+                // Optimistic: unlock Area A/B immediately on remote (status poll is slower).
+                setStatus(function(prev) {
+                    return Object.assign({}, prev || {}, {
+                        active: true,
+                        session_running: true,
+                        message: window.SIMUST_PUBLIC
+                            ? 'Manual start queued — press Area A / B for camera'
+                            : 'Starting Manual coach…'
+                    });
+                });
                 axios.post('/manual-coach/start', {}).then(function(res) {
                     var next = res && res.data && res.data.layout;
                     if (next && next.A && next.B) setLayout(next);
-                    showToast && showToast('Manual coach ready — press Area A / B for camera');
+                    var queued = window.SIMUST_PUBLIC && res && res.data && res.data.status === 'queued';
+                    showToast && showToast(
+                        queued
+                            ? 'Manual queued for lab — press Area A / B for camera'
+                            : 'Manual coach ready — press Area A / B for camera'
+                    );
                     refreshStatus();
                 }).catch(function(err) {
+                    setStatus(function(prev) {
+                        return Object.assign({}, prev || {}, {
+                            active: false,
+                            session_running: false,
+                            message: 'Manual coach idle'
+                        });
+                    });
                     var msg = (err && err.response && err.response.data && err.response.data.detail) ||
                         (err && err.message) || 'Could not start Manual coach';
-                    showToast && showToast(String(msg));
+                    showToast && showToast(String(msg), 'error');
                 }).finally(function() { setBusy(false); });
             };
 
@@ -5132,6 +5328,12 @@
             var roleState = useState(startLoggedIn ? (savedOperator.role || 'user') : 'user');
             var role = roleState[0];
             var setRole = roleState[1];
+            var isRemoteStaffOperator = function() {
+                var r = String(role || '').toLowerCase();
+                if (r === 'admin' || r === 'coach' || r === 'manager') return true;
+                // Built-in operator coach account on My SIMUST / Android.
+                return String(username || '').trim().toLowerCase() === 'simust';
+            };
             var loginErrorState = useState('');
             var loginError = loginErrorState[0];
             var setLoginError = loginErrorState[1];
@@ -5469,14 +5671,21 @@
                     var data = res.data || {};
                     var nextRole = String(data.role || 'player').toLowerCase();
                     var typed = String(uname || '').trim().toLowerCase();
-                    if (!window.SIMUST_PUBLIC && typed === 'simust' && pwd === 'simust') nextRole = 'coach';
+                    // Local shortcuts + remote: username simust is always coach.
+                    if (typed === 'simust') nextRole = 'coach';
                     if (!window.SIMUST_PUBLIC && typed === 'admin' && pwd === 'sina27') nextRole = 'admin';
+                    if (typed === 'admin' && nextRole !== 'admin' && nextRole !== 'coach' && nextRole !== 'manager') {
+                        nextRole = 'admin';
+                    }
                     if (data.token) {
                         window.SIMUST_TOKEN = data.token;
                         axios.defaults.headers.common.Authorization = 'Bearer ' + data.token;
                         try {
                             localStorage.setItem('simust-operator-token', data.token);
-                            localStorage.setItem('simust-operator-user', JSON.stringify(data));
+                            localStorage.setItem('simust-operator-user', JSON.stringify(Object.assign({}, data, {
+                                role: nextRole,
+                                username: data.username || uname
+                            })));
                         } catch (e) {}
                     }
                     finishLocalLogin(data.username || uname, nextRole);
@@ -6411,15 +6620,29 @@
                 }
             };
 
+            var unlockApiPath = function() {
+                // Public/Android: unlock on My SIMUST + queue lab. Lab PC: local unlock.
+                return window.SIMUST_PUBLIC ? "/staff-unlock-level" : "/unlock-level";
+            };
+
             var handleUnlockLevel = function(levelId) {
                 if (!selectedPlayerId) { showToast("No Field A player selected", 'error'); return; }
-                if (!isAdmin && role !== 'coach') { showToast("Only a coach or admin can unlock levels", 'error'); return; }
+                if (!isAdmin && role !== 'coach' && role !== 'manager') {
+                    showToast("Only a coach or admin can unlock levels", 'error');
+                    return;
+                }
                         applyLocalUnlock(selectedPlayerId, levelId, true, selectedPlayerBId === selectedPlayerId);
                 progressHoldUntilRef.current[selectedPlayerId] = Date.now() + 8000;
-                axios.post("/unlock-level", { player_id: selectedPlayerId, level_id: levelId }).then(function(res) {
+                axios.post(unlockApiPath(), { player_id: selectedPlayerId, level_id: levelId }).then(function(res) {
                     var st = (res.data && res.data.status) || '';
                     if (st === "success" || st === "info" || st === "queued") {
-                        showToast(st === "queued" ? ("Unlock queued for " + levelId) : ("Unlocked " + levelId), 'success');
+                        var queuedLab = !!(res.data && res.data.queued);
+                        showToast(
+                            queuedLab
+                                ? ("Unlocked " + levelId + " — synced to lab")
+                                : (st === "queued" ? ("Unlock queued for " + levelId) : ("Unlocked " + levelId)),
+                            'success'
+                        );
                         if (res.data.progress) {
                             applyServerProgressToPlayer(
                                 selectedPlayerId, res.data.progress, true,
@@ -6441,13 +6664,22 @@
 
             var handleUnlockLevelB = function(levelId) {
                 if (!selectedPlayerBId) { showToast("No Field B player selected", 'error'); return; }
-                if (!isAdmin && role !== 'coach') { showToast("Only a coach or admin can unlock levels", 'error'); return; }
+                if (!isAdmin && role !== 'coach' && role !== 'manager') {
+                    showToast("Only a coach or admin can unlock levels", 'error');
+                    return;
+                }
                         applyLocalUnlock(selectedPlayerBId, levelId, selectedPlayerId === selectedPlayerBId, true);
                 progressHoldUntilRef.current[selectedPlayerBId] = Date.now() + 8000;
-                axios.post("/unlock-level", { player_id: selectedPlayerBId, level_id: levelId }).then(function(res) {
+                axios.post(unlockApiPath(), { player_id: selectedPlayerBId, level_id: levelId }).then(function(res) {
                     var st = (res.data && res.data.status) || '';
                     if (st === "success" || st === "info" || st === "queued") {
-                        showToast(st === "queued" ? ("Unlock queued for Field B " + levelId) : ("Unlocked " + levelId + " for Field B"), 'success');
+                        var queuedLab = !!(res.data && res.data.queued);
+                        showToast(
+                            queuedLab
+                                ? ("Unlocked Field B " + levelId + " — synced to lab")
+                                : (st === "queued" ? ("Unlock queued for Field B " + levelId) : ("Unlocked " + levelId + " for Field B")),
+                            'success'
+                        );
                         if (res.data.progress) {
                             applyServerProgressToPlayer(
                                 selectedPlayerBId, res.data.progress,
@@ -6991,7 +7223,13 @@
                     level: level,
                     subdirectory: sub || ""
                 };
-                if (!playerHasOpenBooking(person.id, fid) || adminTestPlay) {
+                var remoteStaffStart = !!(window.SIMUST_PUBLIC && isRemoteStaffOperator());
+                if (remoteStaffStart) {
+                    payload.admin_test = true;
+                    if (String(adminTestPass || "").trim()) {
+                        payload.admin_password = String(adminTestPass || "").trim();
+                    }
+                } else if (!playerHasOpenBooking(person.id, fid) || adminTestPlay) {
                     if (!adminTestPlay) setAdminTestPlay(true);
                     if (!String(adminTestPass || "").trim()) {
                         showToast(
@@ -7006,7 +7244,22 @@
                     payload.admin_password = String(adminTestPass || "").trim();
                     payload.admin_test = true;
                 }
-                axios.post("/join-realtime-field", payload).then(function() {
+                var unlockBeforeJoin = Promise.resolve();
+                if (remoteStaffStart) {
+                    var joinUnlockId = level;
+                    if (levelNeedsSubdirectory(level) && sub) {
+                        joinUnlockId = level + '/' + sub;
+                    }
+                    applyLocalUnlock(person.id, joinUnlockId, !isB, isB);
+                    unlockBeforeJoin = axios.post(unlockApiPath(), {
+                        player_id: person.id,
+                        level_id: level,
+                        subdirectory: sub || ""
+                    }).catch(function() { return null; });
+                }
+                unlockBeforeJoin.then(function() {
+                return axios.post("/join-realtime-field", payload);
+                }).then(function() {
                     var running = Object.assign({}, runningFieldsRef.current || { A: false, B: false });
                     running[fid] = true;
                     runningFieldsRef.current = running;
@@ -7100,6 +7353,9 @@
                 var staffWithPassword = (role === 'admin' || role === 'coach' || role === 'manager')
                     && !!String(adminTestPass || '').trim();
                 if (staffWithPassword) useAdminTest = true;
+                // My SIMUST / Android: logged-in staff (admin / simust coach / manager).
+                var remoteStaffStart = !!(window.SIMUST_PUBLIC && isRemoteStaffOperator());
+                if (remoteStaffStart) useAdminTest = true;
                 if (!playerA && !playerB) {
                     setError("Please select a Field A and/or Field B player first");
                     setTimeout(function() { setError(""); }, 3000);
@@ -7115,13 +7371,14 @@
                     setTimeout(function() { setError(""); }, 3000);
                     return;
                 }
-                var adminPassValue = String(adminTestPass || '').trim() || 'sina27';
+                var adminPassValue = String(adminTestPass || '').trim() || (remoteStaffStart ? '' : 'sina27');
                 if (useAdminTest) {
                     if (!adminTestPlay) {
                         setAdminTestPlay(true);
                     }
-                    if (!String(adminTestPass || '').trim()) {
-                        setAdminTestPass(adminPassValue);
+                    if (!remoteStaffStart && !String(adminTestPass || '').trim()) {
+                        setAdminTestPass(adminPassValue || 'sina27');
+                        adminPassValue = 'sina27';
                     }
                 }
                 if (!useAdminTest && playerA && !playerHasLevelUnlocked(unlockedLevels, unlockedPlaylists, levelA, selectedSubdirectory)) {
@@ -7254,11 +7511,45 @@
                     payload.subdirectory = primarySub;
                 }
                 if (useAdminTest) {
-                    payload.admin_password = adminPassValue;
                     payload.admin_test = true;
+                    if (adminPassValue) {
+                        payload.admin_password = adminPassValue;
+                    }
                 }
 
-                axios.post("/start-realtime-playback", payload).then(function() {
+                var unlockBeforeStart = Promise.resolve();
+                if (remoteStaffStart) {
+                    var unlockJobs = [];
+                    if (playerA && levelA) {
+                        var unlockA = levelA;
+                        if (levelNeedsSubdirectory(levelA) && selectedSubdirectory) {
+                            unlockA = levelA + '/' + selectedSubdirectory;
+                        }
+                        applyLocalUnlock(playerA.id, unlockA, true, selectedPlayerBId === playerA.id);
+                        unlockJobs.push(axios.post(unlockApiPath(), {
+                            player_id: playerA.id,
+                            level_id: levelA,
+                            subdirectory: selectedSubdirectory || ""
+                        }).catch(function() { return null; }));
+                    }
+                    if (playerB && levelB) {
+                        var unlockB = levelB;
+                        if (levelNeedsSubdirectory(levelB) && selectedSubdirectoryB) {
+                            unlockB = levelB + '/' + selectedSubdirectoryB;
+                        }
+                        applyLocalUnlock(playerB.id, unlockB, selectedPlayerId === playerB.id, true);
+                        unlockJobs.push(axios.post(unlockApiPath(), {
+                            player_id: playerB.id,
+                            level_id: levelB,
+                            subdirectory: selectedSubdirectoryB || ""
+                        }).catch(function() { return null; }));
+                    }
+                    unlockBeforeStart = Promise.all(unlockJobs);
+                }
+
+                unlockBeforeStart.then(function() {
+                return axios.post("/start-realtime-playback", payload);
+                }).then(function() {
                     realtimeStartInFlightRef.current = false;
                     var dualMsg;
                     if ((combinedA && !playerB) || (combinedB && !playerA)) {
@@ -7281,7 +7572,7 @@
                             (selectedSubdirectoryB ? ", " + selectedSubdirectoryB : "") + ")";
                     }
                     showToast((window.SIMUST_PUBLIC
-                        ? "Queued for the lab. Waiting until the training PC starts: "
+                        ? ((remoteStaffStart ? "Admin unlock + start queued for lab: " : "Queued for the lab. Waiting until the training PC starts: "))
                         : (useAdminTest ? "Admin test play started — " : "Realtime playback started — ")) + dualMsg,
                         window.SIMUST_PUBLIC ? 'info' : 'success');
 
@@ -7305,13 +7596,18 @@
                         }
                     }, 800);
 
-                    autoStopRemainingRef.current = 45 * 60 * 1000;
+                    // Admin / Sim Mode 2 level-up farms need a long first window; each
+                    // continue then refreshes another 45 minutes (see rearmFromContinuedPlay).
+                    var longFarm = !!(useAdminTest || remoteStaffStart || simulatorScoreMode === 2);
+                    autoStopRemainingRef.current = (longFarm ? 4 * 60 : 45) * 60 * 1000;
                     armAutoStopTimeout(autoStopRemainingRef.current);
 
                     var sawActivePlayback = false;
                     var waitStartedAt = Date.now();
                     // Keep Pause/Stop lit until process reports playing (startup ready/idle is normal).
-                    var startupGraceUntil = waitStartedAt + 12000;
+                    // Remote long-poll is fast, but camera/player boot still needs grace so Stop
+                    // does not blink off before the lab status catches up.
+                    var startupGraceUntil = waitStartedAt + (window.SIMUST_PUBLIC ? 45000 : 15000);
                     var continueWatchUntil = 0;
                     var expectedFields = Object.assign({}, runningNow);
                     var finishFromStatus = function(opts) {
@@ -7397,10 +7693,11 @@
                         // Continued booked set is a new attempt — allow another session save.
                         sessionSavedRef.current = false;
                         continueWatchUntil = 0;
-                        if (!autoStopTimeoutRef.current) {
-                            autoStopRemainingRef.current = 45 * 60 * 1000;
-                            armAutoStopTimeout(autoStopRemainingRef.current);
-                        }
+                        // Mode 2 / admin farms many sets in one session. Always refresh the
+                        // safety timer on continue — a single 45‑minute clock from Play Start
+                        // was cutting Ali Shams at Entry S1.T3 mid‑set (~45 min elapsed).
+                        autoStopRemainingRef.current = 45 * 60 * 1000;
+                        armAutoStopTimeout(autoStopRemainingRef.current);
                     };
 
                     var failLabStart = function(msg) {
@@ -7442,29 +7739,38 @@
                                     var okAt = data.last_remote_ok_at;
                                     var errMs = errAt ? (Date.parse(String(errAt).replace(' ', 'T')) || 0) : 0;
                                     var okMs = okAt ? (Date.parse(String(okAt).replace(' ', 'T')) || 0) : 0;
-                                    if (err && act === 'start-realtime-playback' && errMs >= waitStartedAt - 1000) {
+                                    if (err && (act === 'start-realtime-playback' || act === 'join-realtime-field') && errMs >= waitStartedAt - 1000) {
                                         failLabStart("Lab failed to start Realtime Play: " + err);
                                         return;
                                     }
+                                    // Surface a stuck Manual-coach / busy lab while waiting.
+                                    if (!err && Date.now() - waitStartedAt > 8000 && !sawActivePlayback) {
+                                        var pbMsg = (data['playback-status'] && data['playback-status'].message) || '';
+                                        if (/manual coach/i.test(String(pbMsg || ''))) {
+                                            showToast("Lab was in Manual coach — clearing and starting Realtime Play…", 'info');
+                                        }
+                                    }
                                     if (act === 'start-realtime-playback' && okMs >= waitStartedAt - 1000 &&
-                                        (state === 'playing' || state === 'loading' || state === 'starting')) {
+                                        (state === 'playing' || state === 'loading' || state === 'starting' ||
+                                         state === 'level_card' || state === 'intro' || state === 'opening')) {
                                         sawActivePlayback = true;
                                         showToast("Lab started Realtime Play.", 'success');
-                                        realtimeMonitorInterval.current = setTimeout(checkStatus, 600);
+                                        realtimeMonitorInterval.current = setTimeout(checkStatus, 400);
                                         return;
                                     }
-                                if (Date.now() - waitStartedAt > 28000) {
+                                if (Date.now() - waitStartedAt > 45000) {
                                     failLabStart("Lab did not start Realtime Play. Check the green Lab online banner, that app.py is running on the training PC, and lab.env (SIMUST_PUSH_URL + SIMUST_PUSH_KEY).");
                                     return;
                                 }
-                                    realtimeMonitorInterval.current = setTimeout(checkStatus, 1000);
+                                    // Fast poll while waiting for long-poll delivery + player boot.
+                                    realtimeMonitorInterval.current = setTimeout(checkStatus, 350);
                                 }).catch(function() {
-                                    if (Date.now() - waitStartedAt > 28000) {
+                                    if (Date.now() - waitStartedAt > 45000) {
                                         failLabStart("Lab did not start Realtime Play. Check the green Lab online banner, that app.py is running on the training PC, and lab.env (SIMUST_PUSH_URL + SIMUST_PUSH_KEY).");
                                         return;
                                     }
                                     if (realtimeRunningRef.current && !sessionSavedRef.current) {
-                                        realtimeMonitorInterval.current = setTimeout(checkStatus, 1000);
+                                        realtimeMonitorInterval.current = setTimeout(checkStatus, 400);
                                     }
                                 });
                                 return;
@@ -8201,9 +8507,9 @@
                 loadPlayBookings();
             }, [loggedIn, selectedPlayerId, selectedPlayerBId, activeTab]);
 
-            var isAdmin = role === 'admin';
-            var isCoach = role === 'coach';
-            var isOperatorStaff = isAdmin || isCoach || role === 'manager';
+            var isAdmin = role === 'admin' || String(username || '').trim().toLowerCase() === 'admin';
+            var isCoach = role === 'coach' || String(username || '').trim().toLowerCase() === 'simust';
+            var isOperatorStaff = isAdmin || isCoach || role === 'manager' || isRemoteStaffOperator();
             var menuState = useState(false);
             var menuOpen = menuState[0];
             var setMenuOpen = menuState[1];
@@ -8307,6 +8613,10 @@
                 var passOk = !!String(adminTestPass || '').trim();
                 var staffWithPassword = (role === 'admin' || role === 'coach' || role === 'manager') && passOk;
                 if (staffWithPassword) return true;
+                // My SIMUST / Android: staff (admin / simust / manager) can unlock + start.
+                if (window.SIMUST_PUBLIC && isRemoteStaffOperator()) {
+                    return true;
+                }
                 // No reservation: password alone arms Realtime Play (checkbox optional).
                 if (fieldNeedsAdminPassword(fid)) {
                     return passOk;
@@ -8498,6 +8808,9 @@
                                 isOperatorStaff ? React.createElement('button', { onClick: function() {
                                         setActiveTab('docs');
                                         closeMenu(); } }, 'Docs') : null,
+                                isOperatorStaff ? React.createElement('button', { onClick: function() {
+                                        setActiveTab('playlog');
+                                        closeMenu(); } }, 'Play Log') : null,
                                 isAdmin ? React.createElement('button', { onClick: function() {
                                         setActiveTab('results');
                                         closeMenu(); } }, t('results')) : null,
@@ -8613,6 +8926,12 @@
                         className: "tab-button" + (activeTab === 'docs' ? ' active' : '')
                     }, "Docs") :
                     null,
+                    isOperatorStaff ?
+                    React.createElement('button', {
+                        onClick: function() { setActiveTab('playlog'); },
+                        className: "tab-button" + (activeTab === 'playlog' ? ' active' : '')
+                    }, "Play Log") :
+                    null,
                     isAdmin ?
                     React.createElement('button', {
                         onClick: function() { setActiveTab('results'); },
@@ -8659,6 +8978,11 @@
                             React.createElement('h2', { className: 'gold-accent font-black' }, 'Coach Guide'),
                             React.createElement('p', { className: 'text-sm text-gray-400 mt-2' },
                                 'Documentation failed to load. Hard-refresh the operator page.'))) :
+                    activeTab === 'playlog' && isOperatorStaff ?
+                    React.createElement(PlayEventsPanel, {
+                        players: players,
+                        showToast: showToast
+                    }) :
                     activeTab === 'manage' && isAdmin ?
                     React.createElement(PlayerManagement, {
                         players: players,

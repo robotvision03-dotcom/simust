@@ -770,17 +770,28 @@ def push_live_session(player_id: str, session_report: Dict[str, Any], user: Opti
     push_session(player_id, live, user, index_entry, flush_pending=False)
 
 
-def pull_remote_commands() -> list:
+def pull_remote_commands(wait_sec: float = 20.0) -> list:
+    """Pull queued operator commands. wait_sec>0 uses VPS long-poll for fast Play/Stop."""
     url = export_remote_commands_url()
     if not url or not PUSH_KEY:
         return []
+    try:
+        wait_sec = float(wait_sec or 0.0)
+    except (TypeError, ValueError):
+        wait_sec = 0.0
+    wait_sec = max(0.0, min(25.0, wait_sec))
+    if wait_sec > 0:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}wait={int(wait_sec * 1000)}"
     body = b""
     req = urllib.request.Request(
         url,
         method="GET",
         headers=_auth_headers(body),
     )
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SEC) as resp:
+    # Long-poll needs a timeout longer than the server wait window.
+    timeout = max(float(HTTP_TIMEOUT_SEC), wait_sec + 8.0) if wait_sec > 0 else HTTP_TIMEOUT_SEC
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     commands = data.get("commands") if isinstance(data, dict) else None
     return commands if isinstance(commands, list) else []

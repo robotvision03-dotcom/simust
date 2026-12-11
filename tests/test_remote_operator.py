@@ -3,6 +3,8 @@
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -94,6 +96,28 @@ class RemoteQueueTests(unittest.TestCase):
             self.assertEqual(pending[0]["action"], "start-realtime-playback")
         finally:
             simust_remote.REMOTE_COMMAND_TTL_SEC = prev_ttl
+
+    def test_stop_priority_before_start(self):
+        simust_remote.enqueue("start-realtime-playback", {"player_id": "james"}, "admin")
+        simust_remote.enqueue("stop-realtime", {"operator_stop": True}, "admin")
+        taken = simust_remote.take_pending()
+        self.assertEqual(len(taken), 2)
+        self.assertEqual(taken[0]["action"], "stop-realtime")
+        self.assertEqual(taken[1]["action"], "start-realtime-playback")
+
+    def test_wait_take_wakes_on_enqueue(self):
+        result = []
+
+        def waiter():
+            result.extend(simust_remote.wait_take_pending(timeout_sec=2.0, limit=5))
+
+        thread = threading.Thread(target=waiter)
+        thread.start()
+        time.sleep(0.15)
+        simust_remote.enqueue("pause-realtime", {"paused": True}, "coach")
+        thread.join(timeout=3.0)
+        self.assertTrue(result)
+        self.assertEqual(result[0]["action"], "pause-realtime")
 
 
 if __name__ == "__main__":

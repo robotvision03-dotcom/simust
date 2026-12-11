@@ -339,6 +339,18 @@ def _dual_field_event(event, **detail):
     except Exception:
         pass
     try:
+        import simust_play_events
+        pid = str((detail or {}).get("player_id") or "").strip()
+        simust_play_events.emit(
+            str(event or "dual_field"),
+            severity=str((detail or {}).get("severity") or "info"),
+            player_id=pid,
+            source="smart_player",
+            **{k: v for k, v in (detail or {}).items() if k not in ("severity", "player_id")},
+        )
+    except Exception:
+        pass
+    try:
         logger.info("DUAL_EVENT %s %s", event, json.dumps(detail or {}, default=str)[:600])
     except Exception:
         logger.info("DUAL_EVENT %s", event)
@@ -18896,6 +18908,14 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             clocks = dict(object.__getattribute__(self, "_field_budget_started") or {})
         except Exception:
             clocks = {}
+        try:
+            frozen = dict(object.__getattribute__(self, "_field_budget_frozen_elapsed") or {})
+        except Exception:
+            frozen = {}
+        try:
+            paused_map = self._pause_fields()
+        except Exception:
+            paused_map = {"A": False, "B": False}
         now = time.perf_counter()
         for fid, info in meta.items():
             if not isinstance(info, dict):
@@ -18921,12 +18941,25 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             if not isinstance(prev, tuple) or int(prev[0]) != test_num:
                 clocks[key] = (test_num, now)
                 elapsed = 0.0
+                frozen.pop(key, None)
+            elif paused_map.get(key):
+                # Field-only pause must not burn finishing-time / AE budget.
+                if key not in frozen:
+                    frozen[key] = max(0.0, now - float(prev[1]))
+                elapsed = float(frozen.get(key) or 0.0)
+                clocks[key] = (test_num, now - elapsed)
             else:
-                elapsed = max(0.0, now - float(prev[1]))
+                if key in frozen:
+                    # Resume: restart clock so elapsed stays at frozen value.
+                    elapsed = float(frozen.pop(key) or 0.0)
+                    clocks[key] = (test_num, now - elapsed)
+                else:
+                    elapsed = max(0.0, now - float(prev[1]))
             info["budget_elapsed_sec"] = elapsed
             info["budget_total_sec"] = budget_ms / 1000.0
             info["efficiency_max_sec"] = budget_ms / 1000.0
         self._field_budget_started = clocks
+        self._field_budget_frozen_elapsed = frozen
 
     def _field_series_finished(self, fid):
         """True only after this field's last action. A results pause still has tests left."""
@@ -23759,6 +23792,24 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         """Shared continue path: optional band level-up video, then next set."""
         info = self._live_continue_info(info if isinstance(info, dict) else {})
         if not self._should_continue_booked_play(info):
+            try:
+                import simust_play_events
+                simust_play_events.emit(
+                    "continue_skipped",
+                    severity="warning",
+                    player_id=str((info or {}).get("player_id") or ""),
+                    reason="should_continue_false",
+                    level=(info or {}).get("level"),
+                    subdirectory=(info or {}).get("subdirectory"),
+                    continue_play=(info or {}).get("continue_play"),
+                    seconds_left=(info or {}).get("seconds_left"),
+                    passed=(info or {}).get("passed"),
+                    admin_test=(info or {}).get("admin_test"),
+                    sim_mode=self._read_simulator_score_mode(),
+                    source="smart_player",
+                )
+            except Exception:
+                pass
             return False
 
         def _do_restart():
@@ -23768,6 +23819,19 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 self._publish_field_controls()
                 return
             logger.warning("Level-up finished but continue restart failed")
+            try:
+                import simust_play_events
+                simust_play_events.emit(
+                    "continue_restart_failed",
+                    severity="error",
+                    player_id=str((info or {}).get("player_id") or ""),
+                    reason="after_level_up_video",
+                    level=(info or {}).get("level"),
+                    subdirectory=(info or {}).get("subdirectory"),
+                    source="smart_player",
+                )
+            except Exception:
+                pass
 
         hit = self._level_up_transition(info)
         if hit:
@@ -23782,6 +23846,22 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 _to,
                 os.path.basename(path or ""),
             )
+            try:
+                import simust_play_events
+                simust_play_events.emit(
+                    "band_level_up_video",
+                    severity="info",
+                    player_id=str((info or {}).get("player_id") or ""),
+                    from_band=_from,
+                    to_band=_to,
+                    video=os.path.basename(path or ""),
+                    level=(info or {}).get("level"),
+                    subdirectory=(info or {}).get("subdirectory"),
+                    sim_mode=self._read_simulator_score_mode(),
+                    source="smart_player",
+                )
+            except Exception:
+                pass
             self._play_level_up_then(_do_restart, path=path)
             return True
         if self._restart_highest_level(info):
@@ -23789,6 +23869,22 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             self.display_phase = "level_card"
             self._publish_field_controls()
             return True
+        try:
+            import simust_play_events
+            simust_play_events.emit(
+                "continue_restart_failed",
+                severity="error",
+                player_id=str((info or {}).get("player_id") or ""),
+                reason="restart_highest_level_false",
+                level=(info or {}).get("level"),
+                subdirectory=(info or {}).get("subdirectory"),
+                passed=(info or {}).get("passed"),
+                continue_play=(info or {}).get("continue_play"),
+                sim_mode=self._read_simulator_score_mode(),
+                source="smart_player",
+            )
+        except Exception:
+            pass
         return False
 
     def _restart_highest_level(self, info):
@@ -23847,6 +23943,21 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                     bool((info or {}).get("passed")),
                     has_final_stamp,
                 )
+                try:
+                    import simust_play_events
+                    simust_play_events.emit(
+                        "continue_skipped",
+                        severity="warning",
+                        player_id=str((info or {}).get("player_id") or ""),
+                        reason="same_foundation_sf_loop_guard",
+                        level=level,
+                        subdirectory=subdirectory,
+                        passed=bool((info or {}).get("passed")),
+                        has_final_stamp=has_final_stamp,
+                        source="smart_player",
+                    )
+                except Exception:
+                    pass
                 return False
         if _combined_level_band(level):
             phase = self._ensure_combined_dual_phase(phase, info)
@@ -23880,6 +23991,17 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             logger.warning(
                 "Continue skipped — no next level in final response or players_fields"
             )
+            try:
+                import simust_play_events
+                simust_play_events.emit(
+                    "continue_skipped",
+                    severity="error",
+                    player_id=str((info or {}).get("player_id") or ""),
+                    reason="no_next_level_in_info",
+                    source="smart_player",
+                )
+            except Exception:
+                pass
             return False
         self._level_card_shown_for = None
         self._after_final = {}
@@ -23894,13 +24016,28 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         )
         _dual_field_event(
             "session_continue_restart",
+            player_id=str((info or {}).get("player_id") or "") or None,
             level=level,
             subdirectory=subdirectory or phase.get("subdirectory"),
             active=list(phase.get("active") or []),
             dual=bool(phase.get("dual_independent")),
             modes=dict(phase.get("field_modes") or {}),
+            sim_mode=self._read_simulator_score_mode(),
         )
         if not self._apply_run_phase(self._phase_index, fatal=False):
+            try:
+                import simust_play_events
+                simust_play_events.emit(
+                    "continue_restart_failed",
+                    severity="error",
+                    player_id=str((info or {}).get("player_id") or ""),
+                    reason="apply_run_phase_failed",
+                    level=level,
+                    subdirectory=subdirectory or phase.get("subdirectory"),
+                    source="smart_player",
+                )
+            except Exception:
+                pass
             return False
         self._prestart_done = False
         self.is_first_video = True
@@ -24927,6 +25064,22 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             value = self._maybe_attr(name)
             if value:
                 setattr(self, name, float(value) + dt_perf)
+        # Dual-field independent clocks must also freeze during full pause.
+        clocks = self._maybe_attr("_field_budget_started") or {}
+        if isinstance(clocks, dict) and clocks:
+            shifted = {}
+            for key, prev in clocks.items():
+                if isinstance(prev, tuple) and len(prev) >= 2:
+                    shifted[key] = (prev[0], float(prev[1]) + dt_perf)
+                else:
+                    shifted[key] = prev
+            self._field_budget_started = shifted
+        holds = self._maybe_attr("_field_hold_until") or {}
+        if isinstance(holds, dict) and holds:
+            self._field_hold_until = {
+                key: (float(val) + dt_perf if val is not None else val)
+                for key, val in holds.items()
+            }
 
     def _freeze_qt_timers(self):
         frozen = []

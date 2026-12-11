@@ -60,6 +60,7 @@ from simust_security import (
 import simust_billing
 import simust_homography
 import simust_manual_coach
+import simust_play_events
 import simust_progress
 import simust_push
 import simust_remote
@@ -1162,7 +1163,8 @@ def _play_override_flags(data: dict, users: dict):
     The public site verifies the password the operator typed. The lab must
     honor that, because the lab copy of the admin password can differ.
     Returns (admin_test_override, remote_staff). Override skips both the
-    level lock and the reservation window. Staff alone skips only the window.
+    level lock and the reservation window. Staff alone skips only the window
+    unless they are admin/coach (remote Android / My SIMUST), who also unlock.
     """
     admin_password = str(
         (data or {}).get("admin_password") or (data or {}).get("adminPassword") or ""
@@ -1184,10 +1186,14 @@ def _play_override_flags(data: dict, users: dict):
         if not remote_role and actor:
             remote_role = str((users.get(actor) or {}).get("role") or "").strip().lower()
         remote_staff = remote_role in RESERVATION_STAFF_ROLES
+        # Any remote staff role may unlock + start from Android / My SIMUST.
         if remote_staff:
+            admin_test_override = True
             logger.info(
-                "Remote operator %s is staff; starting without a live booking window",
+                "Remote operator %s (%s) start override=%s",
                 actor or remote_role,
+                remote_role,
+                admin_test_override,
             )
     return admin_test_override, remote_staff
 
@@ -1414,11 +1420,12 @@ def get_level_path(level_id: str) -> str:
         legacy = list(parts)
         legacy[1] = _LEGACY_THEME_FOLDERS[parts[1]]
         candidates.append(os.path.join(SIMUST_PLAYER_DIRECTORY, *legacy))
-        # S2.T* → A1.T* / S3.T* → A2.T* often missing; reuse A-T* assets on the band.
+        # S0.T* / S2.T* / S3.T* folders are often missing on disk; reuse A-T* packs.
         theme = str(parts[1] or "")
-        if (
-            (theme.startswith("S2.T") or theme.startswith("S3.T"))
-            and theme[-1:].isdigit()
+        if theme[-1:].isdigit() and (
+            theme.startswith("S0.T")
+            or theme.startswith("S2.T")
+            or theme.startswith("S3.T")
         ):
             alt = list(parts)
             alt[1] = f"A-T{theme[-1]}"
@@ -1480,9 +1487,27 @@ def get_level_thresholds(level_id: str) -> Tuple[float, float]:
 def apply_session_progress(users: dict, player_id: str, level_played: str, subdirectory: str, statistics: dict, from_final: bool = True) -> bool:
     """Save the latest score. The final results video is what opens the next set."""
     if not player_id or player_id not in users:
+        simust_play_events.emit(
+            "progress_apply_blocked",
+            severity="error",
+            player_id=str(player_id or ""),
+            reason="player_missing",
+            level=level_played,
+            subdirectory=subdirectory,
+            from_final=bool(from_final),
+        )
         return False
     level_played = simust_progress.normalize_level_id(level_played)
     if level_played not in ALL_LEVELS:
+        simust_play_events.emit(
+            "progress_apply_blocked",
+            severity="error",
+            player_id=player_id,
+            reason="level_not_on_ladder",
+            level=level_played,
+            subdirectory=subdirectory,
+            from_final=bool(from_final),
+        )
         return False
     correct = statistics.get("correct", 0) or 0
     late = statistics.get("late", 0) or 0
@@ -1496,14 +1521,26 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
         aac = (correct + late) / total * 100 if total > 0 else 0.0
     ae = float(statistics.get("avg_ae", 0.0) or 0.0)
     progress = simust_progress.ensure_progress(users[player_id])
+    before = simust_play_events.progress_snapshot(progress)
     force_pass = bool(statistics.get("force_pass"))
-    ok, _reason = simust_progress.can_play(progress, level_played, subdirectory)
+    ok, play_reason = simust_progress.can_play(progress, level_played, subdirectory)
     if not ok:
         # Admin test / Mode 2 can finish a set that was not yet marked open.
         # Still record the final and allow a pass to unlock the next set.
         # A sticky manual lock on the set just played must clear on finals —
         # otherwise S2.T1 stays locked, S2.T2 opens, and continue jumps ahead.
         if not from_final:
+            simust_play_events.emit(
+                "progress_apply_blocked",
+                severity="warning",
+                player_id=player_id,
+                reason="not_playable_mid_session",
+                detail=play_reason,
+                level=level_played,
+                subdirectory=subdirectory,
+                force_pass=force_pass,
+                before=before,
+            )
             return False
         if simust_progress.is_manually_locked(
             progress, level_played, subdirectory or ""
@@ -1560,10 +1597,13 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
         "passed": passed,
         "subdirectory": sub,
     }
+    unlocked_next = None
+    block_reason = ""
     if is_foundation_extra:
         # Keep SF progression result intact; extras are scenarios only.
         extras_map = progress.setdefault("extra_challenge_results", {})
         extras_map[sub] = result
+        block_reason = "foundation_extra_never_levels_up"
     else:
         challenge_results[level_played] = result
     progress["challenge_results"] = challenge_results
@@ -1581,10 +1621,14 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
                 simust_progress.clear_manual_lock(progress, playlist=nxt_sf)
                 simust_progress._unique_append(playlists, nxt_sf)
                 progress["unlocked_playlists"] = playlists
+                unlocked_next = nxt_sf
             elif sub in simust_progress.FOUNDATION_PLAYLISTS:
                 # Only finishing SF-180N opens Entry — never an extra playlist.
                 next_level = get_next_level(level_played)
                 _open_level(progress, next_level, from_score_pass=True)
+                unlocked_next = next_level
+            else:
+                block_reason = block_reason or "foundation_pass_no_next"
         else:
             # Keep the set just cleared in the open chain (manual lock / host pull
             # must not leave S2.T2 open while S2.T1 is missing).
@@ -1597,10 +1641,59 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
             progress["completed_levels"] = completed_levels
             next_level = get_next_level(level_played)
             _open_level(progress, next_level, from_score_pass=True)
+            unlocked_next = next_level
+            if not next_level:
+                block_reason = "terminal_set"
+    elif from_final:
+        if force_pass:
+            block_reason = "force_pass_but_not_passed"
+        elif not meets_gate:
+            block_reason = "below_threshold"
+        elif level_played == simust_progress.FOUNDATION_LEVEL and not sub:
+            block_reason = "foundation_missing_subdirectory"
     # Always stamp CURRENT DEVELOPMENT LEVEL to the furthest unlocked set
     # (pass unlocks next; fail keeps the same set for the next attempt / booking).
     simust_progress.sync_current_development_level(progress, ALL_LEVELS)
     users[player_id]["progress"] = progress
+    after = simust_play_events.progress_snapshot(progress)
+    simust_play_events.emit(
+        "level_up" if passed and unlocked_next else "progress_apply",
+        severity="info" if (passed or not from_final) else "warning",
+        player_id=player_id,
+        level=level_played,
+        subdirectory=sub,
+        from_final=bool(from_final),
+        force_pass=force_pass,
+        sim_mode=read_simulator_score_mode(),
+        aac=aac_gate,
+        ae=ae_gate,
+        threshold_ae=th_ae,
+        threshold_acc=th_acc,
+        meets_gate=meets_gate,
+        passed=passed,
+        unlocked_next=unlocked_next,
+        block_reason=block_reason or None,
+        before=before,
+        after=after,
+        current_after=after.get("current_level"),
+        playlist_after=after.get("current_playlist"),
+    )
+    if from_final and not passed:
+        simust_play_events.emit(
+            "level_up_blocked",
+            severity="warning",
+            player_id=player_id,
+            level=level_played,
+            subdirectory=sub,
+            reason=block_reason or "not_passed",
+            force_pass=force_pass,
+            sim_mode=read_simulator_score_mode(),
+            aac=aac_gate,
+            ae=ae_gate,
+            threshold_ae=th_ae,
+            before=before,
+            after=after,
+        )
     return True
 
 
@@ -2220,6 +2313,38 @@ def apply_final_results_progress(
             field_info["continue_play"] = bool(
                 field_info["seconds_left"] > 30 and wants_continue
             )
+        try:
+            stop_reason = ""
+            if not field_info.get("continue_play"):
+                if admin_test and not wants_continue:
+                    stop_reason = "admin_test_no_next_open_set"
+                elif not admin_test and float(field_info.get("seconds_left") or 0) <= 30:
+                    stop_reason = "booking_time_ended"
+                elif not wants_continue:
+                    stop_reason = "no_open_next_set"
+                else:
+                    stop_reason = "continue_gated"
+            simust_play_events.emit(
+                "final_continue_decision",
+                severity="info" if field_info.get("continue_play") else "warning",
+                player_id=player_id,
+                field=fid,
+                level=field_info.get("level") or level,
+                subdirectory=field_info.get("subdirectory") or subdirectory,
+                passed=passed,
+                has_next=has_next,
+                continue_play=bool(field_info.get("continue_play")),
+                seconds_left=field_info.get("seconds_left"),
+                admin_test=bool(admin_test),
+                sim_mode=read_simulator_score_mode(),
+                force_pass=bool(statistics.get("force_pass")),
+                aac=statistics.get("aac"),
+                ae=statistics.get("avg_ae"),
+                stop_reason=stop_reason or None,
+                progress=simust_play_events.progress_snapshot(progress),
+            )
+        except Exception:
+            logger.exception("play event log: final_continue_decision failed")
         if fid == chosen or primary_info is None:
             primary_info = field_info
     if changed:
@@ -3220,6 +3345,26 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
             os.remove(speed_file)
     except Exception:
         pass
+    try:
+        reason = "abort" if abort else (
+            "operator_stop" if data.get("operator_stop") or data.get("save") else "stop"
+        )
+        if data.get("_remote"):
+            reason = "remote_" + reason
+        if data.get("field_only"):
+            reason = f"field_only_{data.get('field')}"
+        simust_play_events.end_session(
+            reason=reason,
+            abort=abort,
+            extra={
+                "discarded": discarded,
+                "operator_stop": bool(data.get("operator_stop")),
+                "save": bool(data.get("save")),
+                "remote": bool(data.get("_remote")),
+            },
+        )
+    except Exception:
+        logger.exception("play event log: end_session failed")
     return {
         "status": "success",
         "aborted": abort,
@@ -3822,6 +3967,28 @@ async def start_realtime_playback(req: Request):
     global _realtime_session_active, _realtime_session_started_at
     if not read_cabinet_controls().get("system_on", True):
         raise HTTPException(409, "System is off. Turn System on before Realtime Play.")
+    # Clear leftover Manual coach so remote/local Realtime Play can own the walls.
+    try:
+        if _manual_coach_session_active() or bool(
+            (simust_manual_coach.read_status() or {}).get("active")
+        ):
+            try:
+                simust_manual_coach.write_command("stop")
+            except Exception:
+                pass
+            simust_manual_coach.clear_command_files()
+            simust_manual_coach.write_status(
+                active=False,
+                lit_screen=None,
+                lit_screens=[],
+                waiting_hit=False,
+                last_hit=None,
+                seq=0,
+                message="Normal play — Manual coach cleared",
+            )
+            logger.info("Cleared Manual coach before Realtime Play start")
+    except Exception as exc:
+        logger.warning("Could not clear Manual coach before start: %s", exc)
     realtime_aborted = False
     _realtime_session_active = True
     _realtime_session_started_at = time.time()
@@ -3965,8 +4132,6 @@ async def start_realtime_playback(req: Request):
                 if not os.path.exists(level_path):
                     os.makedirs(level_path, exist_ok=True)
                 launch_path = level_path
-            elif elders_level:
-                os.makedirs(launch_path, exist_ok=True)
             if not os.path.isdir(launch_path):
                 parent = os.path.dirname(launch_path)
                 if os.path.isdir(parent) and re.search(r"L0[1-5]-", launch_path, re.I):
@@ -4218,6 +4383,36 @@ async def start_realtime_playback(req: Request):
             except Exception as e:
                 logger.warning(f"Could not save current level for player: {e}")
 
+        try:
+            session_players = {}
+            for pid, fid, _entry, slot_level, entry_sub in resolved_slots:
+                prog = simust_progress.ensure_progress((users.get(pid) or {}))
+                session_players[pid] = {
+                    "field": fid,
+                    "name": str((users.get(pid) or {}).get("name") or pid),
+                    "level": slot_level,
+                    "subdirectory": entry_sub,
+                    "progress": simust_play_events.progress_snapshot(prog),
+                }
+            simust_play_events.begin_session(
+                players=session_players,
+                sim_mode=read_simulator_score_mode(),
+                simulation_fields=sim_fields,
+                admin_test=bool(admin_test_override),
+                source="start-realtime-playback",
+                extra={
+                    "level": level_id,
+                    "subdirectory": subdirectory,
+                    "score_field": score_field,
+                    "speed": player_speed,
+                    "active_fields": [
+                        fid for _pid, fid, *_rest in resolved_slots
+                    ],
+                },
+            )
+        except Exception:
+            logger.exception("play event log: begin_session failed")
+
         return {
             "status": "success",
             "level": level_id,
@@ -4233,10 +4428,26 @@ async def start_realtime_playback(req: Request):
         }
     except HTTPException:
         _realtime_session_active = False
+        try:
+            simust_play_events.emit(
+                "play_start_failed",
+                severity="error",
+                reason="http_error",
+            )
+        except Exception:
+            pass
         raise
     except Exception as e:
         _realtime_session_active = False
         logger.error(f"Failed to start realtime: {e}")
+        try:
+            simust_play_events.emit(
+                "play_start_failed",
+                severity="error",
+                reason=str(e)[:400],
+            )
+        except Exception:
+            pass
         raise HTTPException(500, f"Failed to start: {str(e)}")
 
 @app.post("/stop-realtime")
@@ -10189,102 +10400,155 @@ def _progress_payload(progress: dict) -> dict:
     }
 
 
-@app.post("/unlock-level")
-async def unlock_level(req: Request):
-    try:
-        data = await req.json()
-        player_id = data.get("player_id")
-        level_id = data.get("level_id")
-        subdirectory = str(data.get("subdirectory") or "").strip()
+def _apply_player_level_unlock(player_id: str, level_id: str, subdirectory: str = "") -> dict:
+    """Unlock a level/playlist for a player and persist progress. Returns API payload."""
+    player_id = str(player_id or "").strip()
+    level_id = str(level_id or "").strip()
+    subdirectory = str(subdirectory or "").strip()
+    if not player_id or not level_id:
+        raise HTTPException(400, "Missing player_id or level_id")
 
-        if not player_id or not level_id:
-            raise HTTPException(400, "Missing player_id or level_id")
+    # Foundation playlist chips from PROGRESS: L00-Foundation/SF-30N
+    if level_id.startswith(f"{simust_progress.FOUNDATION_LEVEL}/"):
+        subdirectory = level_id.split("/", 1)[1].strip()
+        level_id = simust_progress.FOUNDATION_LEVEL
+    else:
+        level_id = simust_progress.normalize_level_id(level_id)
 
-        # Foundation playlist chips from PROGRESS: L00-Foundation/SF-30N
-        if isinstance(level_id, str) and level_id.startswith(f"{simust_progress.FOUNDATION_LEVEL}/"):
-            subdirectory = level_id.split("/", 1)[1].strip()
-            level_id = simust_progress.FOUNDATION_LEVEL
-        else:
-            level_id = simust_progress.normalize_level_id(str(level_id))
+    users = load_users()
+    if player_id not in users:
+        raise HTTPException(404, "Player not found")
 
-        users = load_users()
-        if player_id not in users:
-            raise HTTPException(404, "Player not found")
+    progress = simust_progress.ensure_progress(users[player_id])
+    unlocked = list(progress.get("unlocked_levels") or [])
+    unlocked_norm = {simust_progress.normalize_level_id(x) for x in unlocked}
+    playlists = list(progress.get("unlocked_playlists") or [])
 
-        progress = simust_progress.ensure_progress(users[player_id])
-        unlocked = list(progress.get("unlocked_levels") or [])
-        unlocked_norm = {simust_progress.normalize_level_id(x) for x in unlocked}
-        playlists = list(progress.get("unlocked_playlists") or [])
-
-        if level_id == simust_progress.FOUNDATION_LEVEL and subdirectory:
-            if subdirectory not in simust_progress.FOUNDATION_ALL_PLAYLISTS:
-                raise HTTPException(400, f"Invalid Foundation playlist: {subdirectory}")
-            simust_progress.clear_manual_lock(progress, playlist=subdirectory)
-            changed = False
-            if subdirectory not in playlists:
-                playlists.append(subdirectory)
-                progress["unlocked_playlists"] = playlists
-                changed = True
-            if simust_progress.FOUNDATION_LEVEL not in unlocked_norm:
-                unlocked.append(simust_progress.FOUNDATION_LEVEL)
-                progress["unlocked_levels"] = unlocked
-                changed = True
-            simust_progress.sync_current_development_level(progress, ALL_LEVELS)
-            users[player_id]["progress"] = progress
-            propagate_level_status(player_id, progress)
-            save_users(users)
-            return {
-                "status": "success" if changed else "info",
-                "message": (
-                    f"Foundation playlist {subdirectory} unlocked for player {player_id}"
-                    if changed
-                    else f"Playlist {subdirectory} already unlocked"
-                ),
-                "unlocked_playlists": list(progress.get("unlocked_playlists") or []),
-                "progress": _progress_payload(progress),
-            }
-
-        all_norm = {simust_progress.normalize_level_id(x) for x in ALL_LEVELS}
-        if level_id not in all_norm and level_id != simust_progress.FOUNDATION_LEVEL:
-            raise HTTPException(400, "Invalid level ID")
-
-        # Admin unlock clears a sticky operator lock so the set can stay open.
-        simust_progress.clear_manual_lock(progress, level_id=level_id)
-        if level_id == simust_progress.FOUNDATION_LEVEL:
-            for name in simust_progress.FOUNDATION_PLAYLISTS:
-                simust_progress.clear_manual_lock(progress, playlist=name)
-                if name not in playlists:
-                    playlists.append(name)
+    if level_id == simust_progress.FOUNDATION_LEVEL and subdirectory:
+        if subdirectory not in simust_progress.FOUNDATION_ALL_PLAYLISTS:
+            raise HTTPException(400, f"Invalid Foundation playlist: {subdirectory}")
+        simust_progress.clear_manual_lock(progress, playlist=subdirectory)
+        changed = False
+        if subdirectory not in playlists:
+            playlists.append(subdirectory)
             progress["unlocked_playlists"] = playlists
-        status = "info"
-        message = "Level already unlocked"
-        if level_id not in unlocked_norm:
-            unlocked.append(level_id)
+            changed = True
+        if simust_progress.FOUNDATION_LEVEL not in unlocked_norm:
+            unlocked.append(simust_progress.FOUNDATION_LEVEL)
             progress["unlocked_levels"] = unlocked
-            eligible = [
-                e for e in (progress.get("eligible_levels") or [])
-                if simust_progress.normalize_level_id(e) != level_id
-            ]
-            progress["eligible_levels"] = eligible
-            status = "success"
-            message = f"Level {level_id} unlocked for player {player_id}"
-        elif level_id == simust_progress.FOUNDATION_LEVEL:
-            status = "success"
-            message = f"Foundation playlists unlocked for player {player_id}"
+            changed = True
         simust_progress.sync_current_development_level(progress, ALL_LEVELS)
         users[player_id]["progress"] = progress
         propagate_level_status(player_id, progress)
         save_users(users)
         return {
-            "status": status,
-            "message": message,
+            "status": "success" if changed else "info",
+            "message": (
+                f"Foundation playlist {subdirectory} unlocked for player {player_id}"
+                if changed
+                else f"Playlist {subdirectory} already unlocked"
+            ),
+            "unlocked_playlists": list(progress.get("unlocked_playlists") or []),
             "progress": _progress_payload(progress),
+            "player_id": player_id,
+            "level_id": level_id,
+            "subdirectory": subdirectory,
         }
+
+    all_norm = {simust_progress.normalize_level_id(x) for x in ALL_LEVELS}
+    if level_id not in all_norm and level_id != simust_progress.FOUNDATION_LEVEL:
+        raise HTTPException(400, "Invalid level ID")
+
+    # Admin unlock clears a sticky operator lock so the set can stay open.
+    simust_progress.clear_manual_lock(progress, level_id=level_id)
+    if level_id == simust_progress.FOUNDATION_LEVEL:
+        for name in simust_progress.FOUNDATION_PLAYLISTS:
+            simust_progress.clear_manual_lock(progress, playlist=name)
+            if name not in playlists:
+                playlists.append(name)
+        progress["unlocked_playlists"] = playlists
+    status = "info"
+    message = "Level already unlocked"
+    if level_id not in unlocked_norm:
+        unlocked.append(level_id)
+        progress["unlocked_levels"] = unlocked
+        eligible = [
+            e for e in (progress.get("eligible_levels") or [])
+            if simust_progress.normalize_level_id(e) != level_id
+        ]
+        progress["eligible_levels"] = eligible
+        status = "success"
+        message = f"Level {level_id} unlocked for player {player_id}"
+    elif level_id == simust_progress.FOUNDATION_LEVEL:
+        status = "success"
+        message = f"Foundation playlists unlocked for player {player_id}"
+    simust_progress.sync_current_development_level(progress, ALL_LEVELS)
+    users[player_id]["progress"] = progress
+    propagate_level_status(player_id, progress)
+    save_users(users)
+    return {
+        "status": status,
+        "message": message,
+        "progress": _progress_payload(progress),
+        "player_id": player_id,
+        "level_id": level_id,
+        "subdirectory": subdirectory,
+    }
+
+
+@app.post("/unlock-level")
+async def unlock_level(req: Request):
+    try:
+        data = await req.json()
+        return _apply_player_level_unlock(
+            data.get("player_id"),
+            data.get("level_id"),
+            str(data.get("subdirectory") or "").strip(),
+        )
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Unlock level error: {e}")
         raise HTTPException(500, f"Failed to unlock level: {str(e)}")
+
+
+@app.post("/staff-unlock-level")
+async def staff_unlock_level(req: Request):
+    """Remote/Android staff: unlock on this host and queue the same unlock for the lab."""
+    try:
+        data = await req.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON")
+    users_preview = load_users()
+    viewer = current_user(req, users_preview, required=PUBLIC_MODE)
+    role = str((viewer or {}).get("role") or "").strip().lower()
+    if PUBLIC_MODE and role not in RESERVATION_STAFF_ROLES:
+        raise HTTPException(403, "Only coach, manager, or admin can unlock levels")
+    if not PUBLIC_MODE and role and role not in RESERVATION_STAFF_ROLES and role != "admin":
+        # Lab operator without public login still uses /unlock-level.
+        pass
+    result = _apply_player_level_unlock(
+        data.get("player_id"),
+        data.get("level_id"),
+        str(data.get("subdirectory") or "").strip(),
+    )
+    queued = None
+    if PUBLIC_MODE:
+        try:
+            item = simust_remote.enqueue(
+                "unlock-level",
+                {
+                    "player_id": result.get("player_id"),
+                    "level_id": result.get("level_id"),
+                    "subdirectory": result.get("subdirectory") or "",
+                },
+                (viewer or {}).get("username") or "",
+            )
+            queued = item.get("id")
+        except Exception as exc:
+            logger.warning("Could not queue lab unlock for %s: %s", result.get("player_id"), exc)
+    result["queued"] = queued
+    return result
 
 
 @app.post("/lock-level")
@@ -10486,6 +10750,25 @@ async def privacy_policy_page():
     if not os.path.exists(path):
         raise HTTPException(404, "Privacy policy not found")
     return FileResponse(path)
+
+@app.get("/play-events")
+async def get_play_events(request: Request, player_id: str = "", limit: int = 200, event: str = "", session_id: str = ""):
+    """Staff: recent realtime play / level-up events for diagnosis."""
+    _require_operator_staff(request)
+    rows = simust_play_events.recent(
+        player_id=str(player_id or "").strip(),
+        limit=limit,
+        event=str(event or "").strip(),
+        session_id=str(session_id or "").strip(),
+    )
+    return {
+        "status": "success",
+        "count": len(rows),
+        "events_root": simust_play_events.EVENTS_ROOT,
+        "active_session_id": simust_play_events.active_session_id(),
+        "events": rows,
+    }
+
 
 @app.get("/get-players")
 async def get_players(request: Request):
@@ -11170,11 +11453,15 @@ async def remote_command(request: Request):
     if action in ("start-realtime-playback", "join-realtime-field") and role in RESERVATION_STAFF_ROLES:
         payload["_remote_role"] = role
         admin_password = str(payload.get("admin_password") or payload.get("adminPassword") or "").strip()
+        # Remote staff (admin / simust coach / manager) can unlock + start from
+        # My SIMUST / Android. Optional override password is still verified when sent.
         if admin_password:
             if not _verify_operator_override_password(load_users(), admin_password):
                 raise HTTPException(401, "Password is not correct")
-            payload["admin_test"] = True
-            payload["_host_admin_ok"] = True
+        payload["admin_test"] = True
+        payload["_host_admin_ok"] = True
+    if action in ("unlock-level", "lock-level") and role in RESERVATION_STAFF_ROLES:
+        payload["_remote_role"] = role
     if action in REMOTE_STAFF_ONLY_ACTIONS and role not in RESERVATION_STAFF_ROLES:
         raise HTTPException(403, "Only coach, manager, or admin can run lab operator commands")
     if role == "player" and action == "start-realtime-playback":
@@ -11211,7 +11498,19 @@ async def export_remote_commands(request: Request):
         )
     except PermissionError as exc:
         raise HTTPException(401, str(exc))
-    commands = simust_remote.take_pending()
+    # Lab long-poll: ?wait=20000 holds until Play/Stop is queued (or timeout).
+    wait_ms = 0
+    try:
+        wait_ms = int(float(request.query_params.get("wait") or 0))
+    except (TypeError, ValueError):
+        wait_ms = 0
+    wait_ms = max(0, min(25000, wait_ms))
+    if wait_ms > 0:
+        commands = await asyncio.to_thread(
+            simust_remote.wait_take_pending, wait_ms / 1000.0, 20
+        )
+    else:
+        commands = simust_remote.take_pending()
     return {"status": "success", "commands": commands}
 
 
@@ -11300,8 +11599,13 @@ def _publish_lab_status() -> None:
             "display_on": True,
         }
     try:
-        manual = simust_manual_coach.read_status()
-        manual["session_running"] = bool(_realtime_is_running())
+        manual = simust_manual_coach.read_status() or {}
+        # Match /manual-coach/status so remote Area A/B vis unlocks after Start.
+        session_running = bool(_manual_coach_session_active())
+        manual["session_running"] = session_running
+        manual["active"] = bool(manual.get("active")) and bool(session_running)
+        if manual.get("active") and not manual.get("message"):
+            manual["message"] = "Manual coach — tap a goal area"
         status["manual-coach/status"] = manual
         status["manual-coach/layout"] = simust_manual_coach.layout_for_operator()
     except Exception:
@@ -11322,12 +11626,66 @@ def _run_queued_operator_command(command: dict) -> None:
     if action not in simust_remote.ALLOWED_ACTIONS:
         logger.warning("Skip unknown remote operator action %s", action)
         return
+    # Keep host-stamped override flags from My SIMUST / Android enqueue.
+    remote_role = str(payload.get("_remote_role") or "").strip().lower()
+    host_admin_ok = bool(payload.get("_host_admin_ok"))
     payload["_remote"] = True
     payload["_remote_actor"] = str(command.get("actor") or "")
+    if remote_role:
+        payload["_remote_role"] = remote_role
+    if host_admin_ok or remote_role in RESERVATION_STAFF_ROLES:
+        payload["_host_admin_ok"] = True
+        payload["admin_test"] = True
+        if remote_role:
+            payload["_remote_role"] = remote_role
     payload["_queued_at"] = command.get("created_at")
     if command.get("created_ts") is not None:
         payload["_queued_ts"] = command.get("created_ts")
     try:
+        # Publish "accepted" immediately so remote Stop/Play UI does not wait for
+        # the full camera/player boot (start can take several seconds locally).
+        if action in ("start-realtime-playback", "join-realtime-field", "stop-realtime", "pause-realtime"):
+            try:
+                if action in ("start-realtime-playback", "join-realtime-field"):
+                    write_playback_status("starting", f"Remote {action} accepted")
+                elif action == "pause-realtime":
+                    write_playback_status(
+                        "paused" if payload.get("paused") else "playing",
+                        f"Remote {action} accepted",
+                    )
+                elif action == "stop-realtime":
+                    write_playback_status("completed", "Remote stop accepted")
+            except Exception:
+                pass
+            try:
+                simust_push.push_lab_status({
+                    "lab_online": True,
+                    "last_remote_action": action,
+                    "last_remote_error": "",
+                    "last_remote_ok_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "playback-status": playback_status_snapshot(),
+                })
+            except Exception:
+                pass
+        # Realtime Play from remote must clear a leftover Manual coach session.
+        if action in ("start-realtime-playback", "join-realtime-field"):
+            try:
+                simust_manual_coach.write_command("stop")
+            except Exception:
+                pass
+            try:
+                simust_manual_coach.clear_command_files()
+                simust_manual_coach.write_status(
+                    active=False,
+                    lit_screen=None,
+                    lit_screens=[],
+                    waiting_hit=False,
+                    last_hit=None,
+                    seq=0,
+                    message="Normal play — Manual coach cleared for remote start",
+                )
+            except Exception:
+                pass
         # Stop in-process so HTTP self-calls cannot drop/ignore the abort.
         if action == "stop-realtime":
             result = apply_stop_realtime(payload)
@@ -11347,6 +11705,18 @@ def _run_queued_operator_command(command: dict) -> None:
             _lab_local_request("POST", f"/sampling/{suffix}", payload)
         else:
             _lab_local_request("POST", f"/{action}", payload)
+        # Vis / Manual controls need an immediate status push so remote Area A/B unlocks.
+        if action in (
+            "set-visualization",
+            "manual-coach/start",
+            "manual-coach/stop",
+            "manual-coach/cue",
+            "manual-coach/clear",
+        ):
+            try:
+                _publish_lab_status()
+            except Exception:
+                pass
         logger.info("Ran remote operator command %s from %s", action, command.get("actor") or "tablet")
         simust_push.push_lab_status({
             "lab_online": True,
@@ -11375,14 +11745,36 @@ def _run_queued_operator_command(command: dict) -> None:
 
 
 def _remote_operator_loop() -> None:
-    backoff = 1.0
+    """Pull My SIMUST / Android operator commands with long-poll (near-instant Play/Stop)."""
+    backoff = 0.05
     last_warn = ""
     last_warn_at = 0.0
     while True:
-        time.sleep(backoff)
+        if backoff > 0.05:
+            time.sleep(backoff)
         try:
             done = []
-            for command in simust_push.pull_remote_commands():
+            # Long-poll ~20s on VPS; enqueue wakes immediately when Play/Stop is pressed.
+            commands = list(simust_push.pull_remote_commands(wait_sec=20.0) or [])
+            # Hard priority: Stop/Pause before Start even if host sort was skipped.
+            rank = {
+                "stop-realtime": 0,
+                "pause-realtime": 1,
+                "set-visualization": 1,
+                "manual-coach/stop": 1,
+                "manual-coach/start": 2,
+                "manual-coach/cue": 2,
+                "manual-coach/clear": 2,
+                "start-realtime-playback": 5,
+                "join-realtime-field": 4,
+            }
+            commands.sort(
+                key=lambda c: (
+                    rank.get(str((c or {}).get("action") or ""), 50),
+                    float((c or {}).get("created_ts") or 0.0),
+                )
+            )
+            for command in commands:
                 try:
                     _run_queued_operator_command(command)
                     if command.get("id"):
@@ -11393,8 +11785,13 @@ def _remote_operator_loop() -> None:
                         done.append(command["id"])
             if done:
                 simust_push.ack_remote_commands(done)
-            _publish_lab_status()
-            backoff = 1.0
+                # Push status right after Play/Stop so remote Stop button / rings update fast.
+                _publish_lab_status()
+            elif not commands:
+                # Keep lab_online fresh without hammering ingest on every empty poll.
+                if int(time.time()) % 8 == 0:
+                    _publish_lab_status()
+            backoff = 0.05
         except Exception as exc:
             detail = str(exc)
             try:
@@ -11409,9 +11806,9 @@ def _remote_operator_loop() -> None:
                 last_warn = detail
                 last_warn_at = now
             if "502" in detail or "Bad Gateway" in detail or "503" in detail:
-                backoff = min(30.0, max(5.0, backoff * 2.0))
+                backoff = min(20.0, max(2.0, backoff * 2.0 if backoff > 0.05 else 2.0))
             else:
-                backoff = min(15.0, max(2.0, backoff + 1.0))
+                backoff = min(8.0, max(1.0, backoff + 0.5 if backoff > 0.05 else 1.0))
 
 @app.post("/create-pdf-report")
 async def create_pdf_report(req: Request):
