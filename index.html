@@ -2963,163 +2963,6 @@
             ]
         };
 
-        var PlayEventsPanel = function(props) {
-            var players = props.players || [];
-            var showToast = props.showToast;
-            var eventsState = useState([]);
-            var events = eventsState[0];
-            var setEvents = eventsState[1];
-            var loadingState = useState(false);
-            var loading = loadingState[0];
-            var setLoading = loadingState[1];
-            var playerFilterState = useState('');
-            var playerFilter = playerFilterState[0];
-            var setPlayerFilter = playerFilterState[1];
-            var eventFilterState = useState('');
-            var eventFilter = eventFilterState[0];
-            var setEventFilter = eventFilterState[1];
-            var metaState = useState({ events_root: '', active_session_id: '', count: 0 });
-            var meta = metaState[0];
-            var setMeta = metaState[1];
-            var autoState = useState(true);
-            var autoRefresh = autoState[0];
-            var setAutoRefresh = autoState[1];
-
-            var loadEvents = function() {
-                setLoading(true);
-                var qs = ['limit=250'];
-                if (playerFilter) qs.push('player_id=' + encodeURIComponent(playerFilter));
-                if (eventFilter) qs.push('event=' + encodeURIComponent(eventFilter));
-                axios.get('/play-events?' + qs.join('&')).then(function(res) {
-                    var data = (res && res.data) || {};
-                    setEvents(Array.isArray(data.events) ? data.events : []);
-                    setMeta({
-                        events_root: data.events_root || '',
-                        active_session_id: data.active_session_id || '',
-                        count: data.count || 0
-                    });
-                }).catch(function(err) {
-                    var msg = (err && err.response && err.response.data && err.response.data.detail) ||
-                        (err && err.message) || 'Could not load play events';
-                    if (showToast) showToast(String(msg), 'error');
-                }).finally(function() { setLoading(false); });
-            };
-
-            useEffect(function() {
-                loadEvents();
-            }, [playerFilter, eventFilter]);
-
-            useEffect(function() {
-                if (!autoRefresh) return undefined;
-                var timer = setInterval(loadEvents, 4000);
-                return function() { clearInterval(timer); };
-            }, [autoRefresh, playerFilter, eventFilter]);
-
-            var severityColor = function(sev) {
-                if (sev === 'error') return '#f87171';
-                if (sev === 'warning') return '#fbbf24';
-                return '#86efac';
-            };
-
-            var summarize = function(row) {
-                var bits = [];
-                if (row.player_id) bits.push(row.player_id);
-                if (row.level) bits.push(row.level);
-                if (row.subdirectory) bits.push(row.subdirectory);
-                if (row.unlocked_next) bits.push('→ ' + row.unlocked_next);
-                if (row.reason) bits.push(row.reason);
-                if (row.stop_reason) bits.push(row.stop_reason);
-                if (row.block_reason) bits.push(row.block_reason);
-                if (row.force_pass) bits.push('force_pass');
-                if (row.sim_mode != null) bits.push('sim' + row.sim_mode);
-                if (row.ae != null) bits.push('AE ' + row.ae);
-                if (row.continue_play === false) bits.push('no continue');
-                if (row.continue_play === true) bits.push('continue');
-                return bits.join(' · ');
-            };
-
-            return React.createElement('div', { className: 'panel p-5' },
-                React.createElement('div', { className: 'flex flex-wrap items-center justify-between gap-3 mb-4' },
-                    React.createElement('div', null,
-                        React.createElement('h2', { className: 'gold-accent font-black text-xl' }, 'Play event log'),
-                        React.createElement('p', { className: 'text-sm text-gray-400 mt-1' },
-                            'Tracks realtime start/stop, Sim Mode 2 level-up, unlock blocks, and continue failures.')
-                    ),
-                    React.createElement('div', { className: 'flex flex-wrap gap-2 items-center' },
-                        React.createElement('label', { className: 'text-xs text-gray-400 flex items-center gap-2' },
-                            React.createElement('input', {
-                                type: 'checkbox',
-                                checked: !!autoRefresh,
-                                onChange: function(e) { setAutoRefresh(!!e.target.checked); }
-                            }),
-                            'Auto refresh'
-                        ),
-                        React.createElement('button', {
-                            type: 'button',
-                            className: 'btn-primary px-4 py-2 font-bold',
-                            disabled: loading,
-                            onClick: loadEvents
-                        }, loading ? 'Loading…' : 'Refresh')
-                    )
-                ),
-                React.createElement('div', { className: 'flex flex-wrap gap-3 mb-4' },
-                    React.createElement('select', {
-                        className: 'bg-black/40 border border-gray-700 rounded px-3 py-2 text-sm',
-                        value: playerFilter,
-                        onChange: function(e) { setPlayerFilter(e.target.value); }
-                    },
-                        React.createElement('option', { value: '' }, 'All players'),
-                        players.map(function(p) {
-                            var id = p.id || p.playerId || '';
-                            return React.createElement('option', { key: id, value: id },
-                                ((p.name || '') + ' ' + (p.surname || '')).trim() || id);
-                        })
-                    ),
-                    React.createElement('select', {
-                        className: 'bg-black/40 border border-gray-700 rounded px-3 py-2 text-sm',
-                        value: eventFilter,
-                        onChange: function(e) { setEventFilter(e.target.value); }
-                    },
-                        React.createElement('option', { value: '' }, 'All events'),
-                        ['play_start', 'play_stop', 'play_abort', 'level_up', 'level_up_blocked',
-                            'progress_apply', 'final_continue_decision', 'continue_skipped',
-                            'continue_restart_failed', 'band_level_up_video', 'session_continue_restart'
-                        ].map(function(ev) {
-                            return React.createElement('option', { key: ev, value: ev }, ev);
-                        })
-                    )
-                ),
-                React.createElement('p', { className: 'text-xs text-gray-500 mb-3' },
-                    (meta.count || 0) + ' events' +
-                    (meta.active_session_id ? ' · session ' + meta.active_session_id : '') +
-                    (meta.events_root ? ' · ' + meta.events_root : '')
-                ),
-                React.createElement('div', {
-                    className: 'overflow-auto border border-gray-800 rounded',
-                    style: { maxHeight: '62vh' }
-                },
-                    events.length ? events.map(function(row, idx) {
-                        return React.createElement('div', {
-                            key: (row.epoch || idx) + '-' + (row.event || '') + '-' + idx,
-                            className: 'px-3 py-2 border-b border-gray-800/80 text-sm',
-                            style: { borderLeft: '3px solid ' + severityColor(row.severity) }
-                        },
-                            React.createElement('div', { className: 'flex flex-wrap gap-2 items-baseline' },
-                                React.createElement('span', { className: 'text-gray-500 text-xs' }, row.ts || ''),
-                                React.createElement('span', {
-                                    className: 'font-bold',
-                                    style: { color: severityColor(row.severity) }
-                                }, row.event || 'event'),
-                                React.createElement('span', { className: 'text-gray-300' }, summarize(row))
-                            )
-                        );
-                    }) :
-                    React.createElement('div', { className: 'p-6 text-gray-500 text-sm' },
-                        loading ? 'Loading…' : 'No play events yet. Start Realtime Play (Sim Mode 2) to record level-up tracking.')
-                )
-            );
-        };
-
         var ManualCoachPanel = function(props) {
             var showToast = props.showToast;
             var isAdmin = !!props.isAdmin;
@@ -8808,9 +8651,6 @@
                                 isOperatorStaff ? React.createElement('button', { onClick: function() {
                                         setActiveTab('docs');
                                         closeMenu(); } }, 'Docs') : null,
-                                isOperatorStaff ? React.createElement('button', { onClick: function() {
-                                        setActiveTab('playlog');
-                                        closeMenu(); } }, 'Play Log') : null,
                                 isAdmin ? React.createElement('button', { onClick: function() {
                                         setActiveTab('results');
                                         closeMenu(); } }, t('results')) : null,
@@ -8926,12 +8766,6 @@
                         className: "tab-button" + (activeTab === 'docs' ? ' active' : '')
                     }, "Docs") :
                     null,
-                    isOperatorStaff ?
-                    React.createElement('button', {
-                        onClick: function() { setActiveTab('playlog'); },
-                        className: "tab-button" + (activeTab === 'playlog' ? ' active' : '')
-                    }, "Play Log") :
-                    null,
                     isAdmin ?
                     React.createElement('button', {
                         onClick: function() { setActiveTab('results'); },
@@ -8978,11 +8812,6 @@
                             React.createElement('h2', { className: 'gold-accent font-black' }, 'Coach Guide'),
                             React.createElement('p', { className: 'text-sm text-gray-400 mt-2' },
                                 'Documentation failed to load. Hard-refresh the operator page.'))) :
-                    activeTab === 'playlog' && isOperatorStaff ?
-                    React.createElement(PlayEventsPanel, {
-                        players: players,
-                        showToast: showToast
-                    }) :
                     activeTab === 'manage' && isAdmin ?
                     React.createElement(PlayerManagement, {
                         players: players,

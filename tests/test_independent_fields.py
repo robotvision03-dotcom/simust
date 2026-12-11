@@ -439,9 +439,8 @@ class FieldContinuesAloneTests(unittest.TestCase):
         self.assertEqual(inst._field_opening_playlists["A"][0]["action_in_set"], 2)
         self.assertEqual(len(inst._field_opening_playlists["B"]), 2)
         self.assertEqual(inst._phase_active, ["A", "B"])
-        # Live field A is resumed immediately; B reloads when its opening finishes.
-        self.assertIn({"A"}, reloaded)
-        self.assertIn({"B"}, reloaded)
+        # Mid-action: keep A's live goal. Without a canvas, B starts immediately.
+        self.assertEqual(reloaded, [{"B"}])
         self.assertFalse(inst._all_live_fields_paused({"A": True, "B": False}))
         inst._phase_active = ["A"]
         self.assertTrue(inst._all_live_fields_paused({"A": True, "B": False}))
@@ -485,12 +484,12 @@ class FieldContinuesAloneTests(unittest.TestCase):
             "subdirectory": "A-T1",
         }))
         self.assertEqual(opened, ["B"])
-        # Live Field A must be repainted immediately so it does not stay blank
-        # while B shows its opening card.
-        self.assertEqual(reloaded, [{"A"}])
+        # Mid-action: do not rewrite A's cue (that clears the live cylinder).
+        # B opens on logos first; its test paints when opening finishes.
+        self.assertEqual(reloaded, [])
         self.assertIn("B", inst._fields_opening)
         inst._start_joined_field_test("B")
-        self.assertEqual(reloaded, [{"A"}, {"B"}])
+        self.assertEqual(reloaded, [{"B"}])
         self.assertNotIn("B", inst._fields_opening)
 
     def test_starting_one_field_during_results_keeps_the_other(self):
@@ -1947,7 +1946,13 @@ class SingleFieldThenJoinTests(unittest.TestCase):
         inst._field_result_state = {}
         inst._field_result_overlays = {}
         inst._projected_results = None
-        inst._player_attr = lambda name, default=None: getattr(inst, name, default)
+        def _safe_attr(name, default=None):
+            try:
+                return object.__getattribute__(inst, name)
+            except Exception:
+                return default
+
+        inst._player_attr = _safe_attr
         cleared = []
         played = []
 
@@ -2468,6 +2473,89 @@ class JoinCueHeartbeatTests(unittest.TestCase):
         self.assertFalse(cue.get("active"))
         self.assertTrue(cue.get("force_end"))
         self.assertEqual(cue.get("fields") or {}, {})
+
+    def test_cue_write_retries_on_access_denied(self):
+        """Windows file locks must not permanently drop a Field B join cue."""
+        self._write_cue({
+            "active": True,
+            "seq": 1,
+            "timestamp": 1.0,
+            "fields": {
+                "A": {"action": "PASS", "screens": ["A2"], "seq": 1},
+            },
+        })
+        calls = {"n": 0}
+        original = player.os.replace
+
+        def flaky_replace(src, dst):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise PermissionError(13, "Access is denied")
+            return original(src, dst)
+
+        player.os.replace = flaky_replace
+        self.addCleanup(lambda: setattr(player.os, "replace", original))
+        ok = player._write_image_action_cue(
+            True,
+            {"B": ["B2", "B5"]},
+            seq=2,
+            action="PASS",
+            on_sec=3.0,
+            finish_balls=True,
+            test_num=1,
+            action_in_set=1,
+            field_meta={"B": {"test_num": 1, "action_in_set": 1, "actions_in_set": 10}},
+            field_seqs={"B": 2},
+            keep_other_fields=True,
+        )
+        self.assertTrue(ok)
+        self.assertGreaterEqual(calls["n"], 3)
+        cue = self._read_cue()
+        self.assertIn("A", cue["fields"])
+        self.assertEqual(cue["fields"]["B"]["screens"], ["B2", "B5"])
+
+    def test_heartbeat_rewrites_missing_joined_field_cue(self):
+        """After B joins, a lost cue write must be healed while B is parked on goals."""
+        inst = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
+        inst._fields_opening = set()
+        inst._cue_heartbeat_at = 0.0
+        inst._flash_seq = 11
+        inst._field_cue_seq = {"A": 10, "B": 11}
+        inst._independent_done = {"A": False, "B": False}
+        inst._field_result_state = {}
+        inst._field_operator_stopped = {}
+        inst.video_files = [{
+            "independent_fields": True,
+            "action": "PASS",
+            "on_ms": 3000,
+            "finish_balls": True,
+            "field_screens": {"A": ["A3"], "B": ["B2", "B5"]},
+            "field_meta": {
+                "A": {"test_num": 2, "action_in_set": 4, "actions_in_set": 10, "finish_balls": True},
+                "B": {"test_num": 1, "action_in_set": 1, "actions_in_set": 10, "finish_balls": True},
+            },
+            "test_num": 1,
+            "action_in_set": 1,
+            "actions_in_set": 10,
+        }]
+        inst._realtime_session_active = lambda: True
+        inst._player_attr = lambda name, default=None: getattr(inst, name, default)
+        # A survived; B's one-shot join write never landed (Access Denied).
+        self._write_cue({
+            "active": True,
+            "finish_balls": True,
+            "seq": 10,
+            "timestamp": 10.0,
+            "fields": {
+                "A": {"action": "PASS", "screens": ["A3"], "seq": 10},
+            },
+        })
+        inst._heartbeat_independent_action_cue()
+        cue = self._read_cue()
+        self.assertIn("A", cue["fields"])
+        self.assertIn("B", cue["fields"])
+        self.assertEqual(cue["fields"]["B"]["screens"], ["B2", "B5"])
+        self.assertTrue(cue.get("finish_balls"))
 
 class ImageCueStaleRecoverTests(unittest.TestCase):
     def test_same_raw_rearms_after_stale_gap(self):

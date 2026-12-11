@@ -10335,9 +10335,30 @@ def _write_image_action_cue(active, field_screens, seq=0, force_end=False, actio
                 os.fsync(f.fileno())
             except Exception:
                 pass
-        os.replace(tmp, IMAGE_ACTION_CUE_FILE)
+        # Realtime (and AV) often hold a brief read lock on Windows. A single
+        # failed os.replace used to drop a mid-session Field B join forever —
+        # B's cue is written once, then the field parks waiting for a goal that
+        # never arms. Retry the replace so independent join matches World Class
+        # (which rewrites the cue on every combined action).
+        last_exc = None
+        for attempt in range(6):
+            try:
+                os.replace(tmp, IMAGE_ACTION_CUE_FILE)
+                return True
+            except PermissionError as exc:
+                last_exc = exc
+            except OSError as exc:
+                # WinError 5 Access Denied arrives as OSError on some Pythons.
+                if getattr(exc, "winerror", None) != 5 and getattr(exc, "errno", None) not in (13, 11):
+                    raise
+                last_exc = exc
+            time.sleep(0.015 * (attempt + 1))
+        if last_exc is not None:
+            raise last_exc
+        return False
     except Exception as exc:
         logger.warning("Could not write image action cue: %s", exc)
+        return False
 
 
 def _clear_image_action_cue(force_end=False):
@@ -15734,8 +15755,14 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         self.check_timer.start()
 
     def _current_label_entry(self):
-        files = self.video_files or []
-        index = int(getattr(self, "current_video_index", 0) or 0)
+        try:
+            files = object.__getattribute__(self, "video_files") or []
+        except Exception:
+            files = []
+        try:
+            index = int(object.__getattribute__(self, "current_video_index") or 0)
+        except Exception:
+            index = 0
         if 0 <= index < len(files) and isinstance(files[index], dict):
             return files[index]
         return {}
@@ -18332,6 +18359,13 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 canvas.show()
             except Exception:
                 pass
+        # Kill the flat single-field On timer. After join, holds + independent
+        # timer own each half — a late _finish_label_action from the old path
+        # advances the wrong playlist shape.
+        try:
+            self._stop_action_timer()
+        except Exception:
+            pass
 
     def _join_should_repaint_siblings(self):
         """True when the field already on screen is between actions and must be painted again.
@@ -18352,9 +18386,18 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             "ready",
         ):
             return True
-        if getattr(self, "_post_results_index", None) is not None:
+        # QObject getattr raises when __init__ was never called (unit tests).
+        try:
+            post = object.__getattribute__(self, "_post_results_index")
+        except Exception:
+            post = None
+        if post is not None:
             return True
-        if getattr(self, "waiting_for_results", False):
+        try:
+            waiting = bool(object.__getattribute__(self, "waiting_for_results"))
+        except Exception:
+            waiting = False
+        if waiting:
             return True
         return False
 
@@ -18625,6 +18668,16 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         ) + int(LEVEL_INTRO_HOLD_MS)
         holds[fid] = now + (LEVEL_CARD_MS + intro_ms) / 1000.0 + 2.0
         self._field_hold_until = holds
+        # Hand timing to the independent driver immediately so the old
+        # single-field action_timer cannot fire mid-opening.
+        try:
+            self._stop_action_timer()
+        except Exception:
+            pass
+        try:
+            self._arm_independent_timer()
+        except Exception:
+            pass
         self._begin_joined_field_opening(fid)
         return True
 
@@ -20920,8 +20973,8 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             [
                 str(levels.get(str(fid or "").upper()[:1]) or ""),
                 str(dirs.get(str(fid or "").upper()[:1]) or ""),
-                str(getattr(self, "video_directory", "") or ""),
-                str(getattr(self, "_phase_subdirectory", "") or ""),
+                str(self._player_attr("video_directory") or ""),
+                str(self._player_attr("_phase_subdirectory") or ""),
                 str((entry or {}).get("label") or ""),
                 str((entry or {}).get("path") or ""),
             ]
@@ -22098,23 +22151,24 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         return True
 
     def _heartbeat_independent_action_cue(self):
-        """Refresh cue timestamp so realtime does not drop a live field mid-opening.
+        """Keep independent field cues alive for realtime (opening + parked goals).
 
         Realtime ignores plain cues older than 5s. Field B's opening card+intro is
         longer, so Field A's cue must be touched or the sim/cylinder freezes.
+        After a mid-session join, B's cue is also written only once — if that
+        write loses a Windows file lock, B never appears on disk and parks on a
+        3600s goal-wait forever. Heal missing live fields here (World Class
+        self-heals by rewriting every combined action; independent must too).
         Never heartbeat screens for a field that is still on beginning-info logos —
         that re-armed leftover finish-balls and fired the cylinder before the test.
         """
         if not self._realtime_session_active():
             return
-        # Only needed while a sibling is still on its opening card/intro.
         opening = {
             str(fid).upper()[:1]
             for fid in (self._player_attr("_fields_opening") or set())
             if str(fid).upper()[:1] in ("A", "B")
         }
-        if not opening:
-            return
         entry = None
         files = self._player_attr("video_files") or []
         if files and isinstance(files[0], dict) and files[0].get("independent_fields"):
@@ -22126,9 +22180,78 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if now - last < 1.5:
             return
         self._cue_heartbeat_at = now
+        try:
+            blocked = self._fields_blocked_from_action()
+        except Exception:
+            blocked = set(opening)
+        blocked |= set(opening)
+        raw_screens = entry.get("field_screens") or {}
+        live = {
+            str(key).upper()[:1]: value
+            for key, value in raw_screens.items()
+            if str(key).upper()[:1] in ("A", "B")
+            and str(key).upper()[:1] not in blocked
+            and value
+        }
+        if live:
+            on_disk = _read_image_action_cue_fields()
+            missing = {
+                fid: screens
+                for fid, screens in live.items()
+                if not list((on_disk.get(fid) or {}).get("screens") or [])
+            }
+            if missing:
+                raw_meta = entry.get("field_meta") or {}
+                meta = {
+                    key: value
+                    for key, value in raw_meta.items()
+                    if str(key).upper()[:1] in missing
+                }
+                seqs = {
+                    key: value
+                    for key, value in dict(self._player_attr("_field_cue_seq") or {}).items()
+                    if str(key).upper()[:1] in missing
+                }
+                try:
+                    on_ms = int(entry.get("on_ms") or 3000)
+                except (TypeError, ValueError):
+                    on_ms = 3000
+                finish_balls = any(
+                    bool((meta.get(key) or {}).get("finish_balls"))
+                    for key in missing
+                )
+                if not finish_balls:
+                    finish_balls = bool(entry.get("finish_balls"))
+                logger.warning(
+                    "Independent cue missing live field(s) %s — rewriting",
+                    sorted(missing),
+                )
+                _write_image_action_cue(
+                    True,
+                    missing,
+                    seq=int(self._player_attr("_flash_seq", 0) or 0),
+                    action=str(entry.get("action") or "PASS"),
+                    on_sec=max(0.1, on_ms / 1000.0),
+                    efficiency_max_sec=entry.get("efficiency_max_sec"),
+                    finish_balls=bool(finish_balls),
+                    action_in_set=entry.get("action_in_set"),
+                    actions_in_set=entry.get("actions_in_set"),
+                    test_num=entry.get("test_num"),
+                    field_meta=meta,
+                    field_seqs=seqs,
+                    keep_other_fields=True,
+                    combined_field=bool(entry.get("combined_field")),
+                    aep_dual_pass=entry.get("aep_dual_pass"),
+                    ap_action=entry.get("ap_action", entry.get("aep_dual_pass")),
+                )
+                return
+        if not opening:
+            # Both halves live / parked on goals — only refresh the clock.
+            if live:
+                self._touch_live_cue_during_opening(set())
+            return
         if self._touch_live_cue_during_opening(opening):
             return
-        raw_screens = entry.get("field_screens") or {}
         screens = {
             key: value
             for key, value in raw_screens.items()
