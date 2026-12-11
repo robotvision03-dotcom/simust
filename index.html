@@ -146,16 +146,19 @@
         .level-main-btn { width: 100%; height: 52px; min-height: 52px; border: 2px solid transparent; border-radius: 8px; padding: 4px; font-weight: 800; font-size: 12px; letter-spacing: 0.02em; cursor: pointer; white-space: normal; line-height: 1.15; display: flex; align-items: center; justify-content: center; text-align: center; }
         .level-main-btn.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.45); }
         .level-sub-list { width: 100%; margin-top: 10px; background: #07111f; color: #f5f8fb; border: 1px solid var(--line); border-radius: 8px; padding: 4px; font-size: 14px; }
+        /* Centered viewport sheet — never use inset:auto !important (it kills JS top/left). */
         .level-sub-rows {
-            position: fixed;
-            left: 50%;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            width: min(440px, calc(100vw - 24px));
-            min-width: min(280px, calc(100vw - 24px));
-            max-width: calc(100vw - 24px);
-            max-height: min(70vh, 560px);
-            margin: 0;
+            position: fixed !important;
+            left: 50% !important;
+            top: 50% !important;
+            right: auto !important;
+            bottom: auto !important;
+            transform: translate(-50%, -50%) !important;
+            width: min(440px, calc(100vw - 24px)) !important;
+            min-width: min(260px, calc(100vw - 24px)) !important;
+            max-width: calc(100vw - 24px) !important;
+            max-height: min(72vh, 560px) !important;
+            margin: 0 !important;
             border: 1px solid rgba(0,0,0,0.28);
             border-radius: 12px;
             overflow-x: hidden;
@@ -163,32 +166,21 @@
             -webkit-overflow-scrolling: touch;
             overscroll-behavior: contain;
             box-shadow: 0 18px 48px rgba(0,0,0,0.55);
-            z-index: 1200;
+            z-index: 10050 !important;
             padding-bottom: 10px;
             box-sizing: border-box;
         }
         .level-sub-backdrop {
-            position: fixed; inset: 0; z-index: 1100;
+            position: fixed !important;
+            inset: 0 !important;
+            z-index: 10040 !important;
             background: rgba(5, 14, 26, 0.55);
             -webkit-tap-highlight-color: transparent;
         }
-        .level-sub-rows.level-sub-rows-fitted {
-            position: fixed !important;
-            transform: none !important;
-            inset: auto !important;
-            z-index: 1200 !important;
-            margin: 0 !important;
-            max-width: calc(100vw - 16px);
-        }
-        .field-region:has(.level-main-wrap.open),
-        .field-region .panel:has(.level-main-wrap.open),
-        .simust-body:has(.level-main-wrap.open) {
-            overflow: visible !important;
-        }
         html.simust-android .level-sub-rows {
-            width: min(100vw - 20px, 440px);
-            max-width: calc(100vw - 16px);
-            max-height: min(68dvh, 520px);
+            width: min(100vw - 20px, 440px) !important;
+            max-width: calc(100vw - 16px) !important;
+            max-height: min(70dvh, 520px) !important;
         }
         .level-sub-row { display: flex; align-items: flex-start; gap: 8px; border-bottom: 1px solid rgba(0,0,0,0.18); }
         .level-sub-row:last-child { border-bottom: none; }
@@ -1363,36 +1355,29 @@
         };
 
         // Operator badge: "Entry · S1.T2" / "Foundation · SF-30N" while a field is live.
-        // Level/content picker: always a fixed sheet inside the visible viewport.
+        // Level/content picker: keep CSS viewport centering; only tighten size.
         var fitLevelDropdown = function(menu) {
             if (!menu || !menu.isConnected) return;
             var pad = 12;
             var vv = window.visualViewport;
             var viewW = Math.max(280, (vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 360);
             var viewH = Math.max(280, (vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 640);
-            var viewL = (vv && vv.offsetLeft) || 0;
-            var viewT = (vv && vv.offsetTop) || 0;
             var width = Math.min(440, viewW - pad * 2);
             var maxH = Math.min(Math.floor(viewH * 0.72), 560);
-            var left = viewL + Math.max(pad, (viewW - width) / 2);
-            var top = viewT + Math.max(pad, Math.floor((viewH - maxH) / 2));
-
             menu.classList.add('level-sub-rows-fitted');
-            menu.style.position = 'fixed';
-            menu.style.transform = 'none';
-            menu.style.top = Math.round(top) + 'px';
-            menu.style.left = Math.round(left) + 'px';
-            menu.style.right = 'auto';
-            menu.style.bottom = 'auto';
-            menu.style.width = Math.round(width) + 'px';
-            menu.style.minWidth = Math.round(Math.min(width, 280)) + 'px';
-            menu.style.maxWidth = Math.round(viewW - pad * 2) + 'px';
-            menu.style.maxHeight = Math.round(maxH) + 'px';
-            menu.style.height = 'auto';
+            menu.style.setProperty('position', 'fixed', 'important');
+            menu.style.setProperty('left', '50%', 'important');
+            menu.style.setProperty('top', '50%', 'important');
+            menu.style.setProperty('right', 'auto', 'important');
+            menu.style.setProperty('bottom', 'auto', 'important');
+            menu.style.setProperty('transform', 'translate(-50%, -50%)', 'important');
+            menu.style.setProperty('width', Math.round(width) + 'px', 'important');
+            menu.style.setProperty('max-width', Math.round(viewW - pad * 2) + 'px', 'important');
+            menu.style.setProperty('max-height', Math.round(maxH) + 'px', 'important');
+            menu.style.setProperty('z-index', '10050', 'important');
             menu.style.overflowX = 'hidden';
             menu.style.overflowY = 'auto';
             menu.style.webkitOverflowScrolling = 'touch';
-            menu.style.zIndex = '1200';
             menu.setAttribute('data-fitted', '1');
             try { menu.scrollTop = 0; } catch (e) {}
         };
@@ -2567,13 +2552,134 @@
                 };
             }, [shownMain, openContentSet, listExpanded, visibleSubItems.length, fieldLabel]);
 
+            useEffect(function() {
+                if (!(shownMain && visibleSubItems.length > 0)) return;
+                var onKey = function(ev) {
+                    if (ev.key === 'Escape') closeLevelMenu();
+                };
+                window.addEventListener('keydown', onKey);
+                return function() { window.removeEventListener('keydown', onKey); };
+            }, [shownMain, visibleSubItems.length]);
+
+            var openLevelBtn = null;
+            for (var li = 0; li < LEVEL_MAIN_BUTTONS.length; li++) {
+                if (LEVEL_MAIN_BUTTONS[li].id === shownMain) {
+                    openLevelBtn = LEVEL_MAIN_BUTTONS[li];
+                    break;
+                }
+            }
+            var portalShowingSets = !!(openLevelBtn && contentSets.length > 0 && !activeContentSet);
+            var portalShowingGroup = !!(openLevelBtn && activeContentSet && activeContentSet.kind === 'group');
+            var portalShowingTests = !!(openLevelBtn && activeContentSet && activeContentSet.kind === 'set');
+            var levelMenuPortal = null;
+            if (openLevelBtn && visibleSubItems.length > 0 && typeof ReactDOM !== 'undefined' && ReactDOM.createPortal) {
+                levelMenuPortal = ReactDOM.createPortal(
+                    React.createElement(React.Fragment, null,
+                        React.createElement('div', {
+                            className: "level-sub-backdrop",
+                            onClick: closeLevelMenu,
+                            "aria-hidden": "true"
+                        }),
+                        React.createElement('div', {
+                            className: "level-sub-rows level-sub-rows-fitted",
+                            role: "dialog",
+                            "aria-modal": "true",
+                            "aria-label": openLevelBtn.label + " levels",
+                            ref: function(node) {
+                                levelMenuRef.current = node;
+                                if (node) {
+                                    requestAnimationFrame(function() { fitLevelDropdown(node); });
+                                }
+                            },
+                            style: {
+                                background: openLevelBtn.bg,
+                                color: openLevelBtn.fg,
+                                borderColor: openLevelBtn.fg
+                            }
+                        },
+                            (portalShowingTests || portalShowingGroup) ?
+                            React.createElement('button', {
+                                type: "button",
+                                className: "level-sub-back",
+                                onClick: function() {
+                                    if (portalShowingTests && activeParentGroup) {
+                                        setOpenContentSet(activeParentGroup.value);
+                                    } else {
+                                        setOpenContentSet('');
+                                    }
+                                }
+                            }, portalShowingTests && activeParentGroup
+                                ? ('← ' + activeParentGroup.title)
+                                : '← Content sets') : null,
+                            portalShowingSets ?
+                            React.createElement('div', { className: "level-sub-heading" }, 'Choose content') : null,
+                            portalShowingGroup ?
+                            React.createElement('div', { className: "level-sub-heading" },
+                                activeContentSet.title + ' · choose pack') : null,
+                            portalShowingTests ?
+                            React.createElement('div', { className: "level-sub-heading" },
+                                activeContentSet.title + ' · C' + activeContentSet.component + ' · 5 tests') : null,
+                            visibleSubItems.map(function(item) {
+                                if (item.kind === 'set' || item.kind === 'group') {
+                                    return React.createElement('div', {
+                                        key: item.value + '-' + item.kind,
+                                        className: "level-sub-row" + (item.locked ? " locked" : "")
+                                    },
+                                        React.createElement('button', {
+                                            type: "button",
+                                            className: "level-sub-pick set-pick",
+                                            onClick: function() {
+                                                setOpenContentSet(item.value);
+                                                setListExpanded(true);
+                                            }
+                                        },
+                                            React.createElement('span', { className: "set-title" }, item.title),
+                                            React.createElement('span', { className: "set-meta" }, item.meta),
+                                            React.createElement('span', { className: "set-blurb" }, item.blurb)
+                                        )
+                                    );
+                                }
+                                var levelKey = shownMain === 'L00-Foundation'
+                                    ? ('L00-Foundation/' + item.value)
+                                    : item.value;
+                                return React.createElement('div', {
+                                    key: item.value + (item.locked ? '-locked' : '-open'),
+                                    className: "level-sub-row"
+                                        + (item.value === selectedSubValue ? " active" : "")
+                                        + (item.locked ? " locked" : "")
+                                },
+                                    React.createElement('button', {
+                                        type: "button",
+                                        className: "level-sub-pick",
+                                        title: item.locked
+                                            ? "Locked until the player passes the previous set (admin password can still start a test)"
+                                            : undefined,
+                                        onClick: function() {
+                                            if (!listExpanded && item.value === selectedSubValue) return;
+                                            pickSubLevel(shownMain, item.value);
+                                        }
+                                    }, item.testLabel
+                                        ? (item.testLabel + ' · ' + item.label)
+                                        : item.label),
+                                    canManageLevels ?
+                                    React.createElement('button', {
+                                        type: "button",
+                                        className: item.locked ? "level-sub-unlock" : "level-sub-lock",
+                                        onClick: function() {
+                                            if (item.locked) onUnlockLevel(levelKey);
+                                            else onLockLevel(levelKey);
+                                        }
+                                    }, item.locked ? "Unlock" : "Lock") : null
+                                );
+                            })
+                        )
+                    ),
+                    document.body
+                );
+            }
+
             return React.createElement('div', { className: (props.embedded ? "p-4 panel" : "mb-6 p-4 panel") },
-                (shownMain && visibleSubItems.length > 0) ?
-                React.createElement('div', {
-                    className: "level-sub-backdrop",
-                    onClick: closeLevelMenu,
-                    "aria-hidden": "true"
-                }) : null,
+                levelMenuPortal,
                 React.createElement('div', { className: "flex justify-between items-center mb-3 flex-wrap gap-2" },
                     React.createElement('h3', { className: "gold-accent font-bold text-lg" }, selectorTitle),
                     !hideAddPlayer ?
@@ -2706,9 +2812,6 @@
                         LEVEL_MAIN_BUTTONS.map(function(btn) {
                             var active = (openMain || mainLevelIdOf(selectedLevel)) === btn.id;
                             var isOpen = shownMain === btn.id && visibleSubItems.length > 0;
-                            var showingSets = isOpen && contentSets.length > 0 && !activeContentSet && shownMain === btn.id;
-                            var showingGroup = isOpen && !!activeContentSet && activeContentSet.kind === 'group' && shownMain === btn.id;
-                            var showingTests = isOpen && !!activeContentSet && activeContentSet.kind === 'set' && shownMain === btn.id;
                             return React.createElement('div', {
                                 key: btn.id,
                                 className: "level-main-wrap" + (isOpen ? " open" : "")
@@ -2731,98 +2834,7 @@
                                             setOpenContentSet('');
                                         }
                                     }
-                                }, btn.label + (chosenSubLabel(btn.id) ? (' · ' + chosenSubLabel(btn.id)) : '')),
-                                isOpen ?
-                                React.createElement('div', {
-                                    className: "level-sub-rows",
-                                    ref: function(node) {
-                                        levelMenuRef.current = node;
-                                        if (node) {
-                                            requestAnimationFrame(function() { fitLevelDropdown(node); });
-                                        }
-                                    },
-                                    style: {
-                                        background: btn.bg,
-                                        color: btn.fg,
-                                        borderColor: btn.fg
-                                    }
-                                },
-                                    (showingTests || showingGroup) ?
-                                    React.createElement('button', {
-                                        type: "button",
-                                        className: "level-sub-back",
-                                        onClick: function() {
-                                            if (showingTests && activeParentGroup) {
-                                                setOpenContentSet(activeParentGroup.value);
-                                            } else {
-                                                setOpenContentSet('');
-                                            }
-                                        }
-                                    }, showingTests && activeParentGroup
-                                        ? ('← ' + activeParentGroup.title)
-                                        : '← Content sets') : null,
-                                    showingSets ?
-                                    React.createElement('div', { className: "level-sub-heading" }, 'Choose content') : null,
-                                    showingGroup ?
-                                    React.createElement('div', { className: "level-sub-heading" },
-                                        activeContentSet.title + ' · choose pack') : null,
-                                    showingTests ?
-                                    React.createElement('div', { className: "level-sub-heading" },
-                                        activeContentSet.title + ' · C' + activeContentSet.component + ' · 5 tests') : null,
-                                    visibleSubItems.map(function(item) {
-                                        if (item.kind === 'set' || item.kind === 'group') {
-                                            return React.createElement('div', {
-                                                key: item.value + '-' + item.kind,
-                                                className: "level-sub-row" + (item.locked ? " locked" : "")
-                                            },
-                                                React.createElement('button', {
-                                                    type: "button",
-                                                    className: "level-sub-pick set-pick",
-                                                    onClick: function() {
-                                                        setOpenContentSet(item.value);
-                                                        setListExpanded(true);
-                                                    }
-                                                },
-                                                    React.createElement('span', { className: "set-title" }, item.title),
-                                                    React.createElement('span', { className: "set-meta" }, item.meta),
-                                                    React.createElement('span', { className: "set-blurb" }, item.blurb)
-                                                )
-                                            );
-                                        }
-                                        var levelKey = shownMain === 'L00-Foundation'
-                                            ? ('L00-Foundation/' + item.value)
-                                            : item.value;
-                                        return React.createElement('div', {
-                                            key: item.value + (item.locked ? '-locked' : '-open'),
-                                            className: "level-sub-row"
-                                                + (item.value === selectedSubValue ? " active" : "")
-                                                + (item.locked ? " locked" : "")
-                                        },
-                                            React.createElement('button', {
-                                                type: "button",
-                                                className: "level-sub-pick",
-                                                title: item.locked
-                                                    ? "Locked until the player passes the previous set (admin password can still start a test)"
-                                                    : undefined,
-                                                onClick: function() {
-                                                    if (!listExpanded && item.value === selectedSubValue) return;
-                                                    pickSubLevel(shownMain, item.value);
-                                                }
-                                            }, item.testLabel
-                                                ? (item.testLabel + ' · ' + item.label)
-                                                : item.label),
-                                            canManageLevels ?
-                                            React.createElement('button', {
-                                                type: "button",
-                                                className: item.locked ? "level-sub-unlock" : "level-sub-lock",
-                                                onClick: function() {
-                                                    if (item.locked) onUnlockLevel(levelKey);
-                                                    else onLockLevel(levelKey);
-                                                }
-                                            }, item.locked ? "Unlock" : "Lock") : null
-                                        );
-                                    })
-                                ) : null
+                                }, btn.label + (chosenSubLabel(btn.id) ? (' · ' + chosenSubLabel(btn.id)) : ''))
                             );
                         })
                     )
