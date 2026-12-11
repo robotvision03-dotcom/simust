@@ -328,7 +328,8 @@ class MainActivity : AppCompatActivity() {
         lastUrl = url
         supportActionBar?.title = getString(R.string.title_main)
         applyTextZoom()
-        webView.clearCache(false)
+        // Always drop stale portal/operator HTML after APK updates.
+        webView.clearCache(true)
         webView.loadUrl(url)
     }
 }

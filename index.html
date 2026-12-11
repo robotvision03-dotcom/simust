@@ -5827,6 +5827,14 @@
                 var isFoundation = levelId.toLowerCase().indexOf('foundation') !== -1 || levelId === 'L00-Foundation';
                 return !!(isFoundation && LEVEL_SUBDIRS['L00-Foundation'] && LEVEL_SUBDIRS['L00-Foundation'].length > 0);
             };
+            var ensureStaffPlaylist = function(level, sub) {
+                // Remote simust/coach often lands on Foundation with an empty sub
+                // before React applies defaults — that greys out Realtime Play on Android.
+                if (levelNeedsSubdirectory(level) && !String(sub || '').trim()) {
+                    return getHighestFoundationPlaylist([]);
+                }
+                return String(sub || '').trim();
+            };
 
             var bookingStillOpen = function(booking) {
                 var end = Date.parse(String((booking && booking.end) || '').replace(' ', 'T'));
@@ -7246,6 +7254,28 @@
                 var playerB = getSelectedPlayerB();
                 var levelA = playerA ? (selectedLevel || "") : "";
                 var levelB = playerB ? (selectedLevelB || "") : "";
+                var subA = selectedSubdirectory || "";
+                var subB = selectedSubdirectoryB || "";
+                // Remote simust/coach: fill Foundation SF so Android Play is not blocked
+                // when the playlist dropdown has not painted yet.
+                if (isRemoteStaffOperator()) {
+                    if (playerA && !levelA) {
+                        levelA = currentLevel || "L00-Foundation";
+                        setSelectedLevel(levelA);
+                    }
+                    if (playerB && !levelB) {
+                        levelB = currentLevelB || "L00-Foundation";
+                        setSelectedLevelB(levelB);
+                    }
+                    if (playerA && levelNeedsSubdirectory(levelA) && !subA) {
+                        subA = ensureStaffPlaylist(levelA, "");
+                        setSelectedSubdirectory(subA);
+                    }
+                    if (playerB && levelNeedsSubdirectory(levelB) && !subB) {
+                        subB = ensureStaffPlaylist(levelB, "");
+                        setSelectedSubdirectoryB(subB);
+                    }
+                }
                 var combinedA = !!(playerA && isCombinedLevel(levelA));
                 var combinedB = !!(playerB && isCombinedLevel(levelB));
                 // Play on one field starts only that field.
@@ -7343,15 +7373,25 @@
                     setTimeout(function() { setError(""); }, 4000);
                     return;
                 }
-                if (playerA && levelNeedsSubdirectory(levelA) && !selectedSubdirectory) {
-                    setError("Please select a playlist for Field A (e.g. SF-30N).");
-                    setTimeout(function() { setError(""); }, 3000);
-                    return;
+                if (playerA && levelNeedsSubdirectory(levelA) && !subA) {
+                    if (isRemoteStaffOperator()) {
+                        subA = ensureStaffPlaylist(levelA, "");
+                        setSelectedSubdirectory(subA);
+                    } else {
+                        setError("Please select a playlist for Field A (e.g. SF-30N).");
+                        setTimeout(function() { setError(""); }, 3000);
+                        return;
+                    }
                 }
-                if (playerB && levelNeedsSubdirectory(levelB) && !selectedSubdirectoryB) {
-                    setError("Please select a playlist for Field B (e.g. SF-30N).");
-                    setTimeout(function() { setError(""); }, 3000);
-                    return;
+                if (playerB && levelNeedsSubdirectory(levelB) && !subB) {
+                    if (isRemoteStaffOperator()) {
+                        subB = ensureStaffPlaylist(levelB, "");
+                        setSelectedSubdirectoryB(subB);
+                    } else {
+                        setError("Please select a playlist for Field B (e.g. SF-30N).");
+                        setTimeout(function() { setError(""); }, 3000);
+                        return;
+                    }
                 }
 
                 var liveNow = runningFieldsRef.current || { A: false, B: false };
@@ -7449,7 +7489,7 @@
                         player_surname: playerA.surname,
                         field: "A",
                         level: levelA,
-                        subdirectory: selectedSubdirectory || ""
+                        subdirectory: subA || ""
                     });
                 }
                 if (playerB) {
@@ -7459,14 +7499,12 @@
                         player_surname: playerB.surname,
                         field: "B",
                         level: levelB,
-                        subdirectory: selectedSubdirectoryB || ""
+                        subdirectory: subB || ""
                     });
                     payload.player_b_id = playerB.id;
                 }
                 // Primary subdirectory (first phase) for legacy backends
-                var primarySub = playerA
-                    ? (selectedSubdirectory || "")
-                    : (selectedSubdirectoryB || "");
+                var primarySub = playerA ? (subA || "") : (subB || "");
                 if (primarySub) {
                     payload.subdirectory = primarySub;
                 }
@@ -7482,26 +7520,26 @@
                     var unlockJobs = [];
                     if (playerA && levelA) {
                         var unlockA = levelA;
-                        if (levelNeedsSubdirectory(levelA) && selectedSubdirectory) {
-                            unlockA = levelA + '/' + selectedSubdirectory;
+                        if (levelNeedsSubdirectory(levelA) && subA) {
+                            unlockA = levelA + '/' + subA;
                         }
                         applyLocalUnlock(playerA.id, unlockA, true, selectedPlayerBId === playerA.id);
                         unlockJobs.push(axios.post(unlockApiPath(), {
                             player_id: playerA.id,
                             level_id: levelA,
-                            subdirectory: selectedSubdirectory || ""
+                            subdirectory: subA || ""
                         }).catch(function() { return null; }));
                     }
                     if (playerB && levelB) {
                         var unlockB = levelB;
-                        if (levelNeedsSubdirectory(levelB) && selectedSubdirectoryB) {
-                            unlockB = levelB + '/' + selectedSubdirectoryB;
+                        if (levelNeedsSubdirectory(levelB) && subB) {
+                            unlockB = levelB + '/' + subB;
                         }
                         applyLocalUnlock(playerB.id, unlockB, selectedPlayerId === playerB.id, true);
                         unlockJobs.push(axios.post(unlockApiPath(), {
                             player_id: playerB.id,
                             level_id: levelB,
-                            subdirectory: selectedSubdirectoryB || ""
+                            subdirectory: subB || ""
                         }).catch(function() { return null; }));
                     }
                     unlockBeforeStart = Promise.all(unlockJobs);
@@ -8749,7 +8787,10 @@
                 return fieldActuallyPlaying(fid);
             };
             var fieldPlayReady = function(fid) {
-                if (labBlocked) return false;
+                // System off always blocks. Lab-offline banner must NOT grey Play for
+                // remote simust/coach — Android was stuck disabled while web lab worked.
+                if (!systemOn) return false;
+                if (labBlocked && !isRemoteStaffOperator()) return false;
                 if (fieldActuallyPlaying(fid)) return false;
                 var isB = fid === "B";
                 var armed = sessionArmedRef.current || { A: false, B: false };
@@ -8761,12 +8802,15 @@
                 var sub = isB ? selectedSubdirectoryB : selectedSubdirectory;
                 var unlockedL = isB ? unlockedLevelsB : unlockedLevels;
                 var unlockedP = isB ? unlockedPlaylistsB : unlockedPlaylists;
+                // simust / coach / admin / manager: player select is enough to light Play.
+                // Missing Foundation SF is filled with SF-30N (see ensureStaffPlaylist / start).
+                if (isRemoteStaffOperator()) {
+                    if (!playerId) return false;
+                    return true;
+                }
                 if (!playerId || !level) return false;
                 if (levelNeedsSubdirectory(level) && !sub) return false;
                 var passOk = !!String(adminTestPass || '').trim();
-                // simust coach / admin / manager — remote or local — can start once
-                // player + level are chosen (reservation not required).
-                if (isRemoteStaffOperator()) return true;
                 var staffWithPassword = (role === 'admin' || role === 'coach' || role === 'manager') && passOk;
                 if (staffWithPassword) return true;
                 // No reservation: password alone arms Realtime Play (checkbox optional).

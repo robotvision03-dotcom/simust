@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         settings.allowContentAccess = true
         settings.allowFileAccess = false
         settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
-        settings.userAgentString = settings.userAgentString + " SIMUSTAndroid/2.26"
+        settings.userAgentString = settings.userAgentString + " SIMUSTAndroid/2.27"
         applyTextZoom()
 
         webView.webViewClient = object : WebViewClient() {
@@ -353,7 +353,8 @@ class MainActivity : AppCompatActivity() {
         titleForMode()
         applyTextZoom()
         invalidateOptionsMenu()
-        webView.clearCache(false)
+        // Always drop stale operator HTML so remote Play/Stop fixes land on tablets.
+        webView.clearCache(true)
         webView.loadUrl(url)
     }
 }

@@ -147,7 +147,7 @@ object Prefs {
             .replace(Regex("""\?v=[^&]*&"""), "?")
             .replace(Regex("""\?v=[^&]*$"""), "")
         // Keep in sync with app/build.gradle.kts versionName — busts stale operator HTML.
-        out += if (out.contains("?")) "&v=2.26" else "?v=2.26"
+        out += if (out.contains("?")) "&v=2.27" else "?v=2.27"
         return out
     }
 }
