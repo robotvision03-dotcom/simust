@@ -222,6 +222,24 @@ class ApFacMetricTests(unittest.TestCase):
         self.assertEqual(pref["aep_left_n"], 1)
         self.assertEqual(pref["fac_display"], "Left")
 
+    def test_win_on_other_half_counts_as_ap_dual(self):
+        """Live rows often keep screens=['A1'] while winning_screen='A4'."""
+        from app import compute_aep_fac_from_results, _row_is_ap_action
+
+        row = {
+            "video_index": 1,
+            "field": "A",
+            "result": "Correct",
+            "winning_screen": "A4",
+            "screens": ["A1"],
+            "aep_dual_pass": False,
+        }
+        self.assertTrue(_row_is_ap_action(row))
+        pref = compute_aep_fac_from_results([row])
+        self.assertEqual(pref["aep_right_n"], 1)
+        self.assertEqual(pref["aep_display"], "R100% / L0%")
+        self.assertEqual(pref["fac_display"], "Right")
+
     def test_labeled_action_cue_writes_aep_dual_pass(self):
         import json
         import tempfile
@@ -251,6 +269,36 @@ class ApFacMetricTests(unittest.TestCase):
         field_a = (data.get("fields") or {}).get("A") or {}
         self.assertTrue(field_a.get("aep_dual_pass"))
         self.assertEqual(field_a.get("screens"), ["A1", "A6"])
+
+    def test_display_seat_5_is_right_not_hw_b1(self):
+        """Results rings store seats as '1'..'6' — must not map 5→B1 (Left)."""
+        from app import compute_aep_fac_from_results, _arena_screen_index, _row_ap_side
+
+        self.assertEqual(
+            _arena_screen_index("5", field="A", screens=["1", "5"]),
+            5,
+        )
+        self.assertEqual(
+            _arena_screen_index("6", field="A", screens=["2", "6"]),
+            6,
+        )
+        # All finishes on Right seats 4/5/6 → R100% (was R33%/L67% when 5/6
+        # were misread as HW B1/B2).
+        rows = [
+            {"video_index": 1, "field": "A", "result": "Correct",
+             "winning_screen": "4", "screens": ["1", "4"], "aep_dual_pass": True},
+            {"video_index": 1, "field": "A", "result": "Correct",
+             "winning_screen": "5", "screens": ["2", "5"], "aep_dual_pass": True},
+            {"video_index": 1, "field": "A", "result": "Correct",
+             "winning_screen": "6", "screens": ["3", "6"], "aep_dual_pass": True},
+        ]
+        for row in rows:
+            self.assertEqual(_row_ap_side(row), "Right", row)
+        pref = compute_aep_fac_from_results(rows)
+        self.assertEqual(pref["aep_left_n"], 0)
+        self.assertEqual(pref["aep_right_n"], 3)
+        self.assertEqual(pref["aep_display"], "R100% / L0%")
+        self.assertEqual(pref["fac_display"], "Right")
 
     def test_ap_counts_raw_left_right_not_fifty_fifty(self):
         from app import compute_aep_fac_from_results, build_results_ring_panel

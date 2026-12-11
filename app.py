@@ -5456,13 +5456,14 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
         if isinstance(raw_screens, str):
             raw_screens = [s.strip() for s in raw_screens.split(",") if s.strip()]
         named_screens = [_display_screen_name(fid, s) for s in (raw_screens or [])]
-        formatted_results.append({
+        win_named = _display_screen_name(fid, entry.get("winning_screen", "N/A"))
+        row_out = {
             "id": entry.get("id", ""),
             "action": entry.get("action", ""),
             "screens": named_screens,
-            "field": entry.get("field", ""),
+            "field": fid,
             "result": entry.get("result", "N/A"),
-            "winning_screen": _display_screen_name(fid, entry.get("winning_screen", "N/A")),
+            "winning_screen": win_named,
             "min_distance": entry.get("min_dist", "-"),
             "time_of_min": entry.get("finishing_time", "-"),
             "session_duration": entry.get("session_duration", "-"),
@@ -5472,7 +5473,19 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
             "proj_t": entry.get("proj_t", "-"),
             "ae": ae_val,
             "video_index": entry.get("video_index", None),
-        })
+        }
+        if entry.get("aep_dual_pass") or entry.get("ap_action"):
+            row_out["aep_dual_pass"] = True
+            row_out["ap_action"] = True
+        elif len(named_screens) == 2 or (
+            win_named
+            and win_named.upper() not in ("N/A", "-", "NONE", "")
+            and len(named_screens) == 1
+            and str(named_screens[0]) != str(win_named)
+        ):
+            row_out["aep_dual_pass"] = True
+            row_out["ap_action"] = True
+        formatted_results.append(row_out)
         if ae_val is not None:
             ae_values.append(ae_val)
     correct = sum(1 for r in formatted_results if r["result"] == "Correct")
@@ -7277,16 +7290,25 @@ def compute_action_efficiency(action_type: str,
 def get_aep_orientation(screens: List[str], winning_screen: Optional[str]) -> str:
     """
     Returns 'Right' or 'Left'. Arenas 1–3 are Left, 4–6 are Right.
+
+    Dual-goal AP often records only one lit seat in ``screens`` while
+    ``winning_screen`` holds the finish — still classify from the finish seat.
     """
-    if not screens or len(screens) != 2:
-        return 'N/A'
     if winning_screen is None or str(winning_screen).strip().upper() in ("", "N/A", "-", "NONE"):
         return 'N/A'
-    arena = _arena_screen_index(winning_screen, screens=screens)
+    field = None
+    for s in list(screens or []) + [winning_screen]:
+        su = str(s or "").strip().upper()
+        if len(su) >= 2 and su[0] in ("A", "B"):
+            field = su[0]
+            break
+    arena = _arena_screen_index(winning_screen, field=field, screens=screens)
     if arena in (1, 2, 3):
         return "Left"
     if arena in (4, 5, 6):
         return "Right"
+    if not screens or len(screens) != 2:
+        return 'N/A'
     try:
         s1, s2 = [int(re.sub(r"[^0-9]", "", str(s))) for s in screens]
         win = int(re.sub(r"[^0-9]", "", str(winning_screen)))
@@ -7314,12 +7336,41 @@ def get_aep_orientation(screens: List[str], winning_screen: Optional[str]) -> st
             return 'N/A'
 
 
+def _screens_are_arena_seats(screens) -> bool:
+    """True when sibling screens are A1-style or display seats 1–6 (not HW 12/13)."""
+    saw = False
+    for s in screens or []:
+        su = str(s or "").strip().upper()
+        if not su or su in ("N/A", "-", "NONE"):
+            continue
+        if su.endswith(("L", "R")) and len(su) >= 2:
+            su = su[:-1]
+        if len(su) >= 2 and su[0] in ("A", "B") and su[1:].isdigit():
+            n = int(su[1:])
+            if 1 <= n <= 6:
+                saw = True
+                continue
+            return False
+        if su.isdigit():
+            n = int(su)
+            if 1 <= n <= 6:
+                saw = True
+                continue
+            # HW cabinet ids are 2–14 and often > 6 (12, 13, …).
+            return False
+        return False
+    return saw
+
+
 def _arena_screen_index(raw, field=None, screens=None) -> Optional[int]:
     """Field-local screen number 1–6 from A3 / B5 / legacy HW ids.
 
-    Named seats (A5, B2R) use the digit directly. Bare cabinet numbers (12, 3,
-    5, …) go through ``canonical_screen`` — HW ``3`` is A5 (Right), not arena 3.
-    Bare 1–6 is only an arena index when sibling screens are already A1-style.
+    Named seats (A5, B2R) use the digit directly. Results rings store display
+    names ``1``–``6`` — those are arena seats, not cabinet HW ids. Mapping bare
+    ``5`` through ``canonical_screen`` made A5 (Right) look like B1 (Left) and
+    flipped AP to R33%/L67% when every finish was Right.
+    Bare cabinet numbers (12, 13, 3, …) still go through ``canonical_screen``
+    when sibling screens are not already arena/display seats.
     """
     text = str(raw or "").strip()
     if not text or text.upper() in ("N/A", "-", "NONE"):
@@ -7331,7 +7382,17 @@ def _arena_screen_index(raw, field=None, screens=None) -> Optional[int]:
     if len(upper) >= 2 and upper[0] in ("A", "B") and upper[1:].isdigit():
         n = int(upper[1:])
         return n if 1 <= n <= 6 else None
-    # Cabinet ids first (3 → A5, 12 → A1). Do not treat HW 3 as arena 3.
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if not digits:
+        return None
+    try:
+        n = int(digits)
+    except ValueError:
+        return None
+    # Results UI: screens are already "1"…"6" or "A1"…"A6" — keep seat numbers.
+    if _screens_are_arena_seats(screens) and 1 <= n <= 6:
+        return n
+    # Cabinet ids (3 → A5, 12 → A1, 5 → B1).
     try:
         import simust_fields
 
@@ -7342,23 +7403,6 @@ def _arena_screen_index(raw, field=None, screens=None) -> Optional[int]:
                 return arena
     except Exception:
         pass
-    digits = "".join(ch for ch in text if ch.isdigit())
-    if not digits:
-        return None
-    try:
-        n = int(digits)
-    except ValueError:
-        return None
-    named = False
-    for s in screens or []:
-        su = str(s or "").strip().upper()
-        if su.endswith(("L", "R")) and len(su) >= 2:
-            su = su[:-1]
-        if len(su) >= 2 and su[0] in ("A", "B") and su[1:].isdigit():
-            named = True
-            break
-    if named and 1 <= n <= 6:
-        return n
     return None
 
 
@@ -7395,12 +7439,27 @@ def _row_is_ap_action(row) -> bool:
     Explicit False only rejects single-screen rows — Mode 2 used to stamp
     ``aep_dual_pass: false`` on every cue (bool(None)) while still lighting
     two goals; those rows must still count when ``screens`` has length 2.
+
+    Live Corrects often keep only one seat in ``screens`` while
+    ``winning_screen`` is the other half (A1 lit, win A4) — still AP.
     """
     if not isinstance(row, dict):
         return False
     if row.get("aep_dual_pass") or row.get("ap_action"):
         return True
-    if len(_row_screens_list(row)) == 2:
+    screens = _row_screens_list(row)
+    if len(screens) == 2:
+        return True
+    win = row.get("winning_screen")
+    if win is None:
+        win = row.get("Winning Screen")
+    if (
+        win is not None
+        and str(win).strip().upper() not in ("", "N/A", "-", "NONE")
+        and len(screens) == 1
+        and not _screens_same_seat(screens[0], win)
+    ):
+        # Finish landed on the other dual-goal seat.
         return True
     return False
 

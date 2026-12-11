@@ -16964,6 +16964,19 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                         self._goal_token_matches(goal, win, fid_key)
                         for goal in field_goals
                     ):
+                        _dual_field_event(
+                            "field_goal_rejected",
+                            field=fid_key,
+                            win=win,
+                            goals=list(field_goals),
+                            seq=item_seq,
+                            want_seq=want_seq,
+                            reason="winning_screen_not_in_field_goals",
+                            fix=(
+                                "Correct ignored because win seat is not this "
+                                "field's lit goals — check cue screens vs realtime hit"
+                            ),
+                        )
                         continue
                 # Elders independent: ignore stale Correct from the previous
                 # color action on the same screen (before the new cue seq).
@@ -18472,7 +18485,23 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 except (TypeError, ValueError):
                     idx = 0
                 indices[other] = max(0, min(idx, len(parts[other]) - 1))
-                done_flags[other] = True
+                # Preserve pause-between-tests done — do NOT force True.
+                # Forcing done=True while B still had later tests orphaned B on
+                # its player still after A continued (no further action ON).
+                done_flags[other] = bool(previous_done.get(other))
+                _dual_field_event(
+                    "join_keep_sibling",
+                    field=other,
+                    beside=fid,
+                    index=indices[other],
+                    steps=len(parts[other]),
+                    done=done_flags[other],
+                    series_finished=bool(self._field_series_finished(other)),
+                    fix=(
+                        "Keep sibling mid-series/results state on join; "
+                        "never force done=True or the half freezes on the last player image"
+                    ),
+                )
                 # Keep the phase level/mode this sibling actually played.
                 # Never pull a different band from players_fields (Entry final
                 # must not be rewritten to Foundation SF-180N).
@@ -18865,6 +18894,20 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 continue
             # A real field stays on this screen. Only a goal (deadline 0) moves it.
             if deadline_f > 1.0 and not self._field_uses_simulator(fid):
+                # Already parked far out — do not spam events every tick.
+                if deadline_f < now + 100.0:
+                    _dual_field_event(
+                        "field_parked_goal_wait",
+                        field=fid,
+                        on_ms=(meta.get(fid) or {}).get("on_ms") or cur.get("on_ms"),
+                        screens=(cur.get("field_screens") or {}).get(fid),
+                        sim=False,
+                        fix=(
+                            "Real field waits for Correct after On; if this half "
+                            "never advances, cue/seq was lost — heartbeat must "
+                            "re-arm the field and goal poll must stay alive"
+                        ),
+                    )
                 holds[fid] = now + 3600.0
                 continue
             due.append(fid)
@@ -22193,6 +22236,44 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             and str(key).upper()[:1] not in blocked
             and value
         }
+        # Sim half parked after On (3600s hold) must be released — otherwise
+        # Field B freezes on the player image while A keeps scoring.
+        try:
+            holds = dict(self._player_attr("_field_hold_until") or {})
+        except Exception:
+            holds = {}
+        unpark = []
+        for fid in ("A", "B"):
+            if fid in blocked:
+                continue
+            deadline = holds.get(fid)
+            if deadline is None:
+                continue
+            try:
+                left = float(deadline) - time.perf_counter()
+            except (TypeError, ValueError):
+                continue
+            if left < 30.0:
+                continue
+            if not self._field_uses_simulator(fid):
+                continue
+            holds[fid] = 0.0
+            unpark.append(fid)
+            _dual_field_event(
+                "field_sim_unpark",
+                field=fid,
+                left_sec=round(left, 1),
+                fix=(
+                    "Simulator field was parked on a 3600s goal-wait after On; "
+                    "force due so the half advances instead of freezing on the player"
+                ),
+            )
+        if unpark:
+            self._field_hold_until = holds
+            try:
+                self._arm_independent_timer()
+            except Exception:
+                pass
         if live:
             on_disk = _read_image_action_cue_fields()
             missing = {
