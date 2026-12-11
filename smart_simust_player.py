@@ -1117,7 +1117,13 @@ def _write_players_fields_active(active_fields):
     """Tell realtime which halves are live for this phase (A, B, or both)."""
     try:
         payload = _read_players_fields_payload()
-        payload["active"] = [str(f).upper() for f in (active_fields or []) if str(f).strip()]
+        active = [str(f).upper()[:1] for f in (active_fields or []) if str(f).strip()]
+        active = [f for f in active if f in ("A", "B")]
+        # Preserve order A then B without duplicates.
+        ordered = [f for f in ("A", "B") if f in set(active)]
+        payload["active"] = ordered
+        # Mid-session join turns a single-field set into independent dual play.
+        payload["separate_fields"] = len(ordered) >= 2
         os.makedirs(os.path.dirname(PLAYERS_FIELDS_FILE), exist_ok=True)
         with open(PLAYERS_FIELDS_FILE, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2)

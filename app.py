@@ -4345,11 +4345,11 @@ async def start_realtime_playback(req: Request):
             os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)
             with open(status_file, 'w', encoding='utf-8') as f:
                 json.dump({
-                    "state": "playing",
+                    "state": "starting",
                     "current_video": 0,
                     "total_videos": 0,
                     "progress": 0,
-                    "message": "Starting playback",
+                    "message": "Play pushed — starting screens and goal areas",
                     "timestamp": time.time(),
                     # Stop buttons light immediately; player refreshes this next.
                     "fields": {
@@ -4380,22 +4380,11 @@ async def start_realtime_playback(req: Request):
         script_dir = os.path.dirname(os.path.abspath(__file__))
         python_exe = sys.executable
 
-        # Launch realtime camera
+        # Launch camera + smart player together. Waiting 3s for the camera before
+        # the player left Screen 2 blank after every remote Play push.
         realtime_script = os.path.join(script_dir, "simust_realtime.py")
         if not os.path.exists(realtime_script):
             realtime_script = os.path.join(os.getcwd(), "simust_realtime.py")
-        if not os.path.exists(realtime_script):
-            logger.warning(f"simust_realtime.py not found - only video player will run")
-        else:
-            clear_realtime_camera_stop_request()
-            write_visualization_setting(viz_wanted)
-            realtime_camera_process = _popen_no_console(
-                [python_exe, realtime_script, level_path, str(player_speed)],
-            )
-            logger.info("Realtime camera/QR detection started.")
-            await asyncio.sleep(3)
-
-        # Launch smart player
         smart_script = os.path.join(script_dir, "smart_simust_player.py")
         if not os.path.exists(smart_script):
             smart_script = os.path.join(os.getcwd(), "smart_simust_player.py")
@@ -4432,6 +4421,21 @@ async def start_realtime_playback(req: Request):
                     logger.warning("Could not kill orphan smart_player PID %s: %s", pid, exc)
         except Exception:
             logger.exception("Orphan smart_player sweep failed")
+
+        write_playback_status(
+            "starting",
+            "Play pushed — starting screens and goal areas",
+        )
+        if os.path.exists(realtime_script):
+            clear_realtime_camera_stop_request()
+            write_visualization_setting(viz_wanted)
+            realtime_camera_process = _popen_no_console(
+                [python_exe, realtime_script, level_path, str(player_speed)],
+            )
+            logger.info("Realtime camera/QR detection started.")
+        else:
+            logger.warning("simust_realtime.py not found - only video player will run")
+
         smart_player_process = _popen_no_console(
             [python_exe, smart_script, level_path, str(player_speed), str(screen_idx)],
         )
@@ -4442,8 +4446,7 @@ async def start_realtime_playback(req: Request):
             player_speed,
             screen_idx + 1,
         )
-        # Playlist build used to NameError on Activated S1 and exit immediately —
-        # camera kept running so the UI looked "live" with blank walls. Fail fast.
+        # Fail fast if playlist/init crashes; walls otherwise look "running" blank.
         await asyncio.sleep(1.2)
         if smart_player_process is None or smart_player_process.poll() is not None:
             rc = getattr(smart_player_process, "returncode", None)
@@ -4943,7 +4946,10 @@ async def join_realtime_field(req: Request):
     if not read_cabinet_controls().get("system_on", True):
         raise HTTPException(409, "System is off. Turn System on before Realtime Play.")
     if not _realtime_is_running():
-        return {"status": "idle", "message": "No field is playing yet"}
+        raise HTTPException(
+            409,
+            "No field is playing yet. Start the other field first, or use Realtime Play.",
+        )
     try:
         data = await req.json()
     except Exception:
@@ -5017,6 +5023,8 @@ async def join_realtime_field(req: Request):
     payload["fields"] = fields
     payload["active"] = active
     payload["levels"] = levels
+    # Joining a second half makes this an independent dual session.
+    payload["separate_fields"] = len(active) >= 2
     if admin_test_override:
         payload["admin_test"] = True
     os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)

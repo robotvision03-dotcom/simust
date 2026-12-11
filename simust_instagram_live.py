@@ -141,6 +141,17 @@ def _login():
         except Exception:
             logger.info("Instagram session file could not be loaded; signing in again")
             _drop_session_file()
+            saved = ""
+    # Reuse a warm session — full CAA/legacy login takes ~30s and made Insta
+    # look dead on remote while the lab was still signing in.
+    if saved and getattr(client, "user_id", None):
+        try:
+            client.account_info()
+            logger.info("Instagram session reused for %s", user)
+            return client
+        except Exception:
+            logger.info("Instagram session expired for %s; signing in again", user)
+            _drop_session_file()
     try:
         # Prefer legacy accounts login — CAA bloks path still works with the
         # key patch, but legacy is the path Instagram falls back to anyway.
