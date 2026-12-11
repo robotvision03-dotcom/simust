@@ -4403,12 +4403,35 @@ async def start_realtime_playback(req: Request):
             raise HTTPException(500, f"smart_simust_player.py not found")
 
         screen_idx = player_screen_index()
-        # Sweep orphans again right before spawn — repeated Stop/Start can leave
-        # a hung smart_player holding Screen 2 while this handle looks clear.
+        # Only sweep leftover *players* here. kill_orphaned_realtime_processes()
+        # also matches simust_realtime.py and was murdering the camera we just
+        # started — visualization.txt stayed true but the OpenCV feed never came up.
         try:
-            kill_orphaned_realtime_processes()
+            keep_camera = set()
+            if realtime_camera_process is not None:
+                try:
+                    cam_pid = int(getattr(realtime_camera_process, "pid", 0) or 0)
+                except (TypeError, ValueError):
+                    cam_pid = 0
+                if cam_pid > 0:
+                    keep_camera.add(cam_pid)
+            for pid in _python_pids_matching("smart_simust_player.py"):
+                if pid in keep_camera:
+                    continue
+                try:
+                    if sys.platform == "win32":
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(pid)],
+                            capture_output=True,
+                            timeout=8,
+                        )
+                    else:
+                        os.kill(pid, 9)
+                    logger.info("Killed orphan smart_player PID %s before relaunch", pid)
+                except Exception as exc:
+                    logger.warning("Could not kill orphan smart_player PID %s: %s", pid, exc)
         except Exception:
-            pass
+            logger.exception("Orphan smart_player sweep failed")
         smart_player_process = _popen_no_console(
             [python_exe, smart_script, level_path, str(player_speed), str(screen_idx)],
         )
@@ -4459,6 +4482,42 @@ async def start_realtime_playback(req: Request):
                 "Smart player exited during startup (blank screens). "
                 "Session was purged — press Stop once, then Start again.",
             )
+
+        # If an earlier sweep/race dropped the camera, bring visualization back
+        # while the player is already painting the walls.
+        cam_alive = (
+            realtime_camera_process is not None
+            and realtime_camera_process.poll() is None
+        )
+        if not cam_alive and os.path.exists(realtime_script):
+            logger.warning(
+                "Realtime camera missing after player start — relaunching for visualization"
+            )
+            try:
+                clear_realtime_camera_stop_request()
+                write_visualization_setting(viz_wanted)
+                realtime_camera_process = _popen_no_console(
+                    [python_exe, realtime_script, level_path, str(player_speed)],
+                )
+                try:
+                    simust_play_events.emit(
+                        "camera_relaunched_after_player",
+                        severity="warning",
+                        fix=(
+                            "Camera was dead after Start (orphan sweep race). "
+                            "Relaunched so visualization can come up."
+                        ),
+                    )
+                except Exception:
+                    pass
+            except Exception:
+                logger.exception("Could not relaunch realtime camera after player start")
+        else:
+            # force_kill / stop_camera wrote false — keep operator toggle alive.
+            try:
+                write_visualization_setting(viz_wanted)
+            except Exception:
+                pass
 
         # Also store the current level for the player (level intro video selection)
         try:
@@ -4977,6 +5036,11 @@ async def join_realtime_field(req: Request):
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(tmp_path, join_path)
+    # Mid-session join keeps the live player; revive camera if Start killed it.
+    try:
+        _ensure_realtime_camera_for_viz()
+    except Exception:
+        logger.exception("Could not relaunch camera on field join")
     logger.info("Field %s joining the live session (%s)", fid, level_id)
     return {"status": "success", "field": fid, "joined": True}
 
@@ -5367,6 +5431,54 @@ async def booking_deadline_release(req: Request):
     )
     return {"status": "success", "released": True, "reason": reason, "full_stop": full_stop}
 
+def _ensure_realtime_camera_for_viz() -> bool:
+    """If play is live and viz is on but camera died, relaunch simust_realtime."""
+    global realtime_camera_process
+    if realtime_camera_process is not None and realtime_camera_process.poll() is None:
+        return True
+    if not smart_player_is_running():
+        return False
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    realtime_script = os.path.join(script_dir, "simust_realtime.py")
+    if not os.path.exists(realtime_script):
+        realtime_script = os.path.join(os.getcwd(), "simust_realtime.py")
+    if not os.path.exists(realtime_script):
+        return False
+    level_path = ""
+    try:
+        with open(
+            os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json"),
+            "r",
+            encoding="utf-8",
+        ) as handle:
+            payload = json.load(handle) or {}
+        fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+        for fid in ("A", "B"):
+            slot = fields.get(fid) if isinstance(fields.get(fid), dict) else {}
+            level_path = str((slot or {}).get("directory") or "").strip()
+            if level_path:
+                break
+            level_id = str((slot or {}).get("level") or payload.get("level") or "").strip()
+            if level_id:
+                level_path = get_level_path(level_id) or ""
+                if level_path:
+                    break
+    except Exception:
+        level_path = ""
+    if not level_path:
+        level_path = get_level_path("L00-Foundation") or script_dir
+    try:
+        clear_realtime_camera_stop_request()
+        realtime_camera_process = _popen_no_console(
+            [sys.executable, realtime_script, level_path, "1"],
+        )
+        logger.warning("Relaunched realtime camera for visualization (was missing)")
+        return True
+    except Exception:
+        logger.exception("Could not relaunch realtime camera for visualization")
+        return False
+
+
 @app.post("/set-visualization")
 async def set_visualization(req: Request):
     try:
@@ -5396,6 +5508,8 @@ async def set_visualization(req: Request):
         if fields is not None:
             write_visualization_setting(fields=fields)
             any_on = bool(fields.get("A") or fields.get("B"))
+            if any_on:
+                _ensure_realtime_camera_for_viz()
             logger.info("Visualization fields set to: %s", fields)
             return {
                 "status": "success",
@@ -5404,6 +5518,8 @@ async def set_visualization(req: Request):
             }
         enabled = bool(data.get("enabled", False))
         write_visualization_setting(enabled)
+        if enabled:
+            _ensure_realtime_camera_for_viz()
         logger.info(f"Visualization set to: {enabled}")
         return {
             "status": "success",
