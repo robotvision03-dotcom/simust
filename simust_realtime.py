@@ -6409,16 +6409,34 @@ class SimustRealtimeCamera:
             'ae': analysis_result.get('AE', 0.0),
             'video_start_sec': (action_data or {}).get('video_start_sec'),
         }
-        # Carry AP dual-goal flag so results rings only count ~40% AP actions.
-        if bool((action_data or {}).get("aep_dual_pass") or (action_data or {}).get("ap_action")):
-            result_entry["aep_dual_pass"] = True
-            result_entry["ap_action"] = True
-        elif "aep_dual_pass" in (action_data or {}) or "ap_action" in (action_data or {}):
-            result_entry["aep_dual_pass"] = False
-            result_entry["ap_action"] = False
         sim = (getattr(self, "simulators", None) or {}).get(ch.field_id)
         mode2_sim = bool(sim is not None and getattr(sim, "always_correct", False))
         qr_block = getattr(ch, "current_qr_block", None) or {}
+        # Carry AP dual-goal flag so results rings only count ~40% AP actions.
+        # Also recover from two cue screens / win-on-other-half when the playlist
+        # flag was dropped on the Mode 2 path (Activated C1 AP showed L0/R0).
+        _dual_flag = (action_data or {}).get("aep_dual_pass")
+        if _dual_flag is None:
+            _dual_flag = (action_data or {}).get("ap_action")
+        if _dual_flag is None:
+            _dual_flag = qr_block.get("aep_dual_pass") if isinstance(qr_block, dict) else None
+        if _dual_flag is None:
+            _dual_flag = (ch.pending_analysis or {}).get("aep_dual_pass")
+        _screen_list = list(screens or [])
+        _win_early = str(analysis_result.get("Winning Screen") or "").strip()
+        if _dual_flag is True or (
+            len(_screen_list) == 2
+        ) or (
+            _win_early
+            and _win_early.upper() not in ("", "N/A", "-", "NONE")
+            and len(_screen_list) == 1
+            and str(_screen_list[0]).strip().upper() != _win_early.upper()
+        ):
+            result_entry["aep_dual_pass"] = True
+            result_entry["ap_action"] = True
+        elif _dual_flag is False:
+            result_entry["aep_dual_pass"] = False
+            result_entry["ap_action"] = False
         # Stamp playlist length so results rings cannot treat a short file as 100%.
         try:
             actions_in_set = int(

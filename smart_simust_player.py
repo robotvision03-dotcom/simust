@@ -790,6 +790,17 @@ ELDERS_FOCUS_NEXT_FIELD_CUE_MS = 10000
 ELDERS_FOCUS_INSTRUCTION_MS = 5000
 ELDERS_COGFIT_SHARED = {}
 ELDERS_COGFIT_MODES = {}
+# Activated S1 (Numbers / A-T*): six fixed numbers per timed test. Pass lowest
+# first, then clear that screen. Test 3 shuffles the same set onto the seats.
+# (Accidentally dropped in the COGFIT removal — without this, Field B S1.T1
+# crashes during playlist build and leaves the camera "running" with blank walls.)
+ACTIVATED_TEST_NUMBERS = {
+    1: ["10", "30", "50", "60", "40", "20"],
+    2: ["08", "06", "01", "11", "7", "3"],
+    3: ["22", "16", "12", "17", "21", "13"],
+    4: ["25", "05", "18", "07", "13", "23"],
+    5: ["20", "15", "11", "17", "19", "13"],
+}
 # Activated A1.T1..A1.T5: odd-one-out on each field (5 same / 1 different).
 # T1/T2=1-digit, T3=2-digit, T4=3-digit, T5=similar 3-letter triples (e.g. LOL vs TOL).
 # Timing matches Entry/Activated: set 1 is 3.0s; each later set is 10% faster.
@@ -13300,7 +13311,39 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         else:
             self._run_phases = _build_separate_field_phases(self._level_root)
             self._phase_index = 0
-            if not self._apply_run_phase(0, fatal=True):
+            try:
+                ok = self._apply_run_phase(0, fatal=True)
+            except Exception as exc:
+                logger.exception("Playlist / phase start crashed: %s", exc)
+                _dual_field_event(
+                    "player_phase_start_failed",
+                    severity="error",
+                    error=str(exc)[:400],
+                    directory=str(getattr(self, "video_directory", "") or ""),
+                    active=list(getattr(self, "_phase_active", None) or []),
+                    fix=(
+                        "Smart player died during playlist build — walls stay blank "
+                        "while the camera can still look 'running'. Restore level "
+                        "constants / assets and re-Stop before the next Start."
+                    ),
+                )
+                try:
+                    self._update_status_file(
+                        "error", 0, 0, f"Playlist build failed: {exc}"
+                    )
+                except Exception:
+                    pass
+                self._auto_close(800)
+                return
+            if not ok:
+                _dual_field_event(
+                    "player_phase_start_empty",
+                    severity="error",
+                    reason=str(getattr(self, "_playlist_block_reason", "") or "")[:400],
+                    directory=str(getattr(self, "video_directory", "") or ""),
+                    active=list(getattr(self, "_phase_active", None) or []),
+                    fix="Empty playlist — check level folder and Stop/Start cleanly.",
+                )
                 return
 
         logger.info(
@@ -18258,7 +18301,28 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             field=fid,
             live=list(live),
             active=list(self._phase_active or []),
+            fix=(
+                "Field-only Stop cleared this half; sibling keeps playing. "
+                "A new Start for this field must join the live player or fully "
+                "Stop both halves first — launching a second smart_player while "
+                "the sibling process is alive blanks the walls."
+                if live
+                else (
+                    "Both halves idle after field Stop — session process still "
+                    "owns the display/camera until a full Stop/purge."
+                )
+            ),
         )
+        if not live:
+            _dual_field_event(
+                "field_stop_all_idle",
+                field=fid,
+                severity="warning",
+                fix=(
+                    "No live field left after Stop. Operator should full-Stop "
+                    "(or Start will force-kill) so the next playlist owns Screen 2."
+                ),
+            )
         try:
             threading.Thread(
                 target=self._request_field_final,

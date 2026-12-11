@@ -3275,6 +3275,44 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
         return {"status": "ignored", "aborted": False, "discarded": [], "message": "No active test"}
     stop_field = str(data.get("field") or "").upper()[:1]
     if data.get("field_only") and stop_field in ("A", "B"):
+        # If the smart player is already dead, field_stop.json is never consumed
+        # and a later Start races a leftover camera — purge instead of soft-stop.
+        if not smart_player_is_running():
+            logger.warning(
+                "Field-only stop for %s but smart player is not running — full purge",
+                stop_field,
+            )
+            try:
+                simust_play_events.emit(
+                    "field_stop_orphan_purge",
+                    severity="warning",
+                    field=stop_field,
+                    fix=(
+                        "Field Stop arrived with no live smart_player. Purged "
+                        "camera/orphans so the next Start can paint screens."
+                    ),
+                )
+            except Exception:
+                pass
+            force_kill_smart_player()
+            try:
+                stop_realtime_camera_process(1.0)
+            except Exception:
+                kill_process_tree(realtime_camera_process)
+                realtime_camera_process = None
+            _realtime_session_active = False
+            write_playback_status("idle", "Ready for the next test")
+            return {
+                "status": "success",
+                "field": stop_field,
+                "field_only": True,
+                "purged": True,
+                "aborted": False,
+                "message": (
+                    f"Field {stop_field} stop with no live player — "
+                    "purged leftover camera/processes."
+                ),
+            }
         stop_file = os.path.join(SIMUST_PLAYER_DIRECTORY, "field_stop.json")
         os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)
         tmp_file = stop_file + ".tmp"
@@ -3284,6 +3322,15 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
             os.fsync(handle.fileno())
         os.replace(tmp_file, stop_file)
         logger.info("Field-only stop requested for %s", stop_field)
+        try:
+            simust_play_events.emit(
+                "field_stop_requested",
+                field=stop_field,
+                field_only=True,
+                player_alive=True,
+            )
+        except Exception:
+            pass
         return {
             "status": "success",
             "field": stop_field,
@@ -4356,6 +4403,12 @@ async def start_realtime_playback(req: Request):
             raise HTTPException(500, f"smart_simust_player.py not found")
 
         screen_idx = player_screen_index()
+        # Sweep orphans again right before spawn — repeated Stop/Start can leave
+        # a hung smart_player holding Screen 2 while this handle looks clear.
+        try:
+            kill_orphaned_realtime_processes()
+        except Exception:
+            pass
         smart_player_process = _popen_no_console(
             [python_exe, smart_script, level_path, str(player_speed), str(screen_idx)],
         )
@@ -4366,6 +4419,46 @@ async def start_realtime_playback(req: Request):
             player_speed,
             screen_idx + 1,
         )
+        # Playlist build used to NameError on Activated S1 and exit immediately —
+        # camera kept running so the UI looked "live" with blank walls. Fail fast.
+        await asyncio.sleep(1.2)
+        if smart_player_process is None or smart_player_process.poll() is not None:
+            rc = getattr(smart_player_process, "returncode", None)
+            logger.error(
+                "Smart player exited during startup (rc=%s) — purging camera/session",
+                rc,
+            )
+            try:
+                simust_play_events.emit(
+                    "player_start_dead",
+                    severity="error",
+                    reason="smart_player_exited_during_startup",
+                    returncode=rc,
+                    level=level_id,
+                    subdirectory=subdirectory or "",
+                    fix=(
+                        "Player process died before painting Screen 2. Full Stop "
+                        "was applied; fix playlist/assets then Start again."
+                    ),
+                )
+            except Exception:
+                pass
+            try:
+                force_kill_smart_player()
+            except Exception:
+                pass
+            try:
+                stop_realtime_camera_process(1.0)
+            except Exception:
+                kill_process_tree(realtime_camera_process)
+                realtime_camera_process = None
+            _realtime_session_active = False
+            write_playback_status("error", "Smart player failed to start — walls blank")
+            raise HTTPException(
+                500,
+                "Smart player exited during startup (blank screens). "
+                "Session was purged — press Stop once, then Start again.",
+            )
 
         # Also store the current level for the player (level intro video selection)
         try:
@@ -5485,6 +5578,14 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
         ):
             row_out["aep_dual_pass"] = True
             row_out["ap_action"] = True
+        # Mode 2 sim / real rows need this flag for AP when winning_screen is N/A.
+        if entry.get("mode2_sim") or entry.get("mode2"):
+            row_out["mode2_sim"] = True
+        # Keep Left/Right stamped by realtime so AP/FAP still resolve if seats
+        # were collapsed to a single screen after the finish.
+        stored_aep = str(entry.get("aep") or entry.get("AEP") or "").strip()
+        if stored_aep in ("Left", "Right"):
+            row_out["aep"] = stored_aep
         formatted_results.append(row_out)
         if ae_val is not None:
             ae_values.append(ae_val)
@@ -7482,15 +7583,20 @@ def _row_ap_side(row, *, correct_only: bool = True) -> str:
     if win is None:
         win = row.get("Winning Screen")
     screens = _row_screens_list(row)
-    # Mode 2 sim often stamps Correct with winning_screen=N/A; the aimed goal
-    # is the first dual-goal / cue screen (sim always shoots screens[0]).
+    # Mode 2 / live Correct often keep winning_screen=N/A. Aim at the first
+    # dual-goal / cue screen (sim always shoots screens[0]). Real players with
+    # a stamped Left/Right aep still count when the seat id is missing.
     if win is None or str(win).strip().upper() in ("", "N/A", "-", "NONE"):
-        if row.get("mode2_sim") or row.get("mode2"):
-            win = screens[0] if screens else ""
+        if screens:
+            win = screens[0]
         else:
+            stored = str(row.get("aep") or row.get("AEP") or "").strip()
+            if stored in ("Left", "Right"):
+                return stored
             return ""
     if win is None or str(win).strip().upper() in ("", "N/A", "-", "NONE"):
-        return ""
+        stored = str(row.get("aep") or row.get("AEP") or "").strip()
+        return stored if stored in ("Left", "Right") else ""
     field = row.get("field") or row.get("Field")
     # Prefer the matching goal seat from the action's dual screens.
     matched = None
@@ -7508,7 +7614,8 @@ def _row_ap_side(row, *, correct_only: bool = True) -> str:
             pass
         arena = _arena_screen_index(win, field=field, screens=screens)
     if arena is None:
-        return ""
+        stored = str(row.get("aep") or row.get("AEP") or "").strip()
+        return stored if stored in ("Left", "Right") else ""
     if arena in (1, 2, 3):
         return "Left"
     if arena in (4, 5, 6):
@@ -7549,6 +7656,19 @@ def compute_aep_fac_from_results(results_list) -> dict:
         if not _row_is_ap_action(row):
             continue
         side = _row_ap_side(row, correct_only=True)
+        if not side:
+            # Correct dual-goal with N/A win / collapsed seats — use aimed
+            # screen or the Left/Right stamp realtime already wrote.
+            result = str(row.get("result") or row.get("Result") or "").strip().lower()
+            screens = _row_screens_list(row)
+            stored = str(row.get("aep") or row.get("AEP") or "").strip()
+            if result in ("correct", "late") and screens:
+                aimed = dict(row)
+                aimed["winning_screen"] = screens[0]
+                aimed["result"] = "Correct"
+                side = _row_ap_side(aimed, correct_only=True)
+            if not side and stored in ("Left", "Right"):
+                side = stored
         if side == "Left":
             aep_left += 1
         elif side == "Right":

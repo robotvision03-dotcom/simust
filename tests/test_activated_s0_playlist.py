@@ -194,6 +194,37 @@ class ApFacMetricTests(unittest.TestCase):
         self.assertEqual(pref["fac_display"], "Left")
         self.assertTrue(pref["show_ap_fac"])
 
+    def test_correct_na_win_counts_without_mode2_flag(self):
+        """Real / Mode 2 rows missing mode2_sim must still count AP from screens[0]."""
+        from app import compute_aep_fac_from_results
+
+        rows = [
+            {
+                "video_index": 4,
+                "field": "B",
+                "result": "Correct",
+                "winning_screen": "N/A",
+                "screens": ["B1", "B5"],
+                "aep_dual_pass": True,
+            },
+            {
+                "video_index": 4,
+                "field": "B",
+                "result": "Correct",
+                "winning_screen": "N/A",
+                "screens": ["B6", "B2"],
+                "aep_dual_pass": True,
+                "aep": "Right",
+            },
+        ]
+        pref = compute_aep_fac_from_results(rows)
+        self.assertEqual(pref["aep_total"], 2)
+        self.assertEqual(pref["aep_left_n"], 1)
+        self.assertEqual(pref["aep_right_n"], 1)
+        self.assertEqual(pref["aep_display"], "R50% / L50%")
+        self.assertEqual(pref["fac_display"], "Left")
+        self.assertNotEqual(pref["aep_display"], "R0% / L0%")
+
     def test_dual_screens_count_as_ap_even_when_flag_false(self):
         from app import compute_aep_fac_from_results
 
