@@ -9,7 +9,8 @@ Phone and tablet console that uses the same operator UI as `index.html`. Works o
 This is the supported phone model for remote operator use.
 
 - Package: `com.simust.playsmart`
-- Version: **2.20** (versionCode 22)
+- Version: **2.29** (versionCode 31)
+- Release checklist: [`docs/ANDROID_RELEASE_CHECKLIST.md`](../docs/ANDROID_RELEASE_CHECKLIST.md)
 - Targets **Android 16** (API 36)
 - Uses the **phone internet** (SIM or Wi‑Fi). It does not need the lab Wi‑Fi.
 - Default operator URL: `http://157.180.47.98/operator`

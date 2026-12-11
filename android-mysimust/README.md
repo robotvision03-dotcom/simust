@@ -10,7 +10,8 @@ Player phone/tablet app for the public My SIMUST portal (`/login`, `/dashboard`,
 ## Version
 
 - Package: `com.simust.mysimust` (never change after Play publish)
-- Version: **1.3.16** (versionCode **20**)
+- Version: **1.3.21** (versionCode **25**)
+- Release checklist: [`docs/ANDROID_RELEASE_CHECKLIST.md`](../docs/ANDROID_RELEASE_CHECKLIST.md)
 - Targets Android 16 (API 36), minSdk 24
 - Privacy: https://my.simust.com/privacy
 

@@ -3230,19 +3230,85 @@
             }
         }
 
-        /* Android WebView (My SIMUST app) — tighter fit on small phones */
+        /* Android WebView (My SIMUST app) — scroll, fit, register, safe areas */
         html.simust-android {
             -webkit-text-size-adjust: 100%;
             text-size-adjust: 100%;
+            height: auto !important;
+            min-height: 100%;
+            overflow-x: hidden !important;
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch;
         }
         html.simust-android body {
-            overscroll-behavior-y: contain;
+            height: auto !important;
+            min-height: 100%;
+            overflow-x: hidden !important;
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior-y: auto;
+            touch-action: pan-y pinch-zoom;
+        }
+        html.simust-android .portal-login-shell,
+        html.simust-android #login-shell {
+            min-height: 100%;
+            height: auto !important;
+            overflow: visible !important;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+        html.simust-android .portal-login-intro {
+            min-height: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
+            align-items: stretch;
+            padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+        }
+        html.simust-android .auth-container,
+        html.simust-android #register-form,
+        html.simust-android #login-form {
+            max-height: none !important;
+            overflow: visible !important;
+            -webkit-overflow-scrolling: touch;
         }
         html.simust-android .portal-content,
         html.simust-android .portal-login-intro,
         html.simust-android .auth-container {
             padding-left: max(12px, env(safe-area-inset-left, 0px));
             padding-right: max(12px, env(safe-area-inset-right, 0px));
+        }
+        html.simust-android .portal-shell,
+        html.simust-android .portal-content {
+            overflow-x: hidden;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            height: auto;
+            min-height: 0;
+        }
+        html.simust-android .auth-container input,
+        html.simust-android .auth-container select,
+        html.simust-android .auth-container button {
+            min-height: 48px;
+            font-size: 16px;
+        }
+        /* Phone: registration form first so users can scroll fields, not marketing copy */
+        @media (width <= 900px) {
+            html.simust-android .portal-login-intro {
+                display: flex;
+                flex-direction: column;
+                gap: 28px;
+            }
+            html.simust-android .portal-login-intro .left-col {
+                order: 2;
+            }
+            html.simust-android .auth-container {
+                order: 1;
+                width: 100%;
+                max-width: 100%;
+            }
+            html.simust-android .portal-parent-note,
+            html.simust-android .portal-login-footer {
+                order: 3;
+            }
         }
         @media (width <= 400px) {
             html.simust-android .portal-welcome h1,

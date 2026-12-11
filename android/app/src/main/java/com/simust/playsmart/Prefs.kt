@@ -25,6 +25,8 @@ object Prefs {
     const val DEFAULT_TEXT_ZOOM = 110
     const val MIN_TEXT_ZOOM = 80
     const val MAX_TEXT_ZOOM = 180
+    // Keep in sync with app/build.gradle.kts versionName.
+    const val APP_VERSION = "2.31"
 
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -146,8 +148,8 @@ object Prefs {
             .replace(Regex("""&v=[^&]*"""), "")
             .replace(Regex("""\?v=[^&]*&"""), "?")
             .replace(Regex("""\?v=[^&]*$"""), "")
-        // Keep in sync with app/build.gradle.kts versionName — busts stale operator HTML.
-        out += if (out.contains("?")) "&v=2.27" else "?v=2.27"
+        // Keep in sync with APP_VERSION / build.gradle.kts — busts stale operator HTML.
+        out += if (out.contains("?")) "&v=$APP_VERSION" else "?v=$APP_VERSION"
         return out
     }
 }

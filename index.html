@@ -140,14 +140,56 @@
         .tab-button.active { color: #fff; border-bottom-color: var(--gold); background: #276ce51a; }
         .tab-button:hover { color: #dce7f5; background: #276ce50d; }
         /* 6 bands: Foundation … World Class. */
-        .level-main-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; width: 100%; align-items: start; }
-        .level-main-wrap { position: relative; min-width: 0; z-index: 1; }
+        .level-main-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; width: 100%; align-items: start; overflow: visible; }
+        .level-main-wrap { position: relative; min-width: 0; z-index: 1; overflow: visible; }
         .level-main-wrap.open { z-index: 80; }
         .level-main-btn { width: 100%; height: 52px; min-height: 52px; border: 2px solid transparent; border-radius: 8px; padding: 4px; font-weight: 800; font-size: 12px; letter-spacing: 0.02em; cursor: pointer; white-space: normal; line-height: 1.15; display: flex; align-items: center; justify-content: center; text-align: center; }
         .level-main-btn.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.45); }
         .level-sub-list { width: 100%; margin-top: 10px; background: #07111f; color: #f5f8fb; border: 1px solid var(--line); border-radius: 8px; padding: 4px; font-size: 14px; }
-        .level-sub-rows { position: absolute; top: calc(100% + 4px); inset-inline-start: 0; min-width: min(360px, 72vw); width: max(100%, min(360px, 72vw)); margin-top: 0; border: 1px solid rgba(0,0,0,0.28); border-radius: 8px; max-height: min(520px, 70vh); overflow-x: hidden; overflow-y: auto; box-shadow: 0 12px 28px rgba(0,0,0,0.38); z-index: 90; padding-bottom: 8px; }
-        .level-main-wrap:nth-child(n+4) .level-sub-rows { inset-inline-start: auto; inset-inline-end: 0; }
+        .level-sub-rows {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: min(440px, calc(100vw - 24px));
+            min-width: min(280px, calc(100vw - 24px));
+            max-width: calc(100vw - 24px);
+            max-height: min(70vh, 560px);
+            margin: 0;
+            border: 1px solid rgba(0,0,0,0.28);
+            border-radius: 12px;
+            overflow-x: hidden;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            box-shadow: 0 18px 48px rgba(0,0,0,0.55);
+            z-index: 1200;
+            padding-bottom: 10px;
+            box-sizing: border-box;
+        }
+        .level-sub-backdrop {
+            position: fixed; inset: 0; z-index: 1100;
+            background: rgba(5, 14, 26, 0.55);
+            -webkit-tap-highlight-color: transparent;
+        }
+        .level-sub-rows.level-sub-rows-fitted {
+            position: fixed !important;
+            transform: none !important;
+            inset: auto !important;
+            z-index: 1200 !important;
+            margin: 0 !important;
+            max-width: calc(100vw - 16px);
+        }
+        .field-region:has(.level-main-wrap.open),
+        .field-region .panel:has(.level-main-wrap.open),
+        .simust-body:has(.level-main-wrap.open) {
+            overflow: visible !important;
+        }
+        html.simust-android .level-sub-rows {
+            width: min(100vw - 20px, 440px);
+            max-width: calc(100vw - 16px);
+            max-height: min(68dvh, 520px);
+        }
         .level-sub-row { display: flex; align-items: flex-start; gap: 8px; border-bottom: 1px solid rgba(0,0,0,0.18); }
         .level-sub-row:last-child { border-bottom: none; }
         .level-sub-row.active { background: rgba(0,0,0,0.18); box-shadow: inset 0 0 0 2px rgba(255,255,255,0.35); }
@@ -561,7 +603,13 @@
             .field-region-title { font-size: 1rem; }
             .btn-realtime { width: 100%; }
         }
-        html.simust-android, html.simust-android body { padding: 0; align-items: stretch; justify-content: flex-start; min-height: 100dvh; width: 100%; max-width: 100%; overflow-x: hidden; box-sizing: border-box; }
+        html.simust-android, html.simust-android body {
+            padding: 0; align-items: stretch; justify-content: flex-start;
+            height: auto !important; min-height: 100dvh; width: 100%; max-width: 100%;
+            overflow-x: hidden !important; overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch; overscroll-behavior-y: auto;
+            box-sizing: border-box; touch-action: pan-y pinch-zoom;
+        }
         html.simust-android *, html.simust-android *::before, html.simust-android *::after { box-sizing: border-box; }
         html.simust-android .simust-card { min-height: 100dvh; width: 100%; max-width: 100vw; border-radius: 0; overflow-x: hidden; }
         html.simust-android .simust-body { min-height: 0; padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px)); overflow-x: hidden; max-width: 100%; width: 100%; }
@@ -600,10 +648,14 @@
         }
         html.simust-android .field-region .panel,
         html.simust-android .field-region .transport-bar,
-        html.simust-android .level-main-wrap,
-        html.simust-android .level-sub-rows {
+        html.simust-android .level-main-wrap {
             width: 100%;
             max-width: 100%;
+            min-width: 0;
+        }
+        html.simust-android .level-sub-rows:not(.level-sub-rows-fitted) {
+            width: min(100vw - 20px, 420px);
+            max-width: calc(100vw - 16px);
             min-width: 0;
         }
         html.simust-android .level-main-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; }
@@ -700,6 +752,45 @@
         }
         .field-region-a .field-note { color: #c5d8ff; }
         .field-region-b .field-note { color: #f6ddb6; }
+        @keyframes simust-live-blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.32; }
+        }
+        .live-level-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-inline-start: 4px;
+            padding: 5px 11px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            color: #07111f;
+            background: linear-gradient(105deg, #f5d97e, #d6b34b);
+            animation: simust-live-blink 1.05s ease-in-out infinite;
+            max-width: min(58vw, 300px);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            vertical-align: middle;
+        }
+        .field-region-title .live-level-badge {
+            margin-inline-start: 10px;
+            font-size: 11px;
+        }
+        .sim-row-live {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        html.simust-android .live-level-badge {
+            font-size: 13px;
+            min-height: 32px;
+            max-width: calc(100vw - 48px);
+        }
         @media (max-width: 900px) {
             .field-regions { grid-template-columns: 1fr; width: 100%; max-width: 100%; }
             .field-region { width: 100%; max-width: 100%; min-width: 0; }
@@ -1269,6 +1360,62 @@
         var isCombinedLevel = function(levelId) {
             var text = String(levelId || "");
             return text.indexOf("L04-Elite") !== -1 || text.indexOf("L05-WorldClass") !== -1;
+        };
+
+        // Operator badge: "Entry · S1.T2" / "Foundation · SF-30N" while a field is live.
+        // Level/content picker: always a fixed sheet inside the visible viewport.
+        var fitLevelDropdown = function(menu) {
+            if (!menu || !menu.isConnected) return;
+            var pad = 12;
+            var vv = window.visualViewport;
+            var viewW = Math.max(280, (vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 360);
+            var viewH = Math.max(280, (vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 640);
+            var viewL = (vv && vv.offsetLeft) || 0;
+            var viewT = (vv && vv.offsetTop) || 0;
+            var width = Math.min(440, viewW - pad * 2);
+            var maxH = Math.min(Math.floor(viewH * 0.72), 560);
+            var left = viewL + Math.max(pad, (viewW - width) / 2);
+            var top = viewT + Math.max(pad, Math.floor((viewH - maxH) / 2));
+
+            menu.classList.add('level-sub-rows-fitted');
+            menu.style.position = 'fixed';
+            menu.style.transform = 'none';
+            menu.style.top = Math.round(top) + 'px';
+            menu.style.left = Math.round(left) + 'px';
+            menu.style.right = 'auto';
+            menu.style.bottom = 'auto';
+            menu.style.width = Math.round(width) + 'px';
+            menu.style.minWidth = Math.round(Math.min(width, 280)) + 'px';
+            menu.style.maxWidth = Math.round(viewW - pad * 2) + 'px';
+            menu.style.maxHeight = Math.round(maxH) + 'px';
+            menu.style.height = 'auto';
+            menu.style.overflowX = 'hidden';
+            menu.style.overflowY = 'auto';
+            menu.style.webkitOverflowScrolling = 'touch';
+            menu.style.zIndex = '1200';
+            menu.setAttribute('data-fitted', '1');
+            try { menu.scrollTop = 0; } catch (e) {}
+        };
+
+        var formatLiveLevelLabel = function(levelId, subdirectory) {
+            var level = String(levelId || "").trim();
+            var sub = String(subdirectory || "").trim();
+            if (!level && !sub) return "";
+            if (!sub && level.indexOf("/") !== -1) {
+                var split = level.split("/");
+                level = split[0] || level;
+                sub = split.slice(1).join("/") || sub;
+            }
+            var band = level
+                .replace(/^L0*0-Foundation$/i, "Foundation")
+                .replace(/^L\d+-/, "")
+                .replace(/([a-z])([A-Z])/g, "$1 $2")
+                .trim();
+            if (/foundation/i.test(level) || band.toLowerCase() === "foundation") {
+                return sub ? ("Foundation · " + sub) : "Foundation";
+            }
+            if (band && sub) return band + " · " + sub;
+            return band || sub || level;
         };
 
         var sortLevels = function(levels) {
@@ -2332,6 +2479,12 @@
             var openContentSetState = useState('');
             var openContentSet = openContentSetState[0];
             var setOpenContentSet = openContentSetState[1];
+            var levelMenuRef = useRef(null);
+            var closeLevelMenu = function() {
+                setOpenMain('');
+                setOpenContentSet('');
+                setListExpanded(false);
+            };
             var shownMain = openMain;
             var contentSets = shownMain ? contentSetItemsForMain(shownMain, allLevels, unlockedLevels) : [];
             var activeContentSet = openContentSet && contentSets.length
@@ -2389,7 +2542,38 @@
                 if (chosen.length) visibleSubItems = chosen;
             }
 
+            useEffect(function() {
+                if (!(shownMain && visibleSubItems.length > 0)) return;
+                var menu = levelMenuRef.current;
+                var run = function() { fitLevelDropdown(menu || levelMenuRef.current); };
+                var t1 = setTimeout(run, 0);
+                var t2 = setTimeout(run, 50);
+                var onResize = function() { fitLevelDropdown(levelMenuRef.current); };
+                window.addEventListener('resize', onResize);
+                window.addEventListener('orientationchange', onResize);
+                if (window.visualViewport) {
+                    window.visualViewport.addEventListener('resize', onResize);
+                    window.visualViewport.addEventListener('scroll', onResize);
+                }
+                return function() {
+                    clearTimeout(t1);
+                    clearTimeout(t2);
+                    window.removeEventListener('resize', onResize);
+                    window.removeEventListener('orientationchange', onResize);
+                    if (window.visualViewport) {
+                        window.visualViewport.removeEventListener('resize', onResize);
+                        window.visualViewport.removeEventListener('scroll', onResize);
+                    }
+                };
+            }, [shownMain, openContentSet, listExpanded, visibleSubItems.length, fieldLabel]);
+
             return React.createElement('div', { className: (props.embedded ? "p-4 panel" : "mb-6 p-4 panel") },
+                (shownMain && visibleSubItems.length > 0) ?
+                React.createElement('div', {
+                    className: "level-sub-backdrop",
+                    onClick: closeLevelMenu,
+                    "aria-hidden": "true"
+                }) : null,
                 React.createElement('div', { className: "flex justify-between items-center mb-3 flex-wrap gap-2" },
                     React.createElement('h3', { className: "gold-accent font-bold text-lg" }, selectorTitle),
                     !hideAddPlayer ?
@@ -2535,9 +2719,7 @@
                                     style: { background: btn.bg, color: btn.fg },
                             onClick: function() {
                                         if (openMain === btn.id) {
-                                            setOpenMain('');
-                                            setOpenContentSet('');
-                                            setListExpanded(false);
+                                            closeLevelMenu();
                                             return;
                                         }
                                         setOpenMain(btn.id);
@@ -2553,6 +2735,12 @@
                                 isOpen ?
                                 React.createElement('div', {
                                     className: "level-sub-rows",
+                                    ref: function(node) {
+                                        levelMenuRef.current = node;
+                                        if (node) {
+                                            requestAnimationFrame(function() { fitLevelDropdown(node); });
+                                        }
+                                    },
                                     style: {
                                         background: btn.bg,
                                         color: btn.fg,
@@ -5272,6 +5460,16 @@
             var runningFieldsState = useState({ A: false, B: false });
             var runningFields = runningFieldsState[0];
             var setRunningFields = runningFieldsState[1];
+            var liveFieldLevelsState = useState({
+                A: { level: "", subdirectory: "" },
+                B: { level: "", subdirectory: "" }
+            });
+            var liveFieldLevels = liveFieldLevelsState[0];
+            var setLiveFieldLevels = liveFieldLevelsState[1];
+            var liveFieldLevelsRef = useRef({
+                A: { level: "", subdirectory: "" },
+                B: { level: "", subdirectory: "" }
+            });
             var instagramLiveState = useState(false);
             var instagramLive = instagramLiveState[0];
             var setInstagramLive = instagramLiveState[1];
@@ -5286,6 +5484,9 @@
             var sessionArmedRef = useRef({ A: false, B: false });
             // Keep Pause/Stop down after Play/join until status catches up (or grace ends).
             var fieldArmGraceUntilRef = useRef({ A: 0, B: 0 });
+            // Android/remote: /remote/command returns queued while status is still idle —
+            // do not let the status poll disarm Stop before the lab reports starting.
+            var remotePlayPendingRef = useRef(false);
             var adminTestPlayState = useState(false);
             var adminTestPlay = adminTestPlayState[0];
             var setAdminTestPlay = adminTestPlayState[1];
@@ -7204,11 +7405,15 @@
                     armedJoin[fid] = true;
                     sessionArmedRef.current = armedJoin;
                     var graceJoin = Object.assign({}, fieldArmGraceUntilRef.current || { A: 0, B: 0 });
-                    graceJoin[fid] = Date.now() + 45000;
+                    graceJoin[fid] = Date.now() + (window.SIMUST_PUBLIC ? 90000 : 45000);
                     fieldArmGraceUntilRef.current = graceJoin;
+                    if (window.SIMUST_PUBLIC) remotePlayPendingRef.current = true;
                     realtimeRunningRef.current = true;
                     setRealtimeRunning(true);
                     sessionTogetherRef.current = false;
+                    var levelPatch = {};
+                    levelPatch[fid] = { level: level || "", subdirectory: sub || "" };
+                    mergeLiveFieldLevels(levelPatch);
                     showToast("Field " + fid + " started. The other field keeps playing.", "success");
                 }).catch(function(e) {
                     var detail = (e.response && e.response.data && e.response.data.detail)
@@ -7437,12 +7642,25 @@
                     A: !!runningNow.A,
                     B: !!runningNow.B
                 };
+                var armGraceMs = window.SIMUST_PUBLIC ? 90000 : 45000;
                 fieldArmGraceUntilRef.current = {
-                    A: runningNow.A ? Date.now() + 45000 : 0,
-                    B: runningNow.B ? Date.now() + 45000 : 0
+                    A: runningNow.A ? Date.now() + armGraceMs : 0,
+                    B: runningNow.B ? Date.now() + armGraceMs : 0
                 };
+                // Remote Android: keep Stop lit while the lab still shows idle/ready.
+                if (window.SIMUST_PUBLIC) remotePlayPendingRef.current = true;
                 runningFieldsRef.current = runningNow;
                 setRunningFields(runningNow);
+                var startLevels = {
+                    A: runningNow.A
+                        ? { level: levelA || "", subdirectory: subA || "" }
+                        : { level: "", subdirectory: "" },
+                    B: runningNow.B
+                        ? { level: levelB || "", subdirectory: subB || "" }
+                        : { level: "", subdirectory: "" }
+                };
+                liveFieldLevelsRef.current = startLevels;
+                setLiveFieldLevels(startLevels);
                 pausedFieldsRef.current = { A: false, B: false };
                 setPausedFields({ A: false, B: false });
                 realtimePausedRef.current = false;
@@ -7735,6 +7953,7 @@
                             if (sessionAbortedRef.current) return;
                             if (!realtimeRunningRef.current && !watchingContinue) return;
                             var state = statusRes.data && statusRes.data.state ? statusRes.data.state : '';
+                            applyLiveFieldLevelsFromStatus(statusRes.data, runningFieldsRef.current);
                             if (window.SIMUST_PUBLIC && !sawActivePlayback) {
                                 axios.get('/remote/status').then(function(st) {
                                     if (sessionAbortedRef.current || (!realtimeRunningRef.current && Date.now() >= continueWatchUntil)) return;
@@ -8207,6 +8426,8 @@
                     fieldOperatorStoppedRef.current = { A: true, B: true };
                     sessionArmedRef.current = { A: false, B: false };
                     fieldArmGraceUntilRef.current = { A: 0, B: 0 };
+                    remotePlayPendingRef.current = false;
+                    clearLiveFieldLevels();
                     runningFieldsRef.current = { A: false, B: false };
                     setRunningFields({ A: false, B: false });
                     sessionTogetherRef.current = false;
@@ -8230,6 +8451,7 @@
                 var graceStop = Object.assign({}, fieldArmGraceUntilRef.current || { A: 0, B: 0 });
                 graceStop[fid] = 0;
                 fieldArmGraceUntilRef.current = graceStop;
+                clearLiveFieldLevels(fid);
                 sessionTogetherRef.current = false;
                 var pauses = Object.assign({}, pausedFieldsRef.current || { A: false, B: false });
                 pauses[fid] = false;
@@ -8262,6 +8484,9 @@
                     runningFieldsRef.current = { A: false, B: false };
                     setRunningFields({ A: false, B: false });
                     sessionArmedRef.current = { A: false, B: false };
+                    fieldArmGraceUntilRef.current = { A: 0, B: 0 };
+                    remotePlayPendingRef.current = false;
+                    clearLiveFieldLevels();
                     sessionTogetherRef.current = false;
                     if (realtimeMonitorInterval.current) {
                         clearTimeout(realtimeMonitorInterval.current);
@@ -8467,10 +8692,12 @@
                         }
                         var pb = res.data && res.data['playback-status'];
                         var state = (pb && pb.state) || '';
+                        applyLiveFieldLevelsFromStatus(pb, runningFieldsRef.current);
                         // playing_final = training done; do not keep Play locked for the summary clip.
                         var active = state === 'playing' || state === 'paused' || state === 'loading'
                             || state === 'starting';
                         if (active && !sessionAbortedRef.current) {
+                            remotePlayPendingRef.current = false;
                             if (!realtimeRunningRef.current) {
                                 realtimeRunningRef.current = true;
                                 setRealtimeRunning(true);
@@ -8509,11 +8736,22 @@
                                     runningFieldsRef.current = syncedLive;
                                     setRunningFields(syncedLive);
                                 }
+                            } else {
+                                // No fields map yet — keep armed Stop lamps on Android remote.
+                                var armedOnly = sessionArmedRef.current || { A: false, B: false };
+                                if (armedOnly.A || armedOnly.B) {
+                                    runningFieldsRef.current = {
+                                        A: !!armedOnly.A,
+                                        B: !!armedOnly.B
+                                    };
+                                    setRunningFields(runningFieldsRef.current);
+                                }
                             }
                         } else if (
                             state === 'playing_final' || state === 'final' || state === 'wait_final'
                         ) {
                             // Finals / rings — keep Stop armed so the operator can abort.
+                            remotePlayPendingRef.current = false;
                             if (!realtimeRunningRef.current) {
                                 realtimeRunningRef.current = true;
                                 setRealtimeRunning(true);
@@ -8535,30 +8773,40 @@
                         } else if (
                             realtimeRunningRef.current
                             && (state === 'idle' || state === 'completed' || state === 'closed'
-                                || state === 'aborted' || state === 'ready')
+                                || state === 'aborted' || state === 'ready' || state === '')
                         ) {
                             // Lab finished or stopped — free Play/Stop promptly.
                             // Do not clear on playing_final — Stop must stay pushable.
                             var aliveEnd = !!(pb && pb.processes_alive);
-                            if (aliveEnd && state !== 'aborted' && state !== 'completed' && state !== 'closed') {
-                                // Process still up (Mode 2 gap) — keep armed Stop buttons.
-                                var armedGap = sessionArmedRef.current || { A: false, B: false };
+                            var armedGap = sessionArmedRef.current || { A: false, B: false };
+                            var graceGap = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
+                            var nowGap = Date.now();
+                            var startGrace =
+                                remotePlayPendingRef.current ||
+                                (armedGap.A && nowGap < (graceGap.A || 0)) ||
+                                (armedGap.B && nowGap < (graceGap.B || 0));
+                            if (startGrace || (aliveEnd && state !== 'aborted' && state !== 'completed' && state !== 'closed')) {
+                                // Queued remote Play / Mode 2 gap — keep Stop pushable.
                                 var keepGap = { A: !!armedGap.A, B: !!armedGap.B };
                                 if (keepGap.A || keepGap.B) {
                                     runningFieldsRef.current = keepGap;
                                     setRunningFields(keepGap);
+                                    realtimeRunningRef.current = true;
+                                    setRealtimeRunning(true);
                                 }
                             } else {
                             if (state === 'aborted') {
                                 sessionAbortedRef.current = true;
                                 sessionSavedRef.current = true;
                             }
+                            remotePlayPendingRef.current = false;
                             realtimeRunningRef.current = false;
                             setRealtimeRunning(false);
                             realtimePausedRef.current = false;
                             setRealtimePaused(false);
                             sessionArmedRef.current = { A: false, B: false };
                             fieldArmGraceUntilRef.current = { A: 0, B: 0 };
+                            clearLiveFieldLevels();
                             runningFieldsRef.current = { A: false, B: false };
                             setRunningFields({ A: false, B: false });
                             pausedFieldsRef.current = { A: false, B: false };
@@ -8584,12 +8832,19 @@
                             if (!!synced.A !== !!prev.A || !!synced.B !== !!prev.B) {
                                 runningFieldsRef.current = synced;
                                 setRunningFields(synced);
+                                var graceMap = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
+                                var nowMap = Date.now();
+                                var pendingMap = !!(remotePlayPendingRef.current
+                                    || (armedSync.A && nowMap < (graceMap.A || 0))
+                                    || (armedSync.B && nowMap < (graceMap.B || 0)));
                                 if (!synced.A && !synced.B && realtimeRunningRef.current
                                     && (state === 'ready' || state === 'idle'
                                         || state === 'completed' || state === 'closed')
-                                    && !(pb && pb.processes_alive)) {
+                                    && !(pb && pb.processes_alive)
+                                    && !pendingMap) {
                                     realtimeRunningRef.current = false;
                                     setRealtimeRunning(false);
+                                    remotePlayPendingRef.current = false;
                                     sessionArmedRef.current = { A: false, B: false };
                                     fieldArmGraceUntilRef.current = { A: 0, B: 0 };
                                 }
@@ -8765,6 +9020,75 @@
                 if (!playerId) return false;
                 return !playerHasOpenBooking(playerId, fid);
             };
+            var mergeLiveFieldLevels = function(partial) {
+                var cur = liveFieldLevelsRef.current || {
+                    A: { level: "", subdirectory: "" },
+                    B: { level: "", subdirectory: "" }
+                };
+                var out = {
+                    A: Object.assign({}, cur.A || { level: "", subdirectory: "" }),
+                    B: Object.assign({}, cur.B || { level: "", subdirectory: "" })
+                };
+                ["A", "B"].forEach(function(fid) {
+                    if (!partial || !partial[fid]) return;
+                    var lvl = String(partial[fid].level || "").trim();
+                    var sub = String(partial[fid].subdirectory || "").trim();
+                    if (!(lvl || sub)) return;
+                    out[fid] = {
+                        level: lvl || String(out[fid].level || "").trim(),
+                        subdirectory: sub
+                    };
+                    if (lvl) out[fid].level = lvl;
+                });
+                liveFieldLevelsRef.current = out;
+                setLiveFieldLevels(out);
+                return out;
+            };
+            var applyLiveFieldLevelsFromStatus = function(pb, runningMap) {
+                var src = (pb && pb.field_levels) || {};
+                var run = runningMap || runningFieldsRef.current || { A: false, B: false };
+                var next = {
+                    A: { level: "", subdirectory: "" },
+                    B: { level: "", subdirectory: "" }
+                };
+                var busy = !!(pb && (
+                    pb.state === "playing" || pb.state === "starting" || pb.state === "loading" ||
+                    pb.state === "paused" || pb.state === "level_card" || pb.state === "intro" ||
+                    pb.state === "opening" || pb.state === "playing_final" || pb.state === "final" ||
+                    pb.state === "wait_final"
+                ));
+                ["A", "B"].forEach(function(fid) {
+                    var slot = src[fid] || {};
+                    var lvl = String(slot.level || "").trim();
+                    var sub = String(slot.subdirectory || "").trim();
+                    if (lvl || sub) {
+                        next[fid] = { level: lvl, subdirectory: sub };
+                        return;
+                    }
+                    var prev = (liveFieldLevelsRef.current && liveFieldLevelsRef.current[fid]) || {};
+                    if ((run[fid] || busy) && (prev.level || prev.subdirectory)) {
+                        next[fid] = {
+                            level: String(prev.level || "").trim(),
+                            subdirectory: String(prev.subdirectory || "").trim()
+                        };
+                    }
+                });
+                liveFieldLevelsRef.current = next;
+                setLiveFieldLevels(next);
+            };
+            var clearLiveFieldLevels = function(fid) {
+                var next = Object.assign({}, liveFieldLevelsRef.current || {
+                    A: { level: "", subdirectory: "" },
+                    B: { level: "", subdirectory: "" }
+                });
+                if (fid === "A" || fid === "B") {
+                    next[fid] = { level: "", subdirectory: "" };
+                } else {
+                    next = { A: { level: "", subdirectory: "" }, B: { level: "", subdirectory: "" } };
+                }
+                liveFieldLevelsRef.current = next;
+                setLiveFieldLevels(next);
+            };
             // Live half for Pause/Stop. Requires an active realtime session so a
             // leftover "armed" flag cannot grey out Realtime Play after picking a player.
             var fieldActuallyPlaying = function(fid) {
@@ -8774,8 +9098,8 @@
                 var armed = sessionArmedRef.current || { A: false, B: false };
                 var grace = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
                 var inGrace = Date.now() < (grace[fid] || 0);
-                // Optimistic Stop right after Play/join push (before status paints).
-                if (armed[fid] && inGrace) return true;
+                // Optimistic Stop right after Play/join (local paint or remote queue).
+                if (armed[fid] && (inGrace || remotePlayPendingRef.current)) return true;
                 if (!liveRun) return false;
                 if (armed[fid]) return true;
                 if (runningFields && runningFields[fid]) return true;
@@ -8784,6 +9108,10 @@
             };
             // Stop must never look dead while Realtime Play owns the field.
             var fieldStopEnabled = function(fid) {
+                var sticky = fieldOperatorStoppedRef.current || { A: false, B: false };
+                if (sticky[fid]) return false;
+                var armed = sessionArmedRef.current || { A: false, B: false };
+                if (armed[fid]) return true;
                 return fieldActuallyPlaying(fid);
             };
             var fieldPlayReady = function(fid) {
@@ -8838,6 +9166,13 @@
                 var fieldRunning = fieldActuallyPlaying(fid);
                 var stopEnabled = fieldStopEnabled(fid);
                 var playLabel = fieldRunning ? t("playing") : t("realtimePlay");
+                var liveSlot = (liveFieldLevels && liveFieldLevels[fid]) || {};
+                var liveLabel = fieldRunning
+                    ? formatLiveLevelLabel(
+                        liveSlot.level || level || "",
+                        liveSlot.subdirectory || (isB ? selectedSubdirectoryB : selectedSubdirectory) || ""
+                    )
+                    : "";
                 // Always show the player's real unlock state. Staff password may
                 // still start a locked test, but a new player must not look fully open.
                 var menuLevels = isB ? unlockedLevelsB : unlockedLevels;
@@ -8847,7 +9182,12 @@
                 },
                     React.createElement('h2', { className: "field-region-title" },
                         React.createElement('span', { className: "field-swatch" }),
-                        "Field " + fid
+                        "Field " + fid,
+                        (fieldRunning && liveLabel) ?
+                        React.createElement('span', {
+                            className: "live-level-badge",
+                            title: "Level / sublevel running on Field " + fid
+                        }, "▶ " + liveLabel) : null
                     ),
                     isB ?
                     React.createElement(PlayerSelector, {
@@ -8947,7 +9287,7 @@
                         "Elite / World Class plays both fields from this Play button. The other field does not need a player."
                     ) : null,
                     isOperatorStaff ?
-                    React.createElement('div', { className: "flex items-center gap-3 mb-3" },
+                    React.createElement('div', { className: "sim-row-live" },
                         React.createElement('span', { className: "text-white font-bold" }, "Sim " + fid),
                         React.createElement('label', {
                             className: "toggle-switch",
@@ -8959,8 +9299,20 @@
                                 onChange: function(e) { toggleSimulationField(fid, e.target.checked); }
                             }),
                             React.createElement('span', { className: "slider" })
-                        )
-                    ) : null,
+                        ),
+                        (fieldRunning && liveLabel) ?
+                        React.createElement('span', {
+                            className: "live-level-badge",
+                            title: "This level / sublevel is running on Field " + fid
+                        }, "RUNNING · " + liveLabel) : null
+                    ) :
+                    ((fieldRunning && liveLabel) ?
+                    React.createElement('div', { className: "sim-row-live" },
+                        React.createElement('span', {
+                            className: "live-level-badge",
+                            title: "This level / sublevel is running on Field " + fid
+                        }, "RUNNING · " + liveLabel)
+                    ) : null),
                     !fieldRunning && (fieldActuallyPlaying(isB ? "A" : "B")) && !combined ?
                     React.createElement('p', { className: "field-note" },
                         "Other field is live — Realtime Play here joins beside it."

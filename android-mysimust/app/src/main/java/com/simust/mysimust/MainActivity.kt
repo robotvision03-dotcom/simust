@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,7 @@ import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -27,15 +29,18 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.core.view.WindowCompat
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var errorPanel: LinearLayout
     private lateinit var progressBar: ProgressBar
     private var lastUrl: String = ""
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val statusHandler = Handler(Looper.getMainLooper())
     private val statusTick = object : Runnable {
         override fun run() {
@@ -44,9 +49,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val fileChooserLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callback = filePathCallback
+            filePathCallback = null
+            if (callback == null) return@registerForActivityResult
+            if (result.resultCode != RESULT_OK || result.data == null) {
+                callback.onReceiveValue(null)
+                return@registerForActivityResult
+            }
+            val data = result.data
+            val uris = when {
+                data?.clipData != null -> {
+                    val clip = data.clipData!!
+                    Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+                }
+                data?.data != null -> arrayOf(data.data!!)
+                else -> emptyArray()
+            }
+            callback.onReceiveValue(if (uris.isEmpty()) null else uris)
+        }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep adjustResize working on Android 15+ (edge-to-edge otherwise breaks scroll/keyboard).
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         setContentView(R.layout.activity_main)
         applyDisplayPrefs()
 
@@ -68,7 +96,8 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
-        settings.loadWithOverviewMode = true
+        // Honor viewport meta — overview mode + autosizing breaks Register scroll on phones.
+        settings.loadWithOverviewMode = false
         settings.useWideViewPort = true
         settings.setSupportZoom(true)
         settings.builtInZoomControls = true
@@ -78,8 +107,14 @@ class MainActivity : AppCompatActivity() {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.allowContentAccess = true
         settings.allowFileAccess = false
-        settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
-        settings.userAgentString = settings.userAgentString + " MySIMUSTAndroid/" + Prefs.APP_VERSION
+        settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
+        settings.userAgentString =
+            settings.userAgentString + " MySIMUSTAndroid/" + Prefs.APP_VERSION
+        webView.isVerticalScrollBarEnabled = true
+        webView.isHorizontalScrollBarEnabled = false
+        webView.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        webView.isNestedScrollingEnabled = true
+        webView.setOnLongClickListener { false }
         applyTextZoom()
 
         webView.webViewClient = object : WebViewClient() {
@@ -91,6 +126,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progressBar.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                ensureAndroidScroll(view)
             }
 
             override fun onReceivedError(
@@ -118,6 +154,34 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                val intent = try {
+                    fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                    }
+                } catch (_: Exception) {
+                    Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/*"
+                    }
+                }
+                return try {
+                    fileChooserLauncher.launch(intent)
+                    true
+                } catch (_: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    filePathCallback?.onReceiveValue(null)
+                    false
+                }
             }
 
             override fun onJsAlert(
@@ -241,7 +305,6 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             R.id.action_operator -> {
-                // Same remote operator console as the web /operator (staff roles).
                 Prefs.setStartPath(this, Prefs.PATH_OPERATOR)
                 loadGui(Prefs.urlForPath(this, Prefs.PATH_OPERATOR))
                 true
@@ -279,6 +342,29 @@ class MainActivity : AppCompatActivity() {
     private fun applyTextZoom() {
         if (!::webView.isInitialized) return
         webView.settings.textZoom = Prefs.getTextZoom(this)
+    }
+
+    private fun ensureAndroidScroll(view: WebView?) {
+        view ?: return
+        // Belt-and-suspenders: force document scroll even if stale CSS cached on host.
+        view.evaluateJavascript(
+            """
+            (function(){
+              try {
+                document.documentElement.classList.add('simust-android');
+                if (document.body) document.body.classList.add('simust-android');
+                var s = document.getElementById('simust-android-scroll-fix');
+                if (!s) {
+                  s = document.createElement('style');
+                  s.id = 'simust-android-scroll-fix';
+                  s.textContent = 'html,body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;}#login-shell,.portal-login-shell,.portal-login-intro,.auth-container,#register-form{height:auto!important;max-height:none!important;overflow:visible!important;min-height:0!important;}';
+                  document.head.appendChild(s);
+                }
+              } catch (e) {}
+            })();
+            """.trimIndent(),
+            null,
+        )
     }
 
     private fun refreshSubtitle() {
@@ -328,7 +414,6 @@ class MainActivity : AppCompatActivity() {
         lastUrl = url
         supportActionBar?.title = getString(R.string.title_main)
         applyTextZoom()
-        // Always drop stale portal/operator HTML after APK updates.
         webView.clearCache(true)
         webView.loadUrl(url)
     }

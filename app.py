@@ -3919,6 +3919,46 @@ async def get_levels():
         logger.error(f"Failed to get levels: {e}")
         raise HTTPException(500, f"Failed to get levels: {str(e)}")
         
+def _field_levels_snapshot() -> dict:
+    """Per-field level + subdirectory currently stamped for Realtime Play."""
+    empty = {
+        "A": {"level": "", "subdirectory": ""},
+        "B": {"level": "", "subdirectory": ""},
+    }
+    try:
+        path = os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json")
+        if not os.path.exists(path):
+            return empty
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        if not isinstance(payload, dict):
+            return empty
+        fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+        levels_map = payload.get("levels") if isinstance(payload.get("levels"), dict) else {}
+        active = {
+            str(item).upper()[:1]
+            for item in (payload.get("active") or [])
+            if str(item).strip()
+        }
+        out = {}
+        for fid in ("A", "B"):
+            slot = fields.get(fid) if isinstance(fields.get(fid), dict) else {}
+            has_player = bool(str((slot or {}).get("player_id") or "").strip())
+            if not has_player and fid not in active:
+                out[fid] = {"level": "", "subdirectory": ""}
+                continue
+            level = str(
+                (slot or {}).get("level")
+                or levels_map.get(fid)
+                or ""
+            ).strip()
+            subdirectory = str((slot or {}).get("subdirectory") or "").strip()
+            out[fid] = {"level": level, "subdirectory": subdirectory}
+        return out
+    except Exception:
+        return empty
+
+
 def playback_status_snapshot() -> dict:
     if realtime_aborted and _realtime_session_active:
         return {
@@ -3927,6 +3967,7 @@ def playback_status_snapshot() -> dict:
             "paused": False,
             "processes_alive": _realtime_is_running(),
             "session_active": bool(_realtime_session_active),
+            "field_levels": _field_levels_snapshot(),
         }
     status_file = os.path.join(SIMUST_PLAYER_DIRECTORY, "playback_status.json")
     status = {"state": "idle", "message": "No active playback"}
@@ -3941,6 +3982,7 @@ def playback_status_snapshot() -> dict:
     alive = _realtime_is_running()
     status["processes_alive"] = alive
     status["session_active"] = bool(_realtime_session_active)
+    status["field_levels"] = _field_levels_snapshot()
     # Stale finals/ready after Mode 2 / Stop left Play greyed out with no process.
     stale_busy = str(status.get("state") or "").strip().lower() in {
         "playing",
@@ -4355,6 +4397,16 @@ async def start_realtime_playback(req: Request):
                     "fields": {
                         "A": "playing" if "A" in (phase_active or []) else "idle",
                         "B": "playing" if "B" in (phase_active or []) else "idle",
+                    },
+                    "field_levels": {
+                        "A": {
+                            "level": str((field_map.get("A") or {}).get("level") or ""),
+                            "subdirectory": str((field_map.get("A") or {}).get("subdirectory") or ""),
+                        } if "A" in (phase_active or []) else {"level": "", "subdirectory": ""},
+                        "B": {
+                            "level": str((field_map.get("B") or {}).get("level") or ""),
+                            "subdirectory": str((field_map.get("B") or {}).get("subdirectory") or ""),
+                        } if "B" in (phase_active or []) else {"level": "", "subdirectory": ""},
                     },
                 }, f)
         except Exception as e:
