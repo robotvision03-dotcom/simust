@@ -5281,6 +5281,8 @@
             var setPlayArming = playArmingState[1];
             // Sticky arm so Stop stays live the moment Play is pushed (before lab paints).
             var sessionArmedRef = useRef({ A: false, B: false });
+            // Keep Pause/Stop down after Play/join until status catches up (or grace ends).
+            var fieldArmGraceUntilRef = useRef({ A: 0, B: 0 });
             var adminTestPlayState = useState(false);
             var adminTestPlay = adminTestPlayState[0];
             var setAdminTestPlay = adminTestPlayState[1];
@@ -7136,6 +7138,9 @@
                     var armedJoin = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
                     armedJoin[fid] = true;
                     sessionArmedRef.current = armedJoin;
+                    var graceJoin = Object.assign({}, fieldArmGraceUntilRef.current || { A: 0, B: 0 });
+                    graceJoin[fid] = Date.now() + 45000;
+                    fieldArmGraceUntilRef.current = graceJoin;
                     realtimeRunningRef.current = true;
                     setRealtimeRunning(true);
                     sessionTogetherRef.current = false;
@@ -7334,6 +7339,10 @@
                 sessionArmedRef.current = {
                     A: !!runningNow.A,
                     B: !!runningNow.B
+                };
+                fieldArmGraceUntilRef.current = {
+                    A: runningNow.A ? Date.now() + 45000 : 0,
+                    B: runningNow.B ? Date.now() + 45000 : 0
                 };
                 runningFieldsRef.current = runningNow;
                 setRunningFields(runningNow);
@@ -7725,11 +7734,16 @@
                                 var stickyMap = fieldOperatorStoppedRef.current || { A: false, B: false };
                                 if (stickyMap.A) nextRunning.A = false;
                                 if (stickyMap.B) nextRunning.B = false;
-                                // Never keep the idle sibling lit unless this session armed it.
+                                // Armed fields keep Stop/Pause until operator Stop or grace ends.
+                                // Do not invent an unarmed sibling as playing.
                                 var armedMap = sessionArmedRef.current || { A: false, B: false };
-                                if ((armedMap.A || armedMap.B)) {
+                                var graceMap = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
+                                var nowGrace = Date.now();
+                                if (armedMap.A || armedMap.B) {
                                     if (!armedMap.A) nextRunning.A = false;
+                                    else if (!stickyMap.A && (nextRunning.A || nowGrace < (graceMap.A || 0))) nextRunning.A = true;
                                     if (!armedMap.B) nextRunning.B = false;
+                                    else if (!stickyMap.B && (nextRunning.B || nowGrace < (graceMap.B || 0))) nextRunning.B = true;
                                 }
                                 var prevRunning = runningFieldsRef.current || { A: false, B: false };
                                 var inStartupGrace = Date.now() < startupGraceUntil && !sawActivePlayback;
@@ -8112,6 +8126,12 @@
                 var sticky = Object.assign({}, fieldOperatorStoppedRef.current || { A: false, B: false });
                 sticky[fid] = true;
                 fieldOperatorStoppedRef.current = sticky;
+                var armedStop = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                armedStop[fid] = false;
+                sessionArmedRef.current = armedStop;
+                var graceStop = Object.assign({}, fieldArmGraceUntilRef.current || { A: 0, B: 0 });
+                graceStop[fid] = 0;
+                fieldArmGraceUntilRef.current = graceStop;
                 sessionTogetherRef.current = false;
                 var pauses = Object.assign({}, pausedFieldsRef.current || { A: false, B: false });
                 pauses[fid] = false;
@@ -8281,25 +8301,27 @@
                     applySimulatorScoreMode(bootSimMode, false);
                 });
                 var storedSystem = localStorage.getItem('simust-system-on');
-                var storedSaver = localStorage.getItem('simust-screensaver-on');
                 var storedDisplay = localStorage.getItem('simust-display-on');
                 var bootSystem = storedSystem === null ? true : storedSystem === '1';
-                var bootSaver = storedSaver === '1';
+                // Screen saver is always off by default (System power cycle, refresh, boot).
+                var bootSaver = false;
                 var bootDisplay = storedDisplay === null ? true : storedDisplay === '1';
                 systemOnRef.current = bootSystem;
-                screensaverOnRef.current = bootSystem && bootSaver;
+                screensaverOnRef.current = false;
                 displayOnRef.current = bootDisplay;
                 setSystemOn(bootSystem);
-                setScreensaverOn(bootSystem && bootSaver);
+                setScreensaverOn(false);
                 setDisplayOn(bootDisplay);
+                try { localStorage.setItem('simust-screensaver-on', '0'); } catch (e) {}
                 axios.get('/cabinet-controls').then(function(res) {
                     var cab = res.data || {};
                     var sys = cab.system_on !== undefined ? !!cab.system_on : bootSystem;
-                    var sav = cab.screensaver_on !== undefined ? !!cab.screensaver_on : bootSaver;
+                    // Never restore screensaver-on from a prior session after System cycles.
+                    var sav = false;
                     var disp = cab.display_on !== undefined ? !!cab.display_on : bootDisplay;
                     pushCabinetControls(sys, sav, disp);
                 }).catch(function() {
-                    pushCabinetControls(bootSystem, bootSaver, bootDisplay);
+                    pushCabinetControls(bootSystem, false, bootDisplay);
                 });
                 var storedOn = localStorage.getItem('simust_teammate_on_sec');
                 if (storedOn !== null) {
@@ -8376,9 +8398,13 @@
                                 if (stickyLive.A) syncedLive.A = false;
                                 if (stickyLive.B) syncedLive.B = false;
                                 var armedLive = sessionArmedRef.current || { A: false, B: false };
+                                var graceLive = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
+                                var nowLive = Date.now();
                                 if (armedLive.A || armedLive.B) {
                                     if (!armedLive.A) syncedLive.A = false;
+                                    else if (!stickyLive.A && (syncedLive.A || nowLive < (graceLive.A || 0))) syncedLive.A = true;
                                     if (!armedLive.B) syncedLive.B = false;
+                                    else if (!stickyLive.B && (syncedLive.B || nowLive < (graceLive.B || 0))) syncedLive.B = true;
                                 }
                                 var prevLive = runningFieldsRef.current || { A: false, B: false };
                                 if (!!syncedLive.A !== !!prevLive.A || !!syncedLive.B !== !!prevLive.B) {
@@ -8557,10 +8583,12 @@
             };
             var toggleSystemOn = function() {
                 var next = !systemOnRef.current;
-                // System on → screensaver on idle cabinets (not during starting videos).
-                pushCabinetControls(next, next ? true : false, displayOnRef.current);
+                // System on → screen saver stays OFF until the operator turns it on.
+                pushCabinetControls(next, false, displayOnRef.current);
                 if (!next) {
                     showToast('System off — killing Python scripts and clearing arena.', 'info');
+                    sessionArmedRef.current = { A: false, B: false };
+                    fieldArmGraceUntilRef.current = { A: 0, B: 0 };
                     runningFieldsRef.current = { A: false, B: false };
                     setRunningFields({ A: false, B: false });
                     pausedFieldsRef.current = { A: false, B: false };
@@ -8574,7 +8602,7 @@
                         realtimeMonitorInterval.current = null;
                     }
                 } else {
-                    showToast('System on — screen saver on idle fields.', 'info');
+                    showToast('System on — screen saver off (turn Screen saver on if you want it).', 'info');
                 }
             };
             var toggleScreensaverOn = function() {
@@ -8605,9 +8633,13 @@
             // Only halves this session actually started count as playing.
             // Status gaps used to mark Field B "playing" from a preselected player
             // while only A was live — that greys out Realtime Play on B.
+            // After Play/join, keep Pause/Stop down through status lag (arm grace).
             var fieldActuallyPlaying = function(fid) {
                 var armed = sessionArmedRef.current || { A: false, B: false };
-                return !!(armed[fid] && runningFields && runningFields[fid]);
+                if (!armed[fid]) return false;
+                if (runningFields && runningFields[fid]) return true;
+                var grace = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
+                return Date.now() < (grace[fid] || 0);
             };
             var fieldPlayReady = function(fid) {
                 if (labBlocked) return false;

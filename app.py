@@ -5227,6 +5227,9 @@ async def set_cabinet_controls(req: Request):
     )
     if not system_on:
         screensaver_on = False
+    elif not current.get("system_on", True):
+        # System power cycle (off → on): screen saver always starts OFF.
+        screensaver_on = False
     # Write first so a still-running player can flash black before we kill it.
     saved = write_cabinet_controls(system_on, screensaver_on, display_on)
     if not system_on:

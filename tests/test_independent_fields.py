@@ -1935,6 +1935,34 @@ class SingleFieldThenJoinTests(unittest.TestCase):
             time.perf_counter() + 60.0,
         )
 
+    def test_join_rearms_simulator_sibling(self):
+        """Sim A must keep advancing after B joins (do not park on a dead cue)."""
+        inst = self._single_field_player("A", progressed=34)
+        inst.display_phase = "action"
+        inst._post_results_index = None
+        inst.waiting_for_results = False
+        full_b = self._series("B")
+        inst._build_one_field_playlist = lambda fid: list(
+            full_b if fid == "B" else self._series(fid)
+        )
+        resumed = []
+        inst._reload_independent_entry = lambda restart_fields=None: resumed.append(
+            set(restart_fields or [])
+        )
+        inst._stop_all_screensaver = lambda: None
+        inst._field_uses_simulator = lambda fid: fid == "A"
+        self.assertTrue(inst._join_independent_field("B", {
+            "level": "L03-HighPerformance/S0.T2",
+            "directory": "high-performance",
+            "subdirectory": "",
+        }))
+        self.assertIn({"A"}, resumed)
+        self.assertIn({"B"}, resumed)
+        self.assertLess(
+            float(inst._field_hold_until.get("A") or 0),
+            time.perf_counter() + 30.0,
+        )
+
     def test_final_coach_clears_opening_summary_before_clip(self):
         """Opening-card text on screens 3/4 must not block the final coach video."""
         inst = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)

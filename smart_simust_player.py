@@ -18621,25 +18621,31 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         now = time.perf_counter()
         holds = dict(self._player_attr("_field_hold_until") or {})
         holds.pop(fid, None)
+        sim_resume = set()
         for name, steps in parts.items():
             if name == fid or holds.get(name) is not None or not steps:
                 continue
             if self._independent_done.get(name):
                 continue
+            uses_sim = bool(self._field_uses_simulator(name))
             if not resume_siblings:
                 # This action is already on the wall. Do not start its On
                 # clock over at 3s — that is what dropped the live goal.
-                remaining = None
-                try:
-                    shown = float(self._pass_shown_at)
-                    dur = float(self._pass_on_ms) / 1000.0
-                    remaining = dur - (time.perf_counter() - shown)
-                except Exception:
+                # Simulator halves are different: killing the single-field
+                # timer without a fresh cue freezes Sim A when B joins.
+                if uses_sim:
+                    sim_resume.add(name)
+                else:
                     remaining = None
-                if remaining is not None and remaining > 0.2:
-                    holds[name] = now + remaining
-                    continue
-                if not self._field_uses_simulator(name):
+                    try:
+                        shown = float(self._pass_shown_at)
+                        dur = float(self._pass_on_ms) / 1000.0
+                        remaining = dur - (time.perf_counter() - shown)
+                    except Exception:
+                        remaining = None
+                    if remaining is not None and remaining > 0.2:
+                        holds[name] = now + remaining
+                        continue
                     holds[name] = now + 3600.0
                     continue
             try:
@@ -18698,8 +18704,12 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 name for name in parts
                 if name != fid and parts.get(name) and not self._independent_done.get(name)
             ]
+            reload_others = set()
             if live_others and resume_siblings:
-                self._reload_independent_entry(restart_fields=set(live_others))
+                reload_others |= set(live_others)
+            reload_others |= {name for name in sim_resume if name in live_others}
+            if reload_others:
+                self._reload_independent_entry(restart_fields=set(reload_others))
             self._reload_independent_entry(restart_fields={fid})
             return True
         try:
@@ -18748,8 +18758,14 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 for other in live_others:
                     bucket.pop(other, None)
                 setattr(self, name, bucket)
+            reload_others = set()
             if resume_siblings:
-                self._reload_independent_entry(restart_fields=set(live_others))
+                reload_others |= set(live_others)
+            # Sim sibling must get a new action cue after join — otherwise the
+            # half stays frozen while the joined field opens.
+            reload_others |= {name for name in sim_resume if name in live_others}
+            if reload_others:
+                self._reload_independent_entry(restart_fields=set(reload_others))
         skip_held = set(opening) | {
             name for name, flag in (self._independent_done or {}).items() if flag
         }
