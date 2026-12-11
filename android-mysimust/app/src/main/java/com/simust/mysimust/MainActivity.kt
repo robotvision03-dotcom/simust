@@ -240,6 +240,12 @@ class MainActivity : AppCompatActivity() {
                 loadGui(Prefs.urlForPath(this, Prefs.PATH_DASHBOARD))
                 true
             }
+            R.id.action_operator -> {
+                // Same remote operator console as the web /operator (staff roles).
+                Prefs.setStartPath(this, Prefs.PATH_OPERATOR)
+                loadGui(Prefs.urlForPath(this, Prefs.PATH_OPERATOR))
+                true
+            }
             R.id.action_register -> {
                 Prefs.setStartPath(this, Prefs.PATH_REGISTER)
                 loadGui(Prefs.urlForPath(this, Prefs.PATH_REGISTER))

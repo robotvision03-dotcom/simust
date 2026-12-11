@@ -21,12 +21,13 @@
     <string name="settings">Settings</string>
     <string name="open_login">Sign in</string>
     <string name="open_dashboard">Dashboard</string>
+    <string name="open_operator">Operator</string>
     <string name="open_register">Register</string>
     <string name="subtitle_ready">Sign in with your SIMUST username</string>
     <string name="subtitle_online">Online · %1$s</string>
     <string name="subtitle_no_network">No internet · turn on SIM data or Wi‑Fi</string>
     <string name="subtitle_host_unreachable">Cannot reach host · %1$s</string>
-    <string name="help_text">Default host: https://my.simust.com. Emulator + local server: http://10.0.2.2:8000 (debug build allows cleartext). After login, coaches/managers use Reservations / Calendar on the top bar to manage bookings. Privacy: https://my.simust.com/privacy</string>
+    <string name="help_text">Default host: https://my.simust.com. Emulator + local server: http://10.0.2.2:8000 (debug build allows cleartext). After login, use Dashboard for player tools. Coaches/managers/admins: open Operator from the menu for the same remote Realtime Play controls as the web app (Field A/B, Reservations, cabinet). Privacy: https://my.simust.com/privacy</string>
     <string name="load_error">Could not load My SIMUST. Check Settings and that this device has internet.</string>
     <string name="load_error_offline">This device has no internet. Enable mobile data (SIM) or Wi‑Fi and tap Retry.</string>
     <string name="retry">Retry</string>

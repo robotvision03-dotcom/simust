@@ -36,7 +36,7 @@
     <string name="settings">Settings</string>
     <string name="open_operator">Operator</string>
     <string name="open_player">Player</string>
-    <string name="help_text">Default Operator host: https://my.simust.com (opens /operator). Emulator + local lab: Lab mode with http://10.0.2.2:8000. Sign in as coach, manager, or admin, then open the Reservations tab to add or cancel bookings. If an older SIMUST APK will not install, uninstall it first.</string>
+    <string name="help_text">Default Operator host: https://my.simust.com (opens /operator). Player mode opens /login. Emulator + local lab: Lab mode with http://10.0.2.2:8000. Sign in as coach, manager, or admin for Realtime Play (independent Field A/B Play Pause Stop), Reservations, and cabinet switches — same as the web operator. If an older SIMUST APK will not install, uninstall it first.</string>
     <string name="load_error">Could not load the SIMUST console. Check Settings and that this phone has internet.</string>
     <string name="load_error_offline">This phone has no internet. Enable mobile data (SIM) or Wi‑Fi and tap Retry.</string>
     <string name="retry">Retry</string>

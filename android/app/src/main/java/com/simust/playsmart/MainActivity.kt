@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         settings.allowContentAccess = true
         settings.allowFileAccess = false
         settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
-        settings.userAgentString = settings.userAgentString + " SIMUSTAndroid/2.24"
+        settings.userAgentString = settings.userAgentString + " SIMUSTAndroid/2.26"
         applyTextZoom()
 
         webView.webViewClient = object : WebViewClient() {

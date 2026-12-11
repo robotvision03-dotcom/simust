@@ -14,6 +14,7 @@ object Prefs {
     const val PATH_LOGIN = "login"
     const val PATH_DASHBOARD = "dashboard"
     const val PATH_REGISTER = "register"
+    const val PATH_OPERATOR = "operator"
 
     const val ORIENTATION_AUTO = "auto"
     const val ORIENTATION_LANDSCAPE = "landscape"
@@ -23,7 +24,7 @@ object Prefs {
     const val DEFAULT_TEXT_ZOOM = 100
     const val MIN_TEXT_ZOOM = 80
     const val MAX_TEXT_ZOOM = 180
-    const val APP_VERSION = "1.3.16"
+    const val APP_VERSION = "1.3.18"
 
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -84,6 +85,7 @@ object Prefs {
         val path = when (getStartPath(context)) {
             PATH_DASHBOARD -> "/dashboard"
             PATH_REGISTER -> "/register"
+            PATH_OPERATOR -> "/operator"
             else -> "/login"
         }
         return withAppFlag(getPublicHost(context) + path)
@@ -93,6 +95,7 @@ object Prefs {
         val suffix = when (path) {
             PATH_DASHBOARD -> "/dashboard"
             PATH_REGISTER -> "/register"
+            PATH_OPERATOR -> "/operator"
             else -> "/login"
         }
         return withAppFlag(getPublicHost(context) + suffix)
