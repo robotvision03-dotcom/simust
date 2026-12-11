@@ -608,9 +608,12 @@
         }
         html.simust-android .level-main-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; }
         html.simust-android .level-main-btn { height: 48px; min-height: 48px; font-size: 11px; min-width: 0; }
-        html.simust-android .transport-bar { width: 100%; max-width: 100%; }
-        html.simust-android .transport-bar .btn-primary,
+        html.simust-android .transport-bar { width: 100%; max-width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+        /* Play full width; Pause + Stop stay visible side-by-side (never bury Stop). */
         html.simust-android .transport-bar .btn-realtime { flex: 1 1 100%; min-width: 0; width: 100%; }
+        html.simust-android .transport-bar .btn-primary:not(.btn-realtime) {
+            flex: 1 1 calc(50% - 6px); min-width: 0; width: auto;
+        }
         html.simust-android .manual-pitch { grid-template-columns: 1fr !important; width: 100%; max-width: 100%; }
         html.simust-android .op-res-grid { min-width: 0; width: 100%; }
         @media (max-width: 480px) {
@@ -5996,26 +5999,53 @@
                 setFilteredPlayers([]);
                 updateProgressForPlayer(player, { preferDefaults: true });
                 loadPlayerSessionsFromBackend(player.id);
-                // No reservation → arm password start so Realtime Play can go active.
-                if (!playerHasOpenBooking(player.id, 'A')) {
+                // Staff / no-reservation: arm password start so Realtime Play lights up.
+                if (isRemoteStaffOperator() || !playerHasOpenBooking(player.id, 'A')) {
                     setAdminTestPlay(true);
                     if (!String(adminTestPass || '').trim()) {
                         setAdminTestPass('sina27');
                     }
-                    // Drop stale "running" from a prior Mode 2 soft-finish so Play lights up.
-                    axios.get('/playback-status').then(function(res) {
-                        var alive = !!(res.data && res.data.processes_alive);
-                        var st = String((res.data && res.data.state) || '');
-                        if (alive || st === 'playing' || st === 'loading' || st === 'starting' ||
-                            st === 'paused' || st === 'final' || st === 'wait_final' || st === 'playing_final') {
-                            return;
-                        }
+                }
+                // Drop stale "running/armed" from a prior session so Play lights up
+                // after picking a player (remote simust coach was stuck grey).
+                axios.get('/playback-status').then(function(res) {
+                    var alive = !!(res.data && res.data.processes_alive);
+                    var st = String((res.data && res.data.state) || '');
+                    var map = (res.data && res.data.fields) || {};
+                    if (!(alive || st === 'playing' || st === 'loading' || st === 'starting' ||
+                        st === 'paused' || st === 'final' || st === 'wait_final' || st === 'playing_final')) {
+                        sessionArmedRef.current = { A: false, B: false };
+                        fieldArmGraceUntilRef.current = { A: 0, B: 0 };
+                        fieldOperatorStoppedRef.current = { A: false, B: false };
                         runningFieldsRef.current = { A: false, B: false };
                         setRunningFields({ A: false, B: false });
                         realtimeRunningRef.current = false;
                         setRealtimeRunning(false);
-                    }).catch(function() {});
-                }
+                        return;
+                    }
+                    // Live session on B: free Field A Play for join.
+                    if (map.A !== 'playing') {
+                        var armedA = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                        armedA.A = false;
+                        sessionArmedRef.current = armedA;
+                        var graceA = Object.assign({}, fieldArmGraceUntilRef.current || { A: 0, B: 0 });
+                        graceA.A = 0;
+                        fieldArmGraceUntilRef.current = graceA;
+                        var stickyA = Object.assign({}, fieldOperatorStoppedRef.current || { A: false, B: false });
+                        stickyA.A = false;
+                        fieldOperatorStoppedRef.current = stickyA;
+                        var runA = Object.assign({}, runningFieldsRef.current || { A: false, B: false });
+                        runA.A = false;
+                        runningFieldsRef.current = runA;
+                        setRunningFields(runA);
+                    }
+                }).catch(function() {
+                    if (!realtimeRunningRef.current) {
+                        var armedClearA = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                        armedClearA.A = false;
+                        sessionArmedRef.current = armedClearA;
+                    }
+                });
                 showToast("Selected Field A: " + player.name + ' ' + player.surname, 'success');
             };
 
@@ -6054,24 +6084,51 @@
                 setFilteredPlayersB([]);
                 updateProgressForPlayerB(player, { preferDefaults: true });
                 loadPlayerSessionsFromBackendB(player.id);
-                if (!playerHasOpenBooking(player.id, 'B')) {
+                if (isRemoteStaffOperator() || !playerHasOpenBooking(player.id, 'B')) {
                     setAdminTestPlay(true);
                     if (!String(adminTestPass || '').trim()) {
                         setAdminTestPass('sina27');
                     }
-                    axios.get('/playback-status').then(function(res) {
-                        var alive = !!(res.data && res.data.processes_alive);
-                        var st = String((res.data && res.data.state) || '');
-                        if (alive || st === 'playing' || st === 'loading' || st === 'starting' ||
-                            st === 'paused' || st === 'final' || st === 'wait_final' || st === 'playing_final') {
-                            return;
-                        }
+                }
+                axios.get('/playback-status').then(function(res) {
+                    var alive = !!(res.data && res.data.processes_alive);
+                    var st = String((res.data && res.data.state) || '');
+                    var map = (res.data && res.data.fields) || {};
+                    // Only clear the idle half so a live sibling keeps Stop.
+                    if (!(alive || st === 'playing' || st === 'loading' || st === 'starting' ||
+                        st === 'paused' || st === 'final' || st === 'wait_final' || st === 'playing_final')) {
+                        sessionArmedRef.current = { A: false, B: false };
+                        fieldArmGraceUntilRef.current = { A: 0, B: 0 };
+                        fieldOperatorStoppedRef.current = { A: false, B: false };
                         runningFieldsRef.current = { A: false, B: false };
                         setRunningFields({ A: false, B: false });
                         realtimeRunningRef.current = false;
                         setRealtimeRunning(false);
-                    }).catch(function() {});
-                }
+                        return;
+                    }
+                    // Live session on A: free Field B Play for join (do not keep B armed).
+                    if (map.B !== 'playing') {
+                        var armedB = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                        armedB.B = false;
+                        sessionArmedRef.current = armedB;
+                        var graceB = Object.assign({}, fieldArmGraceUntilRef.current || { A: 0, B: 0 });
+                        graceB.B = 0;
+                        fieldArmGraceUntilRef.current = graceB;
+                        var stickyB = Object.assign({}, fieldOperatorStoppedRef.current || { A: false, B: false });
+                        stickyB.B = false;
+                        fieldOperatorStoppedRef.current = stickyB;
+                        var runB = Object.assign({}, runningFieldsRef.current || { A: false, B: false });
+                        runB.B = false;
+                        runningFieldsRef.current = runB;
+                        setRunningFields(runB);
+                    }
+                }).catch(function() {
+                    if (!realtimeRunningRef.current) {
+                        var armedClear = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                        armedClear.B = false;
+                        sessionArmedRef.current = armedClear;
+                    }
+                });
                 showToast("Selected Field B: " + player.name + ' ' + player.surname, 'success');
             };
 
@@ -8670,23 +8727,22 @@
                 if (!playerId) return false;
                 return !playerHasOpenBooking(playerId, fid);
             };
-            // Only halves this session actually started count as playing.
-            // Status gaps used to mark Field B "playing" from a preselected player
-            // while only A was live — that greys out Realtime Play on B.
-            // After Play/join, keep Pause/Stop down through status lag (arm grace).
+            // Live half for Pause/Stop. Requires an active realtime session so a
+            // leftover "armed" flag cannot grey out Realtime Play after picking a player.
             var fieldActuallyPlaying = function(fid) {
                 var sticky = fieldOperatorStoppedRef.current || { A: false, B: false };
                 if (sticky[fid]) return false;
+                var liveRun = !!(realtimeRunning || realtimeRunningRef.current);
                 var armed = sessionArmedRef.current || { A: false, B: false };
-                // Armed means this session started this half — Keep Stop/Pause active
-                // even when playback-status briefly reports idle between tests.
+                var grace = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
+                var inGrace = Date.now() < (grace[fid] || 0);
+                // Optimistic Stop right after Play/join push (before status paints).
+                if (armed[fid] && inGrace) return true;
+                if (!liveRun) return false;
                 if (armed[fid]) return true;
                 if (runningFields && runningFields[fid]) return true;
-                if (sessionTogetherRef.current && (realtimeRunning || realtimeRunningRef.current)) {
-                    return true;
-                }
-                var grace = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
-                return Date.now() < (grace[fid] || 0);
+                if (sessionTogetherRef.current) return true;
+                return false;
             };
             // Stop must never look dead while Realtime Play owns the field.
             var fieldStopEnabled = function(fid) {
@@ -8698,8 +8754,8 @@
                 var isB = fid === "B";
                 var armed = sessionArmedRef.current || { A: false, B: false };
                 // Elite / World Class owns both halves from the lead field.
-                if (isB && armed.A && isCombinedLevel(selectedLevel)) return false;
-                if (!isB && armed.B && isCombinedLevel(selectedLevelB)) return false;
+                if (isB && armed.A && isCombinedLevel(selectedLevel) && (realtimeRunning || realtimeRunningRef.current)) return false;
+                if (!isB && armed.B && isCombinedLevel(selectedLevelB) && (realtimeRunning || realtimeRunningRef.current)) return false;
                 var playerId = isB ? selectedPlayerBId : selectedPlayerId;
                 var level = isB ? selectedLevelB : selectedLevel;
                 var sub = isB ? selectedSubdirectoryB : selectedSubdirectory;
@@ -8708,12 +8764,11 @@
                 if (!playerId || !level) return false;
                 if (levelNeedsSubdirectory(level) && !sub) return false;
                 var passOk = !!String(adminTestPass || '').trim();
+                // simust coach / admin / manager — remote or local — can start once
+                // player + level are chosen (reservation not required).
+                if (isRemoteStaffOperator()) return true;
                 var staffWithPassword = (role === 'admin' || role === 'coach' || role === 'manager') && passOk;
                 if (staffWithPassword) return true;
-                // My SIMUST / Android: staff (admin / simust / manager) can unlock + start.
-                if (window.SIMUST_PUBLIC && isRemoteStaffOperator()) {
-                    return true;
-                }
                 // No reservation: password alone arms Realtime Play (checkbox optional).
                 if (fieldNeedsAdminPassword(fid)) {
                     return passOk;
