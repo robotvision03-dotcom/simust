@@ -7591,8 +7591,10 @@
                         if (stickyStop.B) nextRunning.B = false;
                         var armedClamp = sessionArmedRef.current || { A: false, B: false };
                         if (armedClamp.A || armedClamp.B) {
-                            if (!armedClamp.A) nextRunning.A = false;
-                            if (!armedClamp.B) nextRunning.B = false;
+                            if (!armedClamp.A || stickyStop.A) nextRunning.A = false;
+                            else nextRunning.A = true;
+                            if (!armedClamp.B || stickyStop.B) nextRunning.B = false;
+                            else nextRunning.B = true;
                         }
                         if (!nextRunning.A && !nextRunning.B) return;
                         runningFieldsRef.current = nextRunning;
@@ -7734,16 +7736,14 @@
                                 var stickyMap = fieldOperatorStoppedRef.current || { A: false, B: false };
                                 if (stickyMap.A) nextRunning.A = false;
                                 if (stickyMap.B) nextRunning.B = false;
-                                // Armed fields keep Stop/Pause until operator Stop or grace ends.
+                                // Armed fields keep Stop/Pause for the whole set.
                                 // Do not invent an unarmed sibling as playing.
                                 var armedMap = sessionArmedRef.current || { A: false, B: false };
-                                var graceMap = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
-                                var nowGrace = Date.now();
                                 if (armedMap.A || armedMap.B) {
-                                    if (!armedMap.A) nextRunning.A = false;
-                                    else if (!stickyMap.A && (nextRunning.A || nowGrace < (graceMap.A || 0))) nextRunning.A = true;
-                                    if (!armedMap.B) nextRunning.B = false;
-                                    else if (!stickyMap.B && (nextRunning.B || nowGrace < (graceMap.B || 0))) nextRunning.B = true;
+                                    if (!armedMap.A || stickyMap.A) nextRunning.A = false;
+                                    else nextRunning.A = true;
+                                    if (!armedMap.B || stickyMap.B) nextRunning.B = false;
+                                    else nextRunning.B = true;
                                 }
                                 var prevRunning = runningFieldsRef.current || { A: false, B: false };
                                 var inStartupGrace = Date.now() < startupGraceUntil && !sawActivePlayback;
@@ -8102,13 +8102,16 @@
 
             var stopField = function(fid) {
                 var running = runningFieldsRef.current || { A: false, B: false };
+                var armedNow = sessionArmedRef.current || { A: false, B: false };
                 var other = fid === "A" ? "B" : "A";
+                var otherLive = !!(running[other] || armedNow[other]);
                 // When the sibling is still live, always field-only — even if the
                 // session started "together". Full stopPlayback was clearing both
                 // Stop buttons while the wall kept both halves playing.
-                if (!running[other]) {
+                if (!otherLive) {
                     fieldOperatorStoppedRef.current = { A: true, B: true };
                     sessionArmedRef.current = { A: false, B: false };
+                    fieldArmGraceUntilRef.current = { A: 0, B: 0 };
                     runningFieldsRef.current = { A: false, B: false };
                     setRunningFields({ A: false, B: false });
                     sessionTogetherRef.current = false;
@@ -8398,13 +8401,13 @@
                                 if (stickyLive.A) syncedLive.A = false;
                                 if (stickyLive.B) syncedLive.B = false;
                                 var armedLive = sessionArmedRef.current || { A: false, B: false };
-                                var graceLive = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
-                                var nowLive = Date.now();
+                                // Armed halves keep Stop/Pause lit for the whole set —
+                                // never drop them when status flickers idle mid-test.
                                 if (armedLive.A || armedLive.B) {
-                                    if (!armedLive.A) syncedLive.A = false;
-                                    else if (!stickyLive.A && (syncedLive.A || nowLive < (graceLive.A || 0))) syncedLive.A = true;
-                                    if (!armedLive.B) syncedLive.B = false;
-                                    else if (!stickyLive.B && (syncedLive.B || nowLive < (graceLive.B || 0))) syncedLive.B = true;
+                                    if (!armedLive.A || stickyLive.A) syncedLive.A = false;
+                                    else syncedLive.A = true;
+                                    if (!armedLive.B || stickyLive.B) syncedLive.B = false;
+                                    else syncedLive.B = true;
                                 }
                                 var prevLive = runningFieldsRef.current || { A: false, B: false };
                                 if (!!syncedLive.A !== !!prevLive.A || !!syncedLive.B !== !!prevLive.B) {
@@ -8413,12 +8416,44 @@
                                 }
                             }
                         } else if (
+                            state === 'playing_final' || state === 'final' || state === 'wait_final'
+                        ) {
+                            // Finals / rings — keep Stop armed so the operator can abort.
+                            if (!realtimeRunningRef.current) {
+                                realtimeRunningRef.current = true;
+                                setRealtimeRunning(true);
+                            }
+                            var armedFinals = sessionArmedRef.current || { A: false, B: false };
+                            var keepFinals = {
+                                A: !!armedFinals.A,
+                                B: !!armedFinals.B
+                            };
+                            if (sessionTogetherRef.current) {
+                                keepFinals.A = true;
+                                keepFinals.B = true;
+                            }
+                            if (!keepFinals.A && !keepFinals.B) {
+                                keepFinals.A = true;
+                            }
+                            runningFieldsRef.current = keepFinals;
+                            setRunningFields(keepFinals);
+                        } else if (
                             realtimeRunningRef.current
                             && (state === 'idle' || state === 'completed' || state === 'closed'
-                                || state === 'playing_final' || state === 'aborted'
-                                || state === 'ready' || state === 'final' || state === 'wait_final')
+                                || state === 'aborted' || state === 'ready')
                         ) {
                             // Lab finished or stopped — free Play/Stop promptly.
+                            // Do not clear on playing_final — Stop must stay pushable.
+                            var aliveEnd = !!(pb && pb.processes_alive);
+                            if (aliveEnd && state !== 'aborted' && state !== 'completed' && state !== 'closed') {
+                                // Process still up (Mode 2 gap) — keep armed Stop buttons.
+                                var armedGap = sessionArmedRef.current || { A: false, B: false };
+                                var keepGap = { A: !!armedGap.A, B: !!armedGap.B };
+                                if (keepGap.A || keepGap.B) {
+                                    runningFieldsRef.current = keepGap;
+                                    setRunningFields(keepGap);
+                                }
+                            } else {
                             if (state === 'aborted') {
                                 sessionAbortedRef.current = true;
                                 sessionSavedRef.current = true;
@@ -8428,10 +8463,12 @@
                             realtimePausedRef.current = false;
                             setRealtimePaused(false);
                             sessionArmedRef.current = { A: false, B: false };
+                            fieldArmGraceUntilRef.current = { A: 0, B: 0 };
                             runningFieldsRef.current = { A: false, B: false };
                             setRunningFields({ A: false, B: false });
                             pausedFieldsRef.current = { A: false, B: false };
                             setPausedFields({ A: false, B: false });
+                            }
                         } else if (pb && pb.fields && typeof pb.fields === 'object') {
                             var map = pb.fields;
                             var synced = {
@@ -8443,20 +8480,23 @@
                             if (stickySync.B) synced.B = false;
                             var armedSync = sessionArmedRef.current || { A: false, B: false };
                             if (armedSync.A || armedSync.B) {
-                                if (!armedSync.A) synced.A = false;
-                                if (!armedSync.B) synced.B = false;
+                                if (!armedSync.A || stickySync.A) synced.A = false;
+                                else synced.A = true;
+                                if (!armedSync.B || stickySync.B) synced.B = false;
+                                else synced.B = true;
                             }
                             var prev = runningFieldsRef.current || { A: false, B: false };
                             if (!!synced.A !== !!prev.A || !!synced.B !== !!prev.B) {
                                 runningFieldsRef.current = synced;
                                 setRunningFields(synced);
                                 if (!synced.A && !synced.B && realtimeRunningRef.current
-                                    && (state === 'ready' || state === 'idle' || state === 'playing_final'
-                                        || state === 'completed' || state === 'closed'
-                                        || state === 'wait_final' || state === 'final')) {
+                                    && (state === 'ready' || state === 'idle'
+                                        || state === 'completed' || state === 'closed')
+                                    && !(pb && pb.processes_alive)) {
                                     realtimeRunningRef.current = false;
                                     setRealtimeRunning(false);
                                     sessionArmedRef.current = { A: false, B: false };
+                                    fieldArmGraceUntilRef.current = { A: 0, B: 0 };
                                 }
                             }
                         }
@@ -8635,11 +8675,22 @@
             // while only A was live — that greys out Realtime Play on B.
             // After Play/join, keep Pause/Stop down through status lag (arm grace).
             var fieldActuallyPlaying = function(fid) {
+                var sticky = fieldOperatorStoppedRef.current || { A: false, B: false };
+                if (sticky[fid]) return false;
                 var armed = sessionArmedRef.current || { A: false, B: false };
-                if (!armed[fid]) return false;
+                // Armed means this session started this half — Keep Stop/Pause active
+                // even when playback-status briefly reports idle between tests.
+                if (armed[fid]) return true;
                 if (runningFields && runningFields[fid]) return true;
+                if (sessionTogetherRef.current && (realtimeRunning || realtimeRunningRef.current)) {
+                    return true;
+                }
                 var grace = fieldArmGraceUntilRef.current || { A: 0, B: 0 };
                 return Date.now() < (grace[fid] || 0);
+            };
+            // Stop must never look dead while Realtime Play owns the field.
+            var fieldStopEnabled = function(fid) {
+                return fieldActuallyPlaying(fid);
             };
             var fieldPlayReady = function(fid) {
                 if (labBlocked) return false;
@@ -8686,6 +8737,7 @@
                 var combined = isCombinedLevel(level);
                 var ready = fieldPlayReady(fid);
                 var fieldRunning = fieldActuallyPlaying(fid);
+                var stopEnabled = fieldStopEnabled(fid);
                 var playLabel = fieldRunning ? t("playing") : t("realtimePlay");
                 // Always show the player's real unlock state. Staff password may
                 // still start a locked test, but a new player must not look fully open.
@@ -8823,16 +8875,16 @@
                         }, playLabel),
                         React.createElement('button', {
                             onClick: function() { togglePauseField(fid); },
-                            disabled: !fieldRunning,
+                            disabled: !stopEnabled,
                             className: "btn-primary px-6 py-2 font-bold " +
                                 ((pausedFields && pausedFields[fid]) ? "btn-resume" : "btn-pause") +
-                                (!fieldRunning ? " opacity-50" : "")
+                                (!stopEnabled ? " opacity-50" : "")
                         }, (pausedFields && pausedFields[fid]) ? t("play") : t("pause")),
                         React.createElement('button', {
                             onClick: function() { stopField(fid); },
-                            disabled: !fieldRunning,
+                            disabled: !stopEnabled,
                             className: "btn-primary btn-danger px-6 py-2 font-bold" +
-                                (!fieldRunning ? " opacity-50" : "")
+                                (!stopEnabled ? " opacity-50" : "")
                         }, t("stop"))
                     )
                 );
