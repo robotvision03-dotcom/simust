@@ -61,3 +61,40 @@ class InstagramLiveTests(unittest.TestCase):
         })
         self.assertIn("1,000 followers", message)
         self.assertNotIn("block_reason", message)
+
+    def test_password_publickeys_uses_launcher_sync(self):
+        """qe/sync 404s without keys — launcher/sync must supply key-id + pub."""
+
+        class FakeResp:
+            def __init__(self, headers):
+                self.headers = headers
+
+        class FakePublic:
+            def get(self, url):
+                if "launcher/sync" in url:
+                    return FakeResp({
+                        "ig-set-password-encryption-key-id": "225",
+                        "ig-set-password-encryption-pub-key": "PUBKEY",
+                    })
+                return FakeResp({})
+
+        class FakeClient:
+            public = FakePublic()
+
+        key_id, pub = simust_instagram_live._password_publickeys(FakeClient())
+        self.assertEqual(key_id, 225)
+        self.assertEqual(pub, "PUBKEY")
+
+    def test_password_publickeys_errors_when_missing(self):
+        class FakeResp:
+            headers = {}
+
+        class FakeClient:
+            class public:
+                @staticmethod
+                def get(_url):
+                    return FakeResp()
+
+        with self.assertRaises(RuntimeError) as raised:
+            simust_instagram_live._password_publickeys(FakeClient())
+        self.assertIn("encryption keys", str(raised.exception))

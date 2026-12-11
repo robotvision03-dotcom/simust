@@ -88,6 +88,37 @@ def _drop_session_file():
             pass
 
 
+def _password_publickeys(client):
+    """Fetch IG password encryption keys (qe/sync often 404s without them).
+
+    Instagram stopped returning ``ig-set-password-encryption-*`` on
+    ``/api/v1/qe/sync/``. ``launcher/sync/`` still provides key-id + pub key;
+    without that patch ``client.login`` raises TypeError(int(None)).
+    """
+    last_exc: Optional[BaseException] = None
+    for url in (
+        "https://i.instagram.com/api/v1/launcher/sync/",
+        "https://i.instagram.com/api/v1/qe/sync/",
+    ):
+        try:
+            resp = client.public.get(url)
+        except Exception as exc:  # network / library noise
+            last_exc = exc
+            continue
+        key_id = resp.headers.get("ig-set-password-encryption-key-id")
+        pub = resp.headers.get("ig-set-password-encryption-pub-key")
+        if key_id not in (None, "") and pub:
+            try:
+                return int(key_id), pub
+            except (TypeError, ValueError) as exc:
+                last_exc = exc
+                continue
+    raise RuntimeError(
+        "Instagram did not return password encryption keys "
+        "(launcher/sync and qe/sync). Try again in a minute."
+    ) from last_exc
+
+
 def _login():
     try:
         from instagrapi import Client
@@ -96,6 +127,9 @@ def _login():
     user, password = _credentials()
     client = Client()
     client.delay_range = [1, 2]
+    # instagrapi 3.x encrypts the password via public keys; patch the broken
+    # qe/sync lookup so CAA / legacy login both work on current Instagram.
+    client.password_publickeys = lambda: _password_publickeys(client)
     saved = _saved_session_user(_SESSION_PATH) if os.path.isfile(_SESSION_PATH) else ""
     if saved and saved.lower() != user.lower():
         logger.info("Instagram session is for %s; signing in as %s", saved, user)
@@ -108,9 +142,15 @@ def _login():
             logger.info("Instagram session file could not be loaded; signing in again")
             _drop_session_file()
     try:
-        client.login(user, password)
+        # Prefer legacy accounts login — CAA bloks path still works with the
+        # key patch, but legacy is the path Instagram falls back to anyway.
+        if hasattr(client, "login_legacy"):
+            client.login_legacy(user, password)
+        else:
+            client.login(user, password)
     except Exception as exc:
         name = type(exc).__name__
+        detail = str(exc or "").strip()
         _drop_session_file()
         if "Challenge" in name or "TwoFactor" in name:
             raise RuntimeError(
@@ -125,7 +165,22 @@ def _login():
                 "Set INSTAGRAM_USERNAME and INSTAGRAM_PASSWORD in lab.env to a different account, "
                 "restart app.py, then press Insta again."
             ) from exc
-        raise RuntimeError("Instagram login failed: " + name) from exc
+        # Retry once via CAA login if legacy failed for a non-challenge reason.
+        if name != "TypeError" and hasattr(client, "login"):
+            try:
+                client.password_publickeys = lambda: _password_publickeys(client)
+                client.login(user, password)
+            except Exception as retry_exc:
+                name = type(retry_exc).__name__
+                detail = str(retry_exc or "").strip()
+                _drop_session_file()
+                raise RuntimeError(
+                    "Instagram login failed: " + name + ((" — " + detail[:180]) if detail else "")
+                ) from retry_exc
+        else:
+            raise RuntimeError(
+                "Instagram login failed: " + name + ((" — " + detail[:180]) if detail else "")
+            ) from exc
     try:
         client.dump_settings(_SESSION_PATH)
     except Exception:

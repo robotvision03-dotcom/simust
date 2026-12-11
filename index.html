@@ -9003,13 +9003,6 @@
                         ),
                         React.createElement('div', { className: "transport-bar", style: { position: "static" } },
                             React.createElement('button', {
-                                onClick: function() { startRealtimePlayback("A", { both: true }); },
-                                disabled: !canPlayBoth(),
-                                title: "Start Field A and Field B together",
-                                className: "btn-primary btn-realtime px-6 py-2 font-bold" +
-                                    (!canPlayBoth() ? " opacity-50" : "")
-                            }, "Play A + B"),
-                            React.createElement('button', {
                                 onClick: toggleInstagramLive,
                                 disabled: !realtimeRunning,
                                 title: "Go live on Instagram with Field A camera 1",

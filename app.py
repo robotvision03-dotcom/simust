@@ -5261,14 +5261,17 @@ async def instagram_live(req: Request):
         data = {}
     data = data or {}
     turn_on = bool(data.get("on"))
+    import importlib
     import simust_instagram_live
+    # Reload so lab Insta picks up login-key fixes without a full app restart.
+    simust_instagram_live = importlib.reload(simust_instagram_live)
     if not turn_on:
         live = simust_instagram_live.stop_live()
         return {"status": "success", "instagram_live": live}
     if not _realtime_is_running():
         raise HTTPException(409, "Start a test first, then press Insta")
     try:
-        live = simust_instagram_live.start_live()
+        live = await asyncio.to_thread(simust_instagram_live.start_live)
     except Exception as exc:
         raise HTTPException(502, str(exc))
     return {"status": "success", "instagram_live": live}
