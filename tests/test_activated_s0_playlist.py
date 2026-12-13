@@ -419,6 +419,38 @@ class ApFacMetricTests(unittest.TestCase):
         self.assertNotEqual(specs["A4"]["lines"], ["-"])
         self.assertEqual(specs["A4"]["label"], "First Action Preference")
 
+    def test_numbers_and_worldclass_hide_ap_fap(self):
+        from app import (
+            compute_aep_fac_from_results,
+            level_supports_ap_fap,
+            summarize_results_section_metrics,
+            build_results_ring_panel,
+        )
+
+        rows = [
+            {
+                "video_index": 1,
+                "field": "A",
+                "result": "Correct",
+                "winning_screen": "A1",
+                "screens": ["A1", "A5"],
+                "aep_dual_pass": True,
+            },
+        ]
+        self.assertTrue(level_supports_ap_fap("L03-HighPerformance/S0.T1"))
+        self.assertFalse(level_supports_ap_fap("L03-HighPerformance/S1.T2"))
+        self.assertFalse(level_supports_ap_fap("L05-WorldClass/S0.T1"))
+        pref = compute_aep_fac_from_results(rows, level_id="L03-HighPerformance/S1.T2")
+        self.assertFalse(pref.get("show_ap_fac"))
+        panel = build_results_ring_panel(
+            summarize_results_section_metrics(
+                rows, level_id="L03-HighPerformance/S1.T2"
+            ),
+            "A",
+            level_id="L03-HighPerformance/S1.T2",
+        )
+        self.assertFalse(panel.get("show_ap_fac"))
+
 
 if __name__ == "__main__":
     unittest.main()

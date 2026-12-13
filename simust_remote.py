@@ -252,7 +252,9 @@ def get_status() -> Dict[str, Any]:
     if updated:
         try:
             stamp = time.strptime(updated[:19], "%Y-%m-%dT%H:%M:%S")
-            if time.time() - time.mktime(stamp) > 45:
+            # Lab heartbeat / status push stops when the training PC or uvicorn dies.
+            # Keep this short so Android/web clear "RUNNING" blink promptly.
+            if time.time() - time.mktime(stamp) > 20:
                 status["lab_online"] = False
         except (ValueError, OverflowError, OSError):
             pass

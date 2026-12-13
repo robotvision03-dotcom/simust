@@ -5117,6 +5117,38 @@
                 return levelId.split('/')[0];
             }
 
+            // Display only: S0.T2 → C1.T2 (internal ids stay S*). Matches operator.
+            function formatComponentLabel(levelId, themeOrDisplay) {
+                var id = String(levelId || '');
+                var theme = String(themeOrDisplay || '');
+                if (!theme && id.indexOf('/') >= 0) {
+                    theme = id.split('/').slice(1).join('/') || '';
+                }
+                theme = String(theme)
+                    .replace(/^(Foundation|Entry|Activated|High Performance|Elite|World[- ]?Class)\s*[·,\-:]?\s*/i, '')
+                    .trim();
+                var match = theme.match(/S(\d+)\.T(\d+)/i);
+                if (!match) return theme || '';
+                var series = parseInt(match[1], 10);
+                var testNum = match[2];
+                var component = series + 1; // Entry→WC: S0=C1, S1=C2, …
+                if (/L00-Foundation|Foundation/i.test(id) && !/L0[1-5]-/i.test(id)) {
+                    return theme; // Foundation playlists stay SF-*
+                }
+                return 'C' + component + '.T' + testNum;
+            }
+
+            /** Rewrite any leftover S#.T# tokens in user-visible strings. */
+            function rewriteStoCDisplay(text, levelIdHint) {
+                var hint = String(levelIdHint || text || '');
+                return String(text || '').replace(/\bS(\d+)\.T(\d+)\b/gi, function(_m, s, t) {
+                    if (/Foundation|SF-\d/i.test(hint) && !/L0[1-5]-|Entry|Activated|High|Elite|World/i.test(hint)) {
+                        return _m;
+                    }
+                    return 'C' + (parseInt(s, 10) + 1) + '.T' + t;
+                });
+            }
+
             function getMainLevelIndex(levelId) {
                 var main = getMainLevelId(levelId);
                 return MAIN_LEVELS.findIndex(function(l) { return l.id === main; });
@@ -5149,8 +5181,9 @@
                 });
                 if (unlocked.indexOf('L00-Foundation') === -1) unlocked = ['L00-Foundation'].concat(unlocked);
                 var current = String(src.current_level || 'L00-Foundation');
-                if (isRemovedCogfitLevel(current) || unlocked.indexOf(current) === -1) {
-                    // Prefer the highest unlocked football set still on the ladder.
+                // Keep a saved development level even if unlock list is temporarily sparse
+                // (host sync lag); only rewrite removed/legacy COGFIT ids.
+                if (isRemovedCogfitLevel(current)) {
                     current = 'L00-Foundation';
                     for (var i = ALL_LEVELS.length - 1; i >= 0; i--) {
                         if (unlocked.indexOf(ALL_LEVELS[i]) !== -1) {
@@ -5158,11 +5191,14 @@
                             break;
                         }
                     }
+                } else if (unlocked.indexOf(current) === -1 && current !== 'L00-Foundation') {
+                    if (unlocked.indexOf(current) === -1) unlocked = unlocked.concat([current]);
                 }
                 return Object.assign({}, src, {
                     unlocked_levels: unlocked,
                     completed_levels: completed,
-                    current_level: current
+                    current_level: current,
+                    current_level_display: src.current_level_display || ''
                 });
             }
 
@@ -5223,6 +5259,7 @@
                 var completed = progress.completed_levels || [];
                 // Use the saved current development level (not a stale COGFIT unlock).
                 var current = progress.current_level || "L00-Foundation";
+                var apiDisplay = String(progress.current_level_display || '').trim();
 
                 var total = ALL_LEVELS.length || 96;
                 var units = developmentProgressUnits(progress);
@@ -5245,8 +5282,9 @@
                         }
                     }
                 } else if (current.indexOf('/') >= 0) {
-                    subLabel = current.split('/').slice(1).join('/');
+                    subLabel = formatComponentLabel(current, current.split('/').slice(1).join('/'));
                 }
+                subLabel = rewriteStoCDisplay(subLabel, current);
 
                 var mainName = t('levelFoundation', 'Foundation');
                 var description = t('levelTrackJourney', 'Track your journey through the SIMUST levels.');
@@ -5276,6 +5314,11 @@
                     description = t('levelDescWorldClass', 'You are demonstrating world-class behaviour consistency.');
                     levelNumber = "06";
                 }
+                // Prefer server display (C#.T#) when present; always scrub leftover S#.T#.
+                if (apiDisplay && !/S\d+\.T\d+/i.test(apiDisplay)) {
+                    mainName = apiDisplay;
+                }
+                mainName = rewriteStoCDisplay(mainName, current);
 
                 var scaleLabels = {
                     "L00-Foundation": t('scaleFoundation', 'FOUNDATION'),
@@ -6103,7 +6146,7 @@
             }
 
             function sessionLevelLabel(session) {
-                // e.g. "Foundation, SF-30N" or "Activated, S1.T1"
+                // e.g. "Foundation, SF-30N" or "Activated, C2.T1"
                 var meta = (session && session.session) || {};
                 var level = String(meta.level || session.level || '');
                 var sub = String(meta.subdirectory || session.subdirectory || '').trim();
@@ -6119,9 +6162,12 @@
                 if (!set && level.indexOf('/') !== -1) {
                     set = level.split('/').pop() || '';
                 }
+                if (band !== 'Foundation' && set) {
+                    set = formatComponentLabel(level, set) || set;
+                }
                 var name = set ? (band + ', ' + set) : (band || '—');
                 if (meta.simulation) name += ' · Simulator';
-                return name;
+                return rewriteStoCDisplay(name, level);
             }
 
             function progressLevelLabel(progress) {
@@ -6139,31 +6185,70 @@
                 }
                 var name = 'Foundation';
                 if (raw.indexOf('L00-Foundation') === 0) name = 'Foundation' + (playlist ? (' · ' + playlist) : '');
-                else if (raw.indexOf('L01-Entry') === 0) name = 'Entry' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');
-                else if (raw.indexOf('L02-Activated') === 0) name = 'Activated' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');
-                else if (raw.indexOf('L03-HighPerformance') === 0) name = 'High Performance' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');
-                else if (raw.indexOf('L04-Elite') === 0) name = 'Elite' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');
-                else if (raw.indexOf('L05-WorldClass') === 0) name = 'World-Class' + (raw.indexOf('/') >= 0 ? (' · ' + raw.split('/').slice(1).join('/')) : '');
-                return name;
+                else if (raw.indexOf('L01-Entry') === 0) name = 'Entry' + (raw.indexOf('/') >= 0 ? (' · ' + formatComponentLabel(raw)) : '');
+                else if (raw.indexOf('L02-Activated') === 0) name = 'Activated' + (raw.indexOf('/') >= 0 ? (' · ' + formatComponentLabel(raw)) : '');
+                else if (raw.indexOf('L03-HighPerformance') === 0) name = 'High Performance' + (raw.indexOf('/') >= 0 ? (' · ' + formatComponentLabel(raw)) : '');
+                else if (raw.indexOf('L04-Elite') === 0) name = 'Elite' + (raw.indexOf('/') >= 0 ? (' · ' + formatComponentLabel(raw)) : '');
+                else if (raw.indexOf('L05-WorldClass') === 0) name = 'World-Class' + (raw.indexOf('/') >= 0 ? (' · ' + formatComponentLabel(raw)) : '');
+                return rewriteStoCDisplay(name, raw);
             }
 
-            // ----- Helper: compute session metrics (unchanged) -----
+            // ----- Helper: compute session metrics -----
             function computeSessionMetrics(session) {
                 var stats = session.statistics || {};
                 var actions = session.actions || [];
-                var correct = stats.correct || 0;
-                var late = stats.late || 0;
-                var wrong = stats.wrong || 0;
-                var miss = stats.miss || 0;
-                var total = correct + late + wrong + miss || actions.length || 0;
-                var avgFinishingTime = stats.avg_finishing_time || 0;
-                var totalDistance = stats.total_distance || 0;
-                var avgAe = stats.avg_ae || 0;
-                if (avgAe === 0 && total > 0) {
-                    var sumAe = actions.reduce(function(s, a) { return s + (a.ae || 0); }, 0);
-                    avgAe = sumAe / total;
+                var correct = parseInt(stats.correct, 10) || 0;
+                var late = parseInt(stats.late, 10) || 0;
+                var wrong = parseInt(stats.wrong, 10) || 0;
+                var miss = parseInt(stats.miss, 10) || 0;
+                // Prefer action rows when the saved board was empty / incomplete.
+                if (actions.length && (correct + late + wrong + miss) <= 0) {
+                    correct = late = wrong = miss = 0;
+                    actions.forEach(function(a) {
+                        var r = String((a && (a.result || a.Result)) || '').trim().toLowerCase();
+                        if (r === 'correct') correct++;
+                        else if (r === 'late') late++;
+                        else if (r === 'miss' || r === 'missed') miss++;
+                        else wrong++;
+                    });
                 }
-                var aac = total > 0 ? ((correct + late) / total * 100) : 0;
+                var total = correct + late + wrong + miss;
+                if (total <= 0) total = actions.length || 0;
+                var avgFinishingTime = parseFloat(stats.avg_finishing_time) || 0;
+                if (avgFinishingTime <= 0 && actions.length > 0) {
+                    var sumFt = 0;
+                    var ftN = 0;
+                    actions.forEach(function(a) {
+                        var ft = parseFloat((a && (a.finishing_time || a.execution_time || a.time)) || 0);
+                        if (ft > 0) { sumFt += ft; ftN++; }
+                    });
+                    if (ftN > 0) avgFinishingTime = sumFt / ftN;
+                }
+                var totalDistance = parseFloat(stats.total_distance) || 0;
+                if (totalDistance <= 0 && actions.length > 0) {
+                    var sumDist = 0;
+                    actions.forEach(function(a) {
+                        var d = parseFloat((a && (a.distance || a.displacement || a.body_displacement)) || 0);
+                        if (d > 0) sumDist += d;
+                    });
+                    if (sumDist > 0) totalDistance = sumDist;
+                }
+                var avgAe = parseFloat(stats.avg_ae) || 0;
+                if (avgAe === 0 && actions.length > 0) {
+                    var sumAe = 0;
+                    var aeN = 0;
+                    actions.forEach(function(a) {
+                        var v = parseFloat((a && (a.ae || a.AE)) || 0);
+                        if (v > 0) { sumAe += v; aeN++; }
+                    });
+                    if (aeN > 0) avgAe = sumAe / aeN;
+                }
+                // Always derive AAC when we have a board — 0% is real data, not "–".
+                var aac = parseFloat(stats.aac);
+                if (!isFinite(aac) || aac < 0) aac = 0;
+                if (total > 0) {
+                    aac = ((correct + late) / total) * 100;
+                }
                 var aepRightCount = 0,
                     aepLeftCount = 0;
                 actions.forEach(function(a) {
@@ -6309,17 +6394,31 @@
                     sessionsData = [];
                     trendPage = 0;
                 }
+                // Stale live_* snapshots (1 Wrong, no AE) must not hide real finals on the dashboard.
+                var useLiveForMetrics = false;
                 if (liveSession) {
-                    previousSession = latestSession;
-                    previousDate = latestDate;
-                    latestSession = liveSession;
-                    var ld = new Date(liveSession.session && liveSession.session.timestamp || liveSession.timestamp);
-                    latestDate = isNaN(ld.getTime()) ? 'Live' : ld.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+                    var liveProbe = computeSessionMetrics(liveSession);
+                    var liveUseful = (liveProbe.avgAe > 0) ||
+                        ((liveProbe.correct + liveProbe.late) > 0) ||
+                        (liveProbe.total >= 4);
+                    var completedProbe = latestSession ? computeSessionMetrics(latestSession) : null;
+                    var liveBeatsCompleted = !completedProbe ||
+                        liveProbe.total > completedProbe.total ||
+                        liveProbe.avgAe > completedProbe.avgAe ||
+                        ((liveProbe.correct + liveProbe.late) > (completedProbe.correct + completedProbe.late));
+                    useLiveForMetrics = (sessions.length === 0) || (liveUseful && liveBeatsCompleted);
+                    if (useLiveForMetrics) {
+                        previousSession = latestSession;
+                        previousDate = latestDate;
+                        latestSession = liveSession;
+                        var ld = new Date(liveSession.session && liveSession.session.timestamp || liveSession.timestamp);
+                        latestDate = isNaN(ld.getTime()) ? 'Live' : ld.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+                    }
                 }
-                latestSessionDate.textContent = liveSession
+                latestSessionDate.textContent = useLiveForMetrics
                     ? ('Live now · ' + sessionLevelLabel(liveSession))
                     : (sessions.length > 0 ? ('Session on ' + latestDate + ' · ' + sessionLevelLabel(latestSession)) : 'No sessions yet');
-                latestSessionSub.textContent = liveSession
+                latestSessionSub.textContent = useLiveForMetrics
                     ? 'Updating from the training machine. Finished results replace this when the test is saved.'
                     : (sessions.length > 1 ?
                     'Comparing with previous session (' + previousDate + ')' :
@@ -6366,7 +6465,7 @@
 
                     items.push({
                         label: tt('actionEfficiency', 'Action Efficiency'),
-                        value: avgAe > 0 ? avgAe.toFixed(1) + '%' : '–',
+                        value: total > 0 ? (avgAe > 0 ? avgAe.toFixed(1) + '%' : '0.0%') : '–',
                         arrow: getArrow(avgAe, prev ? prev.avgAe : null, true),
                         sub: tt('fromNActions', 'from {n} actions').replace('{n}', String(total)),
                         highlight: 'highlight-big'
@@ -6374,7 +6473,7 @@
 
                     items.push({
                         label: tt('actionAccuracy', 'Action Accuracy'),
-                        value: aac > 0 ? aac.toFixed(0) + '%' : '–',
+                        value: total > 0 ? aac.toFixed(0) + '%' : '–',
                         arrow: getArrow(aac, prev ? prev.aac : null, true),
                         sub: '(C+L)/Total',
                         highlight: 'highlight-big'
@@ -6519,11 +6618,11 @@
                     updateRingChart('ring-aet', 'ring-aet-value', aetNumeric, aetDisplay, 100, levelFill);
 
                     var aeNumeric = avgAe > 0 ? avgAe : 0;
-                    var aeDisplay = avgAe > 0 ? avgAe.toFixed(1) + '%' : '–';
+                    var aeDisplay = metrics.total > 0 ? (avgAe > 0 ? avgAe.toFixed(1) + '%' : '0.0%') : '–';
                     updateRingChart('ring-ae', 'ring-ae-value', aeNumeric, aeDisplay, 100, levelFill);
 
                     var aacNumeric = aac > 0 ? aac : 0;
-                    var aacDisplay = aac > 0 ? aac.toFixed(0) + '%' : '–';
+                    var aacDisplay = metrics.total > 0 ? aac.toFixed(0) + '%' : '–';
                     updateRingChart('ring-aac', 'ring-aac-value', aacNumeric, aacDisplay, 100, levelFill);
 
                     var bdpNumeric = Math.min(100, (totalDistance / 120) * 100);

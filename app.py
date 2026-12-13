@@ -1462,7 +1462,7 @@ def get_next_level(current_level_id: str) -> Optional[str]:
 
     Every listed sub-level is played in order (S0/S1.T1…T5, then later
     series where the band has them). Passing the last set of a band opens
-    the next band's first set (Entry S1.T5 → Activated S1.T1, Activated
+    the next band's first set (Entry S1.T5 → Activated S0.T1, Activated
     S2.T5 → High Performance S0.T1, High Performance S3.T5 → Elite S0.T1,
     Elite S4.T5 → World Class S0.T1). World Class S4.T5 is the end.
     """
@@ -1698,13 +1698,13 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
 
 
 def _open_level(progress: dict, next_level: Optional[str], *, from_score_pass: bool = False) -> None:
-    """Open the next set and keep every earlier set open. The highest one becomes current.
+    """Open the next set after a min-score pass (or admin unlock).
 
     Manual Lock blocks casual re-open (host pull / UI). An earned score pass on
     the previous set clears the lock on this next set and opens it — Foundation
     SF-180N → Entry, and every later band, level up the same way.
-    Score-pass also fills every prior hole so Mode 2 cannot leave S2.T4 locked
-    while S2.T5 / S3.T* are already open.
+    Score-pass heals holes only inside that band (never Entry→… from a sparse
+    Elite/WC unlock).
     """
     if not next_level:
         return
@@ -1716,8 +1716,7 @@ def _open_level(progress: dict, next_level: Optional[str], *, from_score_pass: b
     simust_progress._unique_append(levels, next_level)
     progress["unlocked_levels"] = levels
     if from_score_pass:
-        # Fill holes inside the already-reached span only; earned pass may clear
-        # sticky locks there. Does not unlock Entry→… from a sparse WC jump.
+        # Band-scoped heal only; earned pass may clear sticky locks there.
         simust_progress.heal_unlock_gaps(progress, ALL_LEVELS, clear_locks=True)
     simust_progress.sync_current_development_level(progress, ALL_LEVELS)
     eligible = [item for item in (progress.get("eligible_levels") or []) if item != next_level]
@@ -3193,10 +3192,8 @@ def _orphan_realtime_processes_alive(max_age_sec: float = 2.5) -> bool:
     return alive
 
 
-def _realtime_is_running() -> bool:
-    """True when a tracked session or orphan player/camera process is still alive."""
-    if _realtime_session_active:
-        return True
+def _realtime_child_processes_alive() -> bool:
+    """True when the tracked smart player or camera process handle is live."""
     try:
         if smart_player_process is not None and smart_player_process.poll() is None:
             return True
@@ -3207,8 +3204,30 @@ def _realtime_is_running() -> bool:
             return True
     except Exception:
         pass
+    return False
+
+
+def _realtime_is_running() -> bool:
+    """True when player/camera (or orphan) is alive.
+
+    The session flag alone is not enough: if the operator closes Screen 2 /
+    kills Python under us, remotes must see processes_alive=false and unlock.
+    Keep a short startup grace so Start is not reported idle before spawn.
+    """
+    if _realtime_child_processes_alive():
+        return True
     # Lost handles after Mode 2 multi-continue — still treat as running for Stop.
-    return _orphan_realtime_processes_alive()
+    if _orphan_realtime_processes_alive():
+        return True
+    if _realtime_session_active:
+        try:
+            age = time.time() - float(_realtime_session_started_at or 0)
+        except (TypeError, ValueError):
+            age = 999.0
+        # Startup / Mode 2 hand-off window only.
+        if age < 15.0:
+            return True
+    return False
 
 
 def _parse_queued_at(value) -> Optional[float]:
@@ -3960,6 +3979,7 @@ def _field_levels_snapshot() -> dict:
 
 
 def playback_status_snapshot() -> dict:
+    global _realtime_session_active
     if realtime_aborted and _realtime_session_active:
         return {
             "state": "aborted",
@@ -4004,6 +4024,15 @@ def playback_status_snapshot() -> dict:
     fields_playing = any(
         str(fields_map.get(fid) or "").strip().lower() == "playing" for fid in ("A", "B")
     )
+    # Drop sticky session when every player/camera process is gone (manual close).
+    if _realtime_session_active and not alive:
+        try:
+            age = time.time() - float(_realtime_session_started_at or 0)
+        except (TypeError, ValueError):
+            age = 999.0
+        if age >= 15.0:
+            _realtime_session_active = False
+            status["session_active"] = False
     if (stale_busy or fields_playing) and not alive and not _realtime_session_active:
         try:
             status_path = os.path.join(SIMUST_PLAYER_DIRECTORY, "playback_status.json")
@@ -7823,7 +7852,65 @@ def _fac_side_display(fac_left_count: int, fac_right_count: int) -> str:
     return "Left / Right"
 
 
-def compute_aep_fac_from_results(results_list) -> dict:
+def level_supports_ap_fap(*parts) -> bool:
+    """AP/FAP only for Players C1 (Entry/Activated/HP/Elite S0.T*).
+
+    Numbers / Sum / Divergent / Elite Players-2 / World Class never show AP/FAP
+    — results screens 3/4 use the band logo instead.
+    """
+    blob = " ".join(str(p or "") for p in parts).replace("\\", "/")
+    if not blob.strip():
+        return False
+    if re.search(r"L05-WorldClass|WorldClass", blob, re.I):
+        return False
+    if re.search(r"L00-Foundation", blob, re.I) and not re.search(
+        r"L0[1-4]-(Entry|Activated|HighPerformance|Elite)", blob, re.I
+    ):
+        return False
+    # Clear non-S0 series stamp without an S0 Players set in the same blob.
+    if re.search(r"/S[1-9]\.T[1-5]", blob, re.I) and not re.search(
+        r"/S0\.T[1-5]", blob, re.I
+    ):
+        return False
+    return bool(
+        re.search(
+            r"L0[1-4]-(Entry|Activated|HighPerformance|Elite).{0,120}?S0\.T[1-5]",
+            blob,
+            re.I,
+        )
+    )
+
+
+def _empty_aep_fac_metrics() -> dict:
+    return {
+        "aep_left": 0.0,
+        "aep_right": 0.0,
+        "aep_left_n": 0,
+        "aep_right_n": 0,
+        "aep_total": 0,
+        "aep_display": "",
+        "fac_left": 0.0,
+        "fac_right": 0.0,
+        "fac_left_n": 0,
+        "fac_right_n": 0,
+        "fac_total": 0,
+        "fac_side": "",
+        "fac_display": "",
+        "fap_display": "",
+        "fap_side": "",
+        "show_ap_fac": False,
+        "ap_actions": 0,
+    }
+
+
+def clear_ap_fac_metrics(metrics: Optional[dict]) -> dict:
+    """Strip AP/FAP from a metrics/panel dict (logo on 3/4 instead)."""
+    out = dict(metrics or {})
+    out.update(_empty_aep_fac_metrics())
+    return out
+
+
+def compute_aep_fac_from_results(results_list, level_id: str = "") -> dict:
     """Action Preference (AP) and First Action Preference (FAP).
 
     AP: Correct finishes on AP actions only (dual-goal / ``aep_dual_pass``);
@@ -7831,7 +7918,27 @@ def compute_aep_fac_from_results(results_list) -> dict:
     (never an average of per-test percentages).
 
     FAP: per test (``video_index``), the first AP action's Left/Right side.
+
+    When ``level_id`` is a non-Players-C1 set (Numbers, WC, …), returns empty
+    AP/FAP so results show the logo instead.
     """
+    lid = str(level_id or "").strip()
+    if not lid:
+        for row in list(results_list or []):
+            if not isinstance(row, dict):
+                continue
+            cand = str(
+                row.get("level")
+                or row.get("level_id")
+                or row.get("Level")
+                or ""
+            ).strip()
+            if cand:
+                lid = cand
+                break
+    if lid and not level_supports_ap_fap(lid):
+        return _empty_aep_fac_metrics()
+
     rows = list(results_list or [])
     aep_left = aep_right = 0
     for row in rows:
@@ -8372,7 +8479,7 @@ def apply_finish_balls_efficiency(metrics):
     return metrics
 
 
-def summarize_results_section_metrics(results_list):
+def summarize_results_section_metrics(results_list, level_id: str = ""):
     """Per-section (one playlist video) rings: AET / AE / ACC / displacement stamp max."""
     results_list = list(results_list or [])
     total_distance = 0.0
@@ -8482,7 +8589,7 @@ def summarize_results_section_metrics(results_list):
             results_list, aet_percent, mode=score_mode_for_clock
         )
 
-    pref = compute_aep_fac_from_results(results_list)
+    pref = compute_aep_fac_from_results(results_list, level_id=level_id)
     return {
         "total_distance": float(total_distance),
         "correct": correct,
@@ -8762,8 +8869,12 @@ def aggregate_final_section_metrics(all_results, session_folder=None):
 
 
 
-def build_results_ring_panel(metrics, field="A"):
+def build_results_ring_panel(metrics, field="A", level_id: str = ""):
     """Pack metric values + Field A/B slice map for combined dual-field overlays."""
+    metrics = dict(metrics or {})
+    lid = str(level_id or metrics.get("level_id") or metrics.get("level") or "").strip()
+    if lid and not level_supports_ap_fap(lid):
+        metrics = clear_ap_fac_metrics(metrics)
     try:
         import simust_fields
         fid = simust_fields.normalize_field(field) or "A"
@@ -8873,12 +8984,17 @@ def build_results_ring_panel(metrics, field="A"):
 
 
 def prepare_field_section_metrics(
-    results_rows, fdir, video_index=None, is_final=False, recompute_distance=True,
+    results_rows,
+    fdir,
+    video_index=None,
+    is_final=False,
+    recompute_distance=True,
+    level_id: str = "",
 ):
     if is_final:
         metrics = aggregate_final_section_metrics(results_rows, session_folder=fdir)
     else:
-        metrics = summarize_results_section_metrics(results_rows)
+        metrics = summarize_results_section_metrics(results_rows, level_id=level_id)
         # Per-test Displacement needs recognition hips when results.json still
         # has total_distance=0 (common mid-session / sim). Scoped to video_index.
         if recompute_distance and fdir and video_index is not None:
@@ -8887,6 +9003,12 @@ def prepare_field_section_metrics(
                 metrics["total_distance"] = recomputed
         metrics["distance_m_display"] = distance_m_display(metrics.get("total_distance"))
         apply_finish_balls_efficiency(metrics)
+    lid = str(level_id or "").strip()
+    if lid and not level_supports_ap_fap(lid):
+        metrics = clear_ap_fac_metrics(metrics)
+        metrics["level_id"] = lid
+    elif lid:
+        metrics["level_id"] = lid
     return metrics
 
 # ---------- generate_results_video_from_results ----------
@@ -9900,7 +10022,20 @@ def _build_create_video_results_sync(data, directory, video_index, spawn_display
         )
     ):
         use_shared = True
-        shared_section = summarize_results_section_metrics(combined_rows)
+        _level_hint = ""
+        try:
+            for _fid_hint in ("A", "B"):
+                slot = _pf_fields_live.get(_fid_hint)
+                if isinstance(slot, dict) and slot.get("level"):
+                    _level_hint = str(slot.get("level") or "")
+                    break
+            if not _level_hint:
+                _level_hint = str((_pf_live.get("level") if isinstance(_pf_live, dict) else "") or "")
+        except Exception:
+            _level_hint = ""
+        shared_section = summarize_results_section_metrics(
+            combined_rows, level_id=_level_hint
+        )
 
     for fid, (fdir, video_results) in per_field_video.items():
         # Recompute hips only when this test still has 0 m (session-end stamp
@@ -9910,17 +10045,26 @@ def _build_create_video_results_sync(data, directory, video_index, spawn_display
             need_dist = max(float(r.get("total_distance") or 0) for r in video_results) <= 0
         except (TypeError, ValueError):
             need_dist = True
+        slot = _pf_fields_live.get(fid) if isinstance(_pf_fields_live.get(fid), dict) else {}
+        level_hint = str(
+            (slot or {}).get("level")
+            or (_pf_live.get("level") if isinstance(_pf_live, dict) else "")
+            or ""
+        ).strip()
         section = prepare_field_section_metrics(
             video_results,
             fdir,
             video_index=video_index,
             is_final=False,
             recompute_distance=need_dist,
+            level_id=level_hint,
         )
         if use_shared and shared_section:
             section = _overlay_shared_score_metrics(section, shared_section)
+            if level_hint and not level_supports_ap_fap(level_hint):
+                section = clear_ap_fac_metrics(section)
         save_section_metrics_entry(fdir, video_index, section)
-        panels[fid] = build_results_ring_panel(section, field=fid)
+        panels[fid] = build_results_ring_panel(section, field=fid, level_id=level_hint)
         if primary_rows is None or fid == primary_fid:
             primary_rows = combined_rows if use_shared and combined_rows else video_results
             primary_fid = fid
@@ -10226,13 +10370,18 @@ def _build_create_results_video_sync(data, session_root, directory, field_id, sp
                 all_combined_rows,
                 field_dirs[0][1],
                 is_final=True,
+                level_id=_session_level,
             )
         for fid, fdir, rows in field_dirs:
-            metrics = prepare_field_section_metrics(rows, fdir, is_final=True)
-            if use_shared_final and shared_final:
-                metrics = _overlay_shared_score_metrics(metrics, shared_final)
             slot = _pf_fields.get(fid) if isinstance(_pf_fields.get(fid), dict) else {}
             level_for_mode = str((slot or {}).get("level") or _session_level or "").strip()
+            metrics = prepare_field_section_metrics(
+                rows, fdir, is_final=True, level_id=level_for_mode
+            )
+            if use_shared_final and shared_final:
+                metrics = _overlay_shared_score_metrics(metrics, shared_final)
+                if level_for_mode and not level_supports_ap_fap(level_for_mode):
+                    metrics = clear_ap_fac_metrics(metrics)
             metrics = apply_simulator_score_mode_to_metrics(
                 metrics or {},
                 fid,
@@ -10240,8 +10389,12 @@ def _build_create_results_video_sync(data, session_root, directory, field_id, sp
                 score_field=score_for_mode,
                 fields=_pf_fields,
             )
+            if level_for_mode and not level_supports_ap_fap(level_for_mode):
+                metrics = clear_ap_fac_metrics(metrics)
             field_metrics[fid] = metrics or {}
-            panels[fid] = build_results_ring_panel(metrics, field=fid)
+            panels[fid] = build_results_ring_panel(
+                metrics, field=fid, level_id=level_for_mode
+            )
             if primary_rows is None or fid == primary_fid:
                 primary_rows = all_combined_rows if use_shared_final else rows
                 primary_fid = fid
@@ -10708,11 +10861,68 @@ async def get_player_reports(player_id: str, request: Request):
             index = json.load(f)
         sessions = []
         for entry in index:
-            report_file = os.path.join(player_dir, entry["file"])
-            if os.path.exists(report_file):
-                with open(report_file, 'r', encoding='utf-8') as f:
-                    session_data = json.load(f)
-                    sessions.append(session_data)
+            if not isinstance(entry, dict):
+                continue
+            report_name = entry.get("file") or ""
+            if not report_name and entry.get("session_id"):
+                report_name = f"{entry['session_id']}.json"
+            report_file = os.path.join(player_dir, report_name) if report_name else ""
+            session_data = None
+            if report_file and os.path.exists(report_file):
+                try:
+                    with open(report_file, 'r', encoding='utf-8') as f:
+                        session_data = json.load(f)
+                except Exception:
+                    session_data = None
+            # Index-only rows still surface on My SIMUST when the JSON was lost.
+            if not isinstance(session_data, dict):
+                sid = entry.get("session_id") or (report_name[:-5] if report_name.endswith(".json") else "")
+                if not sid and not any(entry.get(k) not in (None, "") for k in (
+                    "correct", "late", "wrong", "miss", "avg_ae", "total_actions"
+                )):
+                    continue
+                session_data = {
+                    "session": {
+                        "id": sid or "unknown",
+                        "timestamp": entry.get("timestamp") or "",
+                        "level": entry.get("level") or "",
+                        "subdirectory": entry.get("subdirectory") or "",
+                        "live": bool(entry.get("live") or str(sid or "").startswith("live_")),
+                        "final_results": bool(entry.get("final_results")),
+                    },
+                    "statistics": {},
+                    "actions": [],
+                    "total_actions": entry.get("total_actions") or 0,
+                }
+            # Fill empty boards from index so My SIMUST rings are not all "–".
+            stats = session_data.get("statistics")
+            if not isinstance(stats, dict):
+                stats = {}
+                session_data["statistics"] = stats
+            for key in ("correct", "late", "wrong", "miss", "avg_ae", "aac",
+                        "avg_finishing_time", "total_distance"):
+                if stats.get(key) in (None, "", 0, 0.0) and entry.get(key) not in (None, ""):
+                    stats[key] = entry.get(key)
+            try:
+                total = (
+                    int(stats.get("correct") or 0)
+                    + int(stats.get("late") or 0)
+                    + int(stats.get("wrong") or 0)
+                    + int(stats.get("miss") or 0)
+                )
+            except (TypeError, ValueError):
+                total = 0
+            if total <= 0:
+                try:
+                    total = int(entry.get("total_actions") or session_data.get("total_actions") or 0)
+                except (TypeError, ValueError):
+                    total = 0
+            if total > 0 and not float(stats.get("aac") or 0):
+                stats["aac"] = (
+                    (int(stats.get("correct") or 0) + int(stats.get("late") or 0))
+                    / float(total)
+                ) * 100.0
+            sessions.append(session_data)
         sessions.sort(key=lambda x: x.get("session", {}).get("timestamp", ""), reverse=True)
         return {"sessions": _public_sessions(sessions)}
     except HTTPException:
@@ -10746,11 +10956,36 @@ async def delete_player_report(player_id: str, session_id: str):
 
 def _progress_payload(progress: dict) -> dict:
     """CURRENT DEVELOPMENT LEVEL + open sets for operator / My SIMUST clients."""
-    synced = simust_progress.sync_current_development_level(
-        dict(progress or {}), ALL_LEVELS
+    raw = dict(progress or {})
+    synced = simust_progress.sync_current_development_level(dict(raw), ALL_LEVELS)
+    # Prefer the saved current level for the title so a sparse unlock list cannot
+    # rewrite "High Performance · C1.T3" back to Foundation on My SIMUST.
+    cur = str(raw.get("current_level") or synced.get("current_level") or "")
+    playlist = str(
+        raw.get("current_playlist")
+        or synced.get("current_playlist")
+        or ""
     )
+    if cur == "L00-Foundation" or cur.startswith("L00-Foundation"):
+        display = "Foundation" + (f" · {playlist}" if playlist else "")
+    elif "/" in cur:
+        band = (
+            cur.split("/", 1)[0]
+            .replace("L01-Entry", "Entry")
+            .replace("L02-Activated", "Activated")
+            .replace("L03-HighPerformance", "High Performance")
+            .replace("L04-Elite", "Elite")
+            .replace("L05-WorldClass", "World Class")
+        )
+        display = f"{band} · {format_operator_component_label(cur)}"
+    else:
+        display = cur
+    # Keep ladder sync for unlock lists, but do not hide the saved development
+    # level on the profile title when sync would temporarily rewind it.
+    shown_level = str(raw.get("current_level") or "").strip() or synced.get("current_level")
     return {
-        "current_level": synced.get("current_level"),
+        "current_level": shown_level,
+        "current_level_display": display,
         "current_playlist": synced.get("current_playlist"),
         "unlocked_levels": list(synced.get("unlocked_levels") or []),
         "unlocked_playlists": list(synced.get("unlocked_playlists") or []),
@@ -11665,12 +11900,27 @@ def _ingest_player_data_work(data: dict):
                 index_entry["avg_ae"] = round(float(stats.get("avg_ae") or 0), 2)
             except (TypeError, ValueError):
                 index_entry["avg_ae"] = 0
-        for key in ("correct", "late", "wrong", "miss", "total_actions"):
-            if key not in index_entry:
+        for key in ("correct", "late", "wrong", "miss", "total_actions",
+                    "avg_ae", "aac", "avg_finishing_time", "total_distance"):
+            if key not in index_entry or index_entry.get(key) in (None, ""):
                 if key == "total_actions":
                     index_entry[key] = session_report.get("total_actions") or stats.get("total") or 0
                 else:
                     index_entry[key] = stats.get(key, 0)
+        try:
+            board_total = (
+                int(index_entry.get("correct") or 0)
+                + int(index_entry.get("late") or 0)
+                + int(index_entry.get("wrong") or 0)
+                + int(index_entry.get("miss") or 0)
+            )
+        except (TypeError, ValueError):
+            board_total = 0
+        if board_total > 0 and not float(index_entry.get("aac") or 0):
+            index_entry["aac"] = (
+                (int(index_entry.get("correct") or 0) + int(index_entry.get("late") or 0))
+                / float(board_total)
+            ) * 100.0
         if live:
             index_entry["live"] = True
         if session_meta.get("subdirectory"):

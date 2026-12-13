@@ -908,7 +908,7 @@
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.2/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="/static/i18n.js?v=20260916a"></script>
-    <script src="/static/coach_guide.js?v=20261127a"></script>
+    <script src="/static/coach_guide.js?v=20261213a"></script>
 
     <script>
         // Replace all optional chaining (?.) with safe checks to avoid syntax errors
@@ -1354,7 +1354,7 @@
             return text.indexOf("L04-Elite") !== -1 || text.indexOf("L05-WorldClass") !== -1;
         };
 
-        // Operator badge: "Entry · S1.T2" / "Foundation · SF-30N" while a field is live.
+        // Operator badge: "Entry · C1.T2" / "Foundation · SF-30N" while a field is live.
         // Level/content picker: keep CSS viewport centering; only tighten size.
         var fitLevelDropdown = function(menu) {
             if (!menu || !menu.isConnected) return;
@@ -1399,8 +1399,10 @@
             if (/foundation/i.test(level) || band.toLowerCase() === "foundation") {
                 return sub ? ("Foundation · " + sub) : "Foundation";
             }
-            if (band && sub) return band + " · " + sub;
-            return band || sub || level;
+            // Wall / remote badge: always C#.T# (never raw S0.T / S1.T).
+            var component = formatComponentLabel(levelId || (level + "/" + sub), sub);
+            if (band && component) return band + " · " + component;
+            return band || component || level;
         };
 
         var sortLevels = function(levels) {
@@ -8686,29 +8688,64 @@
                 };
             }, []);
 
+            var clearLivePlayUi = function() {
+                remotePlayPendingRef.current = false;
+                realtimeRunningRef.current = false;
+                setRealtimeRunning(false);
+                realtimePausedRef.current = false;
+                setRealtimePaused(false);
+                sessionArmedRef.current = { A: false, B: false };
+                fieldArmGraceUntilRef.current = { A: 0, B: 0 };
+                clearLiveFieldLevels();
+                runningFieldsRef.current = { A: false, B: false };
+                setRunningFields({ A: false, B: false });
+                pausedFieldsRef.current = { A: false, B: false };
+                setPausedFields({ A: false, B: false });
+            };
+
             useEffect(function() {
                 if (!window.SIMUST_PUBLIC || !loggedIn) return;
                 var sessionExpired = false;
+                var wasLabOnline = labOnline !== false;
                 var tick = function() {
                     // Banner uses a public endpoint so an expired Windows login token
                     // cannot paint "Lab offline" while the lab is actually online.
                     axios.get('/lab-link').then(function(res) {
-                        setLabOnline(!!(res.data && res.data.lab_online));
+                        var online = !!(res.data && res.data.lab_online);
+                        setLabOnline(online);
+                        if (!online && wasLabOnline) {
+                            clearLivePlayUi();
+                        }
+                        wasLabOnline = online;
                     }).catch(function() {
                         // Keep last known banner state on transient network errors.
                     });
                     if (!window.SIMUST_TOKEN || sessionExpired) return;
                     axios.get('/remote/status').then(function(res) {
                         if (res.data && typeof res.data.lab_online === 'boolean') {
-                            setLabOnline(!!res.data.lab_online);
+                            var online = !!res.data.lab_online;
+                            setLabOnline(online);
+                            if (!online) {
+                                clearLivePlayUi();
+                                wasLabOnline = false;
+                                return;
+                            }
+                            wasLabOnline = true;
                         }
                         var pb = res.data && res.data['playback-status'];
                         var state = (pb && pb.state) || '';
                         applyLiveFieldLevelsFromStatus(pb, runningFieldsRef.current);
                         // playing_final = training done; do not keep Play locked for the summary clip.
                         var active = state === 'playing' || state === 'paused' || state === 'loading'
-                            || state === 'starting';
-                        if (active && !sessionAbortedRef.current) {
+                            || state === 'starting'
+                            || state === 'level_up' || state === 'level_card' || state === 'intro'
+                            || state === 'opening' || state === 'wait_per_video'
+                            || state === 'per_video_results';
+                        var aliveNow = !!(pb && pb.processes_alive);
+                        if (active && !aliveNow && !remotePlayPendingRef.current) {
+                            // Lab status file stale while Python/camera already gone.
+                            clearLivePlayUi();
+                        } else if (active && !sessionAbortedRef.current) {
                             remotePlayPendingRef.current = false;
                             if (!realtimeRunningRef.current) {
                                 realtimeRunningRef.current = true;
@@ -8734,7 +8771,11 @@
                                 var stickyLive = fieldOperatorStoppedRef.current || { A: false, B: false };
                                 if (stickyLive.A) syncedLive.A = false;
                                 if (stickyLive.B) syncedLive.B = false;
-                                var armedLive = sessionArmedRef.current || { A: false, B: false };
+                                // Mirror any remote-started half so Stop works on this client.
+                                var armedLive = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                                if (syncedLive.A) armedLive.A = true;
+                                if (syncedLive.B) armedLive.B = true;
+                                sessionArmedRef.current = armedLive;
                                 // Armed halves keep Stop/Pause lit for the whole set —
                                 // never drop them when status flickers idle mid-test.
                                 if (armedLive.A || armedLive.B) {
@@ -8797,8 +8838,9 @@
                                 remotePlayPendingRef.current ||
                                 (armedGap.A && nowGap < (graceGap.A || 0)) ||
                                 (armedGap.B && nowGap < (graceGap.B || 0));
-                            if (startGrace || (aliveEnd && state !== 'aborted' && state !== 'completed' && state !== 'closed')) {
-                                // Queued remote Play / Mode 2 gap — keep Stop pushable.
+                            // Keep Stop only while lab processes are still alive (or a
+                            // short remote-queue pending). Dead player/camera → clear blink.
+                            if (aliveEnd && (startGrace || (state !== 'aborted' && state !== 'completed' && state !== 'closed'))) {
                                 var keepGap = { A: !!armedGap.A, B: !!armedGap.B };
                                 if (keepGap.A || keepGap.B) {
                                     runningFieldsRef.current = keepGap;
@@ -8806,23 +8848,15 @@
                                     realtimeRunningRef.current = true;
                                     setRealtimeRunning(true);
                                 }
+                            } else if (remotePlayPendingRef.current && !aliveEnd) {
+                                // Queued Play never reached a live process — drop lamps.
+                                clearLivePlayUi();
                             } else {
                             if (state === 'aborted') {
                                 sessionAbortedRef.current = true;
                                 sessionSavedRef.current = true;
                             }
-                            remotePlayPendingRef.current = false;
-                            realtimeRunningRef.current = false;
-                            setRealtimeRunning(false);
-                            realtimePausedRef.current = false;
-                            setRealtimePaused(false);
-                            sessionArmedRef.current = { A: false, B: false };
-                            fieldArmGraceUntilRef.current = { A: 0, B: 0 };
-                            clearLiveFieldLevels();
-                            runningFieldsRef.current = { A: false, B: false };
-                            setRunningFields({ A: false, B: false });
-                            pausedFieldsRef.current = { A: false, B: false };
-                            setPausedFields({ A: false, B: false });
+                            clearLivePlayUi();
                             }
                         } else if (pb && pb.fields && typeof pb.fields === 'object') {
                             var map = pb.fields;
@@ -8881,6 +8915,75 @@
                 tick();
                 var id = setInterval(tick, 1000);
                 return function() { clearInterval(id); };
+            }, [loggedIn]);
+
+            // Lab PC operator: mirror Android/remote Play so Field blink + Stop stay honest
+            // even when this browser did not press Play (status used to update only after local start).
+            useEffect(function() {
+                if (window.SIMUST_PUBLIC || !loggedIn) return;
+                var tickLab = function() {
+                    axios.get('/playback-status').then(function(res) {
+                        var pb = res.data || {};
+                        var state = String(pb.state || '');
+                        var alive = !!pb.processes_alive;
+                        applyLiveFieldLevelsFromStatus(pb, runningFieldsRef.current);
+                        var active = state === 'playing' || state === 'paused' || state === 'loading'
+                            || state === 'starting'
+                            || state === 'level_up' || state === 'level_card' || state === 'intro'
+                            || state === 'opening' || state === 'wait_per_video'
+                            || state === 'per_video_results'
+                            || state === 'playing_final' || state === 'final' || state === 'wait_final';
+                        if (!alive && !remotePlayPendingRef.current) {
+                            if (realtimeRunningRef.current || (runningFieldsRef.current &&
+                                (runningFieldsRef.current.A || runningFieldsRef.current.B))) {
+                                clearLivePlayUi();
+                            }
+                            return;
+                        }
+                        if (!active) return;
+                        if (!realtimeRunningRef.current) {
+                            realtimeRunningRef.current = true;
+                            setRealtimeRunning(true);
+                        }
+                        var map = (pb.fields && typeof pb.fields === 'object') ? pb.fields : {};
+                        var synced = {
+                            A: map.A === 'playing',
+                            B: map.B === 'playing'
+                        };
+                        var sticky = fieldOperatorStoppedRef.current || { A: false, B: false };
+                        if (sticky.A) synced.A = false;
+                        if (sticky.B) synced.B = false;
+                        var armed = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                        if (synced.A) armed.A = true;
+                        if (synced.B) armed.B = true;
+                        // Finals / no fields map: keep whatever was armed.
+                        if (!synced.A && !synced.B && (armed.A || armed.B) && (
+                            state === 'playing_final' || state === 'final' || state === 'wait_final'
+                            || state === 'level_up' || state === 'per_video_results'
+                        )) {
+                            synced.A = !!armed.A;
+                            synced.B = !!armed.B;
+                        }
+                        sessionArmedRef.current = armed;
+                        var prev = runningFieldsRef.current || { A: false, B: false };
+                        if (!!synced.A !== !!prev.A || !!synced.B !== !!prev.B) {
+                            runningFieldsRef.current = synced;
+                            setRunningFields(synced);
+                        }
+                        if (state === 'paused' || pb.paused) {
+                            if (!realtimePausedRef.current) {
+                                realtimePausedRef.current = true;
+                                setRealtimePaused(true);
+                            }
+                        } else if (realtimePausedRef.current) {
+                            realtimePausedRef.current = false;
+                            setRealtimePaused(false);
+                        }
+                    }).catch(function() {});
+                };
+                tickLab();
+                var idLab = setInterval(tickLab, 1000);
+                return function() { clearInterval(idLab); };
             }, [loggedIn]);
 
             useEffect(function() {
@@ -9112,18 +9215,29 @@
                 var inGrace = Date.now() < (grace[fid] || 0);
                 // Optimistic Stop right after Play/join (local paint or remote queue).
                 if (armed[fid] && (inGrace || remotePlayPendingRef.current)) return true;
+                // Any remote / lab started this half — show blink + allow Stop.
+                if (runningFields && runningFields[fid]) return true;
                 if (!liveRun) return false;
                 if (armed[fid]) return true;
-                if (runningFields && runningFields[fid]) return true;
                 if (sessionTogetherRef.current) return true;
                 return false;
             };
-            // Stop must never look dead while Realtime Play owns the field.
+            // Stop must never look dead while Realtime Play owns the field —
+            // including when another remote (Android / web) started the set.
             var fieldStopEnabled = function(fid) {
                 var sticky = fieldOperatorStoppedRef.current || { A: false, B: false };
                 if (sticky[fid]) return false;
                 var armed = sessionArmedRef.current || { A: false, B: false };
                 if (armed[fid]) return true;
+                if (runningFields && runningFields[fid]) return true;
+                if (realtimeRunning || realtimeRunningRef.current) {
+                    var other = fid === "A" ? "B" : "A";
+                    // Combined Elite/WC: Stop on either half while the set is live.
+                    if (sessionTogetherRef.current) return true;
+                    if (runningFields && runningFields[other] && isCombinedLevel(
+                        fid === "A" ? selectedLevel : selectedLevelB
+                    )) return true;
+                }
                 return fieldActuallyPlaying(fid);
             };
             var fieldPlayReady = function(fid) {

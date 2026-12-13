@@ -6,10 +6,10 @@ Rules:
 - All unlocks are AE-only (accuracy is recorded but does not gate).
 - Foundation SF-30N → SF-60N → SF-110N → SF-180N → Entry: AE ≥ 65%.
 - Entry and every later set: AE ≥ 70%.
-- Every sub-level is played in order (Entry S0 then S1; later bands S1…S3).
+- Every sub-level is played in order (C1/S0 → C2/S1 → … within each band).
   Passing the last set of a band opens the next band (Entry S1.T5 → Activated
-  S1.T1, Activated S2.T5 → High Performance, High Performance S3.T5 → Elite,
-  Elite S4.T5 → World Class). World Class S4.T5 is the end.
+  S0.T1, Activated S2.T5 → High Performance S0.T1, High Performance S3.T5 →
+  Elite S0.T1, Elite S4.T5 → World Class S0.T1). World Class S4.T5 is the end.
   Booking does not open levels. Sub-level names: S0-T# → S0.T#, A-T# → S1.T#,
   A1.T# → S2.T#.
 """
@@ -405,19 +405,26 @@ def furthest_reached_level(progress: Dict[str, Any], all_levels: List[str]) -> s
     return best or FOUNDATION_LEVEL
 
 
+def _band_prefix(level_id: str) -> str:
+    """Main band id only (e.g. L03-HighPerformance)."""
+    nid = normalize_level_id(level_id)
+    if not nid or "/" not in nid:
+        return nid
+    return nid.split("/", 1)[0]
+
+
 def heal_unlock_gaps(
     progress: Dict[str, Any],
     all_levels: List[str],
     *,
     clear_locks: bool = False,
 ) -> List[str]:
-    """Fill unlock holes between already-reached sets; return healed level ids.
+    """Fill unlock holes within each band only; return healed level ids.
 
-    By default, admin sticky locks stay locked (so lock/unlock UI cannot snap
-    back open after save). Score-pass / Mode 2 may pass ``clear_locks=True`` to
-    open locked middles inside the reached span only — never Entry→… from a
-    sparse later band. A World Class wall beyond the furthest reached set is
-    left alone.
+    Never spans Foundation→Elite just because a later C4 set was opened.
+    Within one band (e.g. High Performance), fill S0→S3 holes between the
+    earliest and furthest reached set of that band. Admin sticky locks stay
+    locked unless ``clear_locks=True`` (earned score-pass / Mode 2).
     """
     progress = progress or {}
     series = _series_level_ids(all_levels or [])
@@ -434,27 +441,28 @@ def heal_unlock_gaps(
         for x in (progress.get("manually_locked_levels") or [])
         if normalize_level_id(x)
     }
-    reached_idxs = [
-        idx for idx, nid in enumerate(series) if nid in unlocked or nid in completed
-    ]
-    if not reached_idxs:
+    by_band: Dict[str, List[int]] = {}
+    for idx, nid in enumerate(series):
+        if nid in unlocked or nid in completed:
+            by_band.setdefault(_band_prefix(nid), []).append(idx)
+    if not by_band:
         return []
-    lo, hi = min(reached_idxs), max(reached_idxs)
     levels = list(progress.get("unlocked_levels") or [])
     _unique_append(levels, FOUNDATION_LEVEL)
     healed: List[str] = []
-    for idx in range(lo, hi + 1):
-        nid = series[idx]
-        if nid in locked and not clear_locks:
-            # Admin sticky lock wins — do not auto-open.
-            continue
-        was_hole = nid in locked or nid not in unlocked
-        if nid in locked and clear_locks:
-            clear_manual_lock(progress, level_id=nid)
-        if nid not in {normalize_level_id(x) for x in levels}:
-            levels.append(nid)
-        if was_hole:
-            healed.append(nid)
+    for idxs in by_band.values():
+        lo, hi = min(idxs), max(idxs)
+        for idx in range(lo, hi + 1):
+            nid = series[idx]
+            if nid in locked and not clear_locks:
+                continue
+            was_hole = nid in locked or nid not in unlocked
+            if nid in locked and clear_locks:
+                clear_manual_lock(progress, level_id=nid)
+            if nid not in {normalize_level_id(x) for x in levels}:
+                levels.append(nid)
+            if was_hole:
+                healed.append(nid)
     progress["unlocked_levels"] = levels
     return healed
 
@@ -462,8 +470,9 @@ def heal_unlock_gaps(
 def next_playable_level(progress: Dict[str, Any], all_levels: List[str]) -> str:
     """Where booked/Mode 2 play should resume.
 
-    Among the reached unlock span, play the first set not yet completed. After
-    ``heal_unlock_gaps``, that is the first jumped hole (e.g. HP S2.T4).
+    Walk Entry→World Class in order. Resume at the first incomplete set inside
+    the continuous unlocked/completed prefix. A hole (locked or never opened)
+    stops the walk — sparse Elite/WC unlocks cannot skip unfinished C1 work.
     """
     progress = progress or {}
     unlocked = {normalize_level_id(x) for x in (progress.get("unlocked_levels") or [])}
@@ -481,25 +490,23 @@ def next_playable_level(progress: Dict[str, Any], all_levels: List[str]) -> str:
     if not series:
         return FOUNDATION_LEVEL
 
-    reached_idxs = [
-        idx
-        for idx, nid in enumerate(series)
-        if (nid in unlocked and nid not in locked) or nid in completed
-    ]
-    if not reached_idxs:
-        for nid in series:
-            if nid in unlocked and nid not in locked:
-                return nid
-        # Foundation-only accounts stay on Foundation (SF playlist stamp).
-        return FOUNDATION_LEVEL
-
-    lo, hi = min(reached_idxs), max(reached_idxs)
-    for idx in range(lo, hi + 1):
-        nid = series[idx]
-        # Include locked holes — sync heals them before continue stamps this.
+    last_in_prefix = -1
+    for idx, nid in enumerate(series):
+        open_here = (nid in unlocked and nid not in locked) or nid in completed
+        if not open_here:
+            break
+        last_in_prefix = idx
         if nid not in completed:
             return nid
-    return series[hi]
+
+    if last_in_prefix < 0:
+        return FOUNDATION_LEVEL
+
+    # Continuous prefix fully completed — point at the next set to unlock.
+    nxt = last_in_prefix + 1
+    if nxt < len(series):
+        return series[nxt]
+    return series[last_in_prefix]
 
 
 def sync_current_development_level(progress: Dict[str, Any], all_levels: List[str]) -> Dict[str, Any]:

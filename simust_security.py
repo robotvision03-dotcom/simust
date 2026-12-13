@@ -171,9 +171,11 @@ def sanitize_profile_image(image: str) -> str:
 
 
 def public_security_headers() -> Dict[str, str]:
+    # SAMEORIGIN (not DENY): coach Docs embeds /docs/players-scenarios in an iframe.
+    # frame-src must include 'self' for that same-origin doc; Stripe stays allowed.
     return {
         "X-Content-Type-Options": "nosniff",
-        "X-Frame-Options": "DENY",
+        "X-Frame-Options": "SAMEORIGIN",
         "Referrer-Policy": "strict-origin-when-cross-origin",
         "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
         "Content-Security-Policy": (
@@ -183,7 +185,7 @@ def public_security_headers() -> Dict[str, str]:
             "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
             "connect-src 'self' https://api.stripe.com; "
-            "frame-src https://js.stripe.com https://hooks.stripe.com; "
+            "frame-src 'self' https://js.stripe.com https://hooks.stripe.com; "
             "base-uri 'self'; form-action 'self' https://checkout.stripe.com"
         ),
     }

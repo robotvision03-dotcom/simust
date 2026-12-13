@@ -31,52 +31,71 @@ from app import (  # noqa: E402
 )
 
 
+def _series_through(target: str, *, include_target: bool = True) -> list:
+    """Continuous Entry→… ids through ``target`` (inclusive by default)."""
+    out = []
+    want = simust_progress.normalize_level_id(target)
+    for lid in ALL_LEVELS:
+        if lid == simust_progress.FOUNDATION_LEVEL:
+            continue
+        out.append(lid)
+        if lid == want:
+            break
+    if not include_target and out and out[-1] == want:
+        out.pop()
+    return out
+
+
 class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
     def test_unlock_sets_current_to_next_playable(self):
         progress = simust_progress.default_progress()
+        prior = _series_through("L01-Entry/S1.T1", include_target=False)
         progress["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L01-Entry/S1.T1",
             "L01-Entry/S1.T2",
         ]
-        progress["completed_levels"] = ["L01-Entry/S1.T1"]
+        progress["completed_levels"] = [*prior, "L01-Entry/S1.T1"]
         progress["current_level"] = "L01-Entry/S1.T1"
         simust_progress.sync_current_development_level(progress, ALL_LEVELS)
         self.assertEqual(progress["current_level"], "L01-Entry/S1.T2")
 
     def test_lock_drops_current_to_new_highest(self):
         progress = simust_progress.default_progress()
-        progress["unlocked_levels"] = [
-            "L00-Foundation",
-            "L01-Entry/S1.T1",
-            "L01-Entry/S1.T2",
-        ]
+        prior = _series_through("L01-Entry/S1.T1", include_target=False)
         progress["current_level"] = "L01-Entry/S1.T2"
         progress["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L01-Entry/S1.T1",
         ]
+        progress["completed_levels"] = list(prior)
         simust_progress.sync_current_development_level(progress, ALL_LEVELS)
         self.assertEqual(progress["current_level"], "L01-Entry/S1.T1")
 
     def test_lab_progress_replace_can_lock_on_host(self):
         existing = simust_progress.default_progress()
+        through_entry = _series_through("L01-Entry/S1.T1")
         existing["unlocked_levels"] = [
             "L00-Foundation",
-            "L01-Entry/S1.T1",
+            *through_entry,
             "L02-Activated/S1.T1",
         ]
+        existing["completed_levels"] = list(through_entry)
         existing["current_level"] = "L02-Activated/S1.T1"
         incoming = simust_progress.default_progress()
         incoming["unlocked_levels"] = [
             "L00-Foundation",
-            "L01-Entry/S1.T1",
+            *through_entry,
         ]
+        incoming["completed_levels"] = list(through_entry)
         incoming["unlocked_playlists"] = ["SF-30N", "SF-60N"]
         incoming["manually_locked_levels"] = ["L02-Activated/S1.T1"]
         merged = simust_progress.apply_lab_progress(existing, incoming, ALL_LEVELS)
         self.assertNotIn("L02-Activated/S1.T1", merged["unlocked_levels"])
-        self.assertEqual(merged["current_level"], "L01-Entry/S1.T1")
+        # Prefix finished through Entry S1.T1 → checkpoint is next Entry set.
+        self.assertEqual(merged["current_level"], "L01-Entry/S1.T2")
 
     def test_merge_progress_keeps_manual_lock_after_host_pull(self):
         lab = simust_progress.default_progress()
@@ -114,13 +133,28 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
 
     def test_next_playable_does_not_skip_incomplete_s2t1(self):
         progress = simust_progress.default_progress()
+        # Prior Entry + Activated S0…S1.T4 earned so checkpoint is Activated S2.
+        prior = [
+            lid
+            for lid in ALL_LEVELS
+            if lid.startswith(("L01-", "L02-"))
+            and lid not in (
+                "L02-Activated/S1.T5",
+                "L02-Activated/S2.T1",
+                "L02-Activated/S2.T2",
+                "L02-Activated/S2.T3",
+                "L02-Activated/S2.T4",
+                "L02-Activated/S2.T5",
+            )
+        ]
         progress["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L02-Activated/S1.T5",
             "L02-Activated/S2.T1",
             "L02-Activated/S2.T2",
         ]
-        progress["completed_levels"] = ["L02-Activated/S1.T5"]
+        progress["completed_levels"] = [*prior, "L02-Activated/S1.T5"]
         progress["manually_locked_levels"] = []
         self.assertEqual(
             simust_progress.next_playable_level(progress, ALL_LEVELS),
@@ -129,6 +163,7 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
         # Hole at S2.T1 (locked/stripped): resume S2.T1, not jump to S2.T2.
         progress["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L02-Activated/S1.T5",
             "L02-Activated/S2.T2",
         ]
@@ -170,8 +205,10 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
         ):
             self.assertIn(lid, progress["manually_locked_levels"], lid)
             self.assertNotIn(lid, progress["unlocked_levels"], lid)
-        # Accidental gap with no admin lock still fills.
+        # Band-scoped: Elite C4 alone must NOT unlock Entry→… or Elite S0.
         self.assertIn("L04-Elite/S3.T5", progress["unlocked_levels"])
+        self.assertNotIn("L01-Entry/S0.T1", progress["unlocked_levels"])
+        self.assertNotIn("L04-Elite/S0.T1", progress["unlocked_levels"])
         self.assertIn("L05-WorldClass/S1.T1", progress["manually_locked_levels"])
         self.assertNotIn("L05-WorldClass/S1.T1", progress["unlocked_levels"])
 
@@ -224,7 +261,8 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
         self.assertIn("L05-WorldClass/S2.T4", progress["unlocked_levels"])
         self.assertNotIn("L05-WorldClass/S2.T4", progress["manually_locked_levels"])
         simust_progress.sync_current_development_level(progress, ALL_LEVELS)
-        self.assertEqual(progress["current_level"], "L05-WorldClass/S2.T4")
+        # Sparse WC unlock alone does not create an Entry→… continuous prefix.
+        self.assertEqual(progress["current_level"], "L00-Foundation")
 
         users = {
             "jj": {
@@ -232,16 +270,14 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
                 "progress": simust_progress.default_progress(),
             }
         }
+        through = _series_through("L05-WorldClass/S2.T3")
         users["jj"]["progress"]["unlocked_levels"] = [
             "L00-Foundation",
-            "L05-WorldClass/S2.T1",
-            "L05-WorldClass/S2.T2",
-            "L05-WorldClass/S2.T3",
+            *through,
         ]
-        users["jj"]["progress"]["completed_levels"] = [
-            "L05-WorldClass/S2.T1",
-            "L05-WorldClass/S2.T2",
-        ]
+        users["jj"]["progress"]["completed_levels"] = _series_through(
+            "L05-WorldClass/S2.T2"
+        )
         users["jj"]["progress"]["unlocked_playlists"] = list(
             simust_progress.FOUNDATION_PLAYLISTS
         )
@@ -436,11 +472,11 @@ class Mode2S1T3UnlockTests(unittest.TestCase):
         }
         users["jj"]["progress"]["unlocked_levels"] = [
             "L00-Foundation",
-            "L05-WorldClass/S3.T5",
+            *_series_through("L05-WorldClass/S3.T5"),
         ]
-        users["jj"]["progress"]["completed_levels"] = [
-            "L05-WorldClass/S3.T4",
-        ]
+        users["jj"]["progress"]["completed_levels"] = _series_through(
+            "L05-WorldClass/S3.T4"
+        )
         users["jj"]["progress"]["unlocked_playlists"] = list(
             simust_progress.FOUNDATION_PLAYLISTS
         )
@@ -496,8 +532,9 @@ class Mode2S1T3UnlockTests(unittest.TestCase):
             users["jj"]["progress"]["challenge_results"]["L05-WorldClass/S3.T5"]["ae"],
             84.0,
         )
-        # Terminal World Class S3.T5: pass and do not loop forever.
-        self.assertFalse(info.get("continue_play"))
+        # S3.T5 opens S4.T1 — continue into the next World Class component.
+        self.assertTrue(info.get("continue_play"))
+        self.assertEqual(info.get("level"), "L05-WorldClass/S4.T1")
 
     def test_final_unlocks_even_if_admin_test_skipped_can_play(self):
         users = {
@@ -539,12 +576,14 @@ class Mode2S1T3UnlockTests(unittest.TestCase):
 class CurrentDevelopmentLevelTests(unittest.TestCase):
     def test_sync_uses_next_playable_unlocked(self):
         progress = simust_progress.default_progress()
+        prior = _series_through("L01-Entry/S1.T1", include_target=False)
         progress["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L01-Entry/S1.T1",
             "L01-Entry/S1.T2",
         ]
-        progress["completed_levels"] = ["L01-Entry/S1.T1"]
+        progress["completed_levels"] = [*prior, "L01-Entry/S1.T1"]
         progress["current_level"] = "L01-Entry/S1.T1"
         simust_progress.sync_current_development_level(progress, ALL_LEVELS)
         self.assertEqual(progress["current_level"], "L01-Entry/S1.T2")
@@ -556,10 +595,13 @@ class CurrentDevelopmentLevelTests(unittest.TestCase):
                 "progress": simust_progress.default_progress(),
             }
         }
+        prior = _series_through("L01-Entry/S1.T1", include_target=False)
         users["p1"]["progress"]["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L01-Entry/S1.T1",
         ]
+        users["p1"]["progress"]["completed_levels"] = list(prior)
         users["p1"]["progress"]["current_level"] = "L01-Entry/S1.T1"
         apply_session_progress(
             users,
@@ -581,10 +623,13 @@ class CurrentDevelopmentLevelTests(unittest.TestCase):
                 "progress": simust_progress.default_progress(),
             }
         }
+        prior = _series_through("L01-Entry/S1.T1", include_target=False)
         users["p1"]["progress"]["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L01-Entry/S1.T1",
         ]
+        users["p1"]["progress"]["completed_levels"] = list(prior)
         apply_session_progress(
             users,
             "p1",
@@ -701,14 +746,11 @@ class DualFieldFinalSaveTests(unittest.TestCase):
         }
         users["hero"]["progress"]["unlocked_levels"] = [
             "L00-Foundation",
-            "L05-WorldClass/S2.T1",
-            "L05-WorldClass/S2.T2",
-            "L05-WorldClass/S2.T3",
+            *_series_through("L05-WorldClass/S2.T3"),
         ]
-        users["hero"]["progress"]["completed_levels"] = [
-            "L05-WorldClass/S2.T1",
-            "L05-WorldClass/S2.T2",
-        ]
+        users["hero"]["progress"]["completed_levels"] = _series_through(
+            "L05-WorldClass/S2.T2"
+        )
         users["hero"]["progress"]["unlocked_playlists"] = list(
             simust_progress.FOUNDATION_PLAYLISTS
         )
@@ -867,12 +909,14 @@ class DualFieldFinalSaveTests(unittest.TestCase):
 
     def test_propagate_level_status_updates_players_fields_and_progress_json(self):
         progress = simust_progress.default_progress()
+        prior = _series_through("L01-Entry/S1.T1", include_target=False)
         progress["unlocked_levels"] = [
             "L00-Foundation",
+            *prior,
             "L01-Entry/S1.T1",
             "L01-Entry/S1.T2",
         ]
-        progress["completed_levels"] = ["L01-Entry/S1.T1"]
+        progress["completed_levels"] = [*prior, "L01-Entry/S1.T1"]
         progress["current_level"] = "L01-Entry/S1.T1"
         simust_progress.sync_current_development_level(progress, ALL_LEVELS)
         fields_payload = {

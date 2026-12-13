@@ -5174,7 +5174,7 @@ def _build_elite_s0_playlist(series_num: int) -> List[dict]:
 
 
 def _wc_players_image_paths() -> Dict[str, str]:
-    """Resolve Elite Players 2 PNGs under static/players/Elite/players2."""
+    """Resolve Elite Players 2 PNGs under players2, then Players-Images warehouse."""
     names = (
         WC_PLAYERS_PASS,
         WC_PLAYERS_ASKING,
@@ -5187,11 +5187,31 @@ def _wc_players_image_paths() -> Dict[str, str]:
         *WC_PLAYERS_OPPONENTS,
         *WC_PLAYERS_DEFENDING,
     )
+    warehouse = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "static", "Players-Images"
+    )
     out = {}
     for name in names:
         path = os.path.join(ELITE_PLAYERS2_IMAGE_DIR, name)
         if os.path.isfile(path):
             out[name] = path
+            continue
+        hit = ""
+        if os.path.isdir(warehouse):
+            for root, _dirs, files in os.walk(warehouse):
+                if name in files:
+                    hit = os.path.join(root, name)
+                    break
+                # Case-insensitive fallback (Windows warehouse naming).
+                lower = name.lower()
+                for fname in files:
+                    if fname.lower() == lower:
+                        hit = os.path.join(root, fname)
+                        break
+                if hit:
+                    break
+        if hit and os.path.isfile(hit):
+            out[name] = hit
         else:
             logger.warning("Elite Players 2 missing image: %s", path)
     return out
@@ -19590,7 +19610,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             self._reveal_field_final(fid, stamp)
 
     def _ensure_ap_fac_panel_slices(self, fid, panel):
-        """Guarantee AP→screen 3 and FAP→screen 4 for Activated Players results."""
+        """Guarantee AP→screen 3 and FAP→screen 4 for Players C1 results only."""
         if not isinstance(panel, dict):
             return panel
         out = dict(panel)
@@ -19618,6 +19638,15 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 fap_line = side if side in ("Left", "Right", "Left / Right") else "-"
                 out["fac_display"] = fap_line
                 out["fap_display"] = fap_line
+        else:
+            # Numbers / Sum / WC / non-Players-C1: logo on 3/4, never AP/FAP rings.
+            out["show_ap_fac"] = False
+            out["aep_display"] = ""
+            out["fac_display"] = ""
+            out["fap_display"] = ""
+            out["aep_total"] = 0
+            out["fac_total"] = 0
+            out["ap_actions"] = 0
         return out
 
     def _elders_screen_accuracy_map(self, fid, *, done_only: bool = False) -> dict:
@@ -21079,47 +21108,31 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         return _opening_logo_video_for_level(level, mode) or _opening_logo_video_for_level(level)
 
     def _results_prefer_ap_fac_screens(self, fid: str = "") -> bool:
-        """Entry / Activated / HP Players: AP on 3 + FAP on 4 (no logo)."""
-        entry = self._current_label_entry() if hasattr(self, "_current_label_entry") else {}
-        try:
-            screen_n = int((entry or {}).get("results_on_screen") or 0)
-        except (TypeError, ValueError):
-            screen_n = 0
-        try:
-            fac_n = int((entry or {}).get("fac_on_screen") or 0)
-        except (TypeError, ValueError):
-            fac_n = 0
-        if (
-            screen_n == int(PLAYERS_AP_RESULTS_SCREEN)
-            or fac_n == int(PLAYERS_AP_FAC_RESULTS_SCREEN)
-            or (entry or {}).get("aep_dual_pass")
-            or (entry or {}).get("ap_action")
-        ):
-            return True
+        """Players C1 (Entry/Activated/HP/Elite S0) only: AP on 3 + FAP on 4."""
         levels = self._player_attr("_phase_field_levels") or {}
         dirs = self._player_attr("_phase_field_directories") or {}
+        fid_u = str(fid or "").upper()[:1]
+        level = str(levels.get(fid_u) or "")
         text = " ".join(
             [
-                str(levels.get(str(fid or "").upper()[:1]) or ""),
-                str(dirs.get(str(fid or "").upper()[:1]) or ""),
+                level,
+                str(dirs.get(fid_u) or ""),
                 str(self._player_attr("video_directory") or ""),
                 str(self._player_attr("_phase_subdirectory") or ""),
-                str((entry or {}).get("label") or ""),
-                str((entry or {}).get("path") or ""),
             ]
         )
-        return bool(
-            re.search(
-                r"L0[1234]-(Entry|Activated|HighPerformance|Elite)",
-                text,
-                re.I,
+        try:
+            from app import level_supports_ap_fap
+
+            return bool(level_supports_ap_fap(level, text))
+        except Exception:
+            return bool(
+                re.search(
+                    r"L0[1-4]-(Entry|Activated|HighPerformance|Elite).{0,120}?S0\.T[1-5]",
+                    text,
+                    re.I,
+                )
             )
-            and re.search(
-                r"S0\.T|Players|C1\.T|/(Entry|Activated|HighPerformance|Elite)/S0",
-                text,
-                re.I,
-            )
-        )
 
     def _results_prefer_screen_3(self, fid: str = "") -> bool:
         """Backward-compatible alias for Activated AP/FAP result tiles."""
