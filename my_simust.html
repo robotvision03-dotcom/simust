@@ -6434,6 +6434,40 @@
                     return improved ? '<span class="trend-arrow up">↑</span>' : '<span class="trend-arrow down">↓</span>';
                 }
 
+                // Roster cards sometimes have AE/ACC before full JSON arrives on the host.
+                if (!latestSession) {
+                    var fallbackAe = parseFloat(player.avgAe || player.latestAe || 0) || 0;
+                    var fallbackAcc = parseFloat(player.avgAcc || player.acc || 0) || 0;
+                    var fallbackCount = parseInt(player.sessionCount, 10) || 0;
+                    if (fallbackAe > 0 || fallbackAcc > 0 || fallbackCount > 0) {
+                        latestSession = {
+                            session: {
+                                id: 'roster_fallback',
+                                timestamp: new Date().toISOString(),
+                                level: (player.progress && player.progress.current_level) || '',
+                                final_results: true
+                            },
+                            statistics: {
+                                avg_ae: fallbackAe,
+                                aac: fallbackAcc,
+                                correct: 0,
+                                late: 0,
+                                wrong: 0,
+                                miss: 0,
+                                avg_finishing_time: 0,
+                                total_distance: 0
+                            },
+                            actions: [],
+                            total_actions: fallbackCount
+                        };
+                        latestDate = fallbackCount > 0
+                            ? (fallbackCount + ' saved session' + (fallbackCount === 1 ? '' : 's'))
+                            : latestDate;
+                        latestSessionDate.textContent = 'From training history · ' + sessionLevelLabel(latestSession);
+                        latestSessionSub.textContent = 'Full action breakdown will appear after the next synced session.';
+                    }
+                }
+
                 // ----- 1. SUMMARY GRID -----
                 var summaryHtml = '';
                 if (!latestSession) {

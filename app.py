@@ -2351,6 +2351,90 @@ def apply_final_results_progress(
     return primary_info or info
 
 
+def promote_live_snapshot(player_id: str, index: list) -> list:
+    """Keep a stopped live_* board as an incomplete session so My SIMUST is not empty."""
+    player_id = str(player_id or "").strip()
+    if not player_id:
+        return list(index or [])
+    live_id = f"live_{player_id}"
+    player_dir = os.path.join(PLAYER_REPORTS_DIR, player_id)
+    live_path = os.path.join(player_dir, f"{live_id}.json")
+    if not os.path.isfile(live_path):
+        return list(index or [])
+    try:
+        with open(live_path, "r", encoding="utf-8") as handle:
+            report = json.load(handle)
+    except Exception:
+        return list(index or [])
+    if not isinstance(report, dict):
+        return list(index or [])
+    stats = report.get("statistics") if isinstance(report.get("statistics"), dict) else {}
+    actions = report.get("actions") if isinstance(report.get("actions"), list) else []
+    try:
+        total = (
+            int(stats.get("correct") or 0)
+            + int(stats.get("late") or 0)
+            + int(stats.get("wrong") or 0)
+            + int(stats.get("miss") or 0)
+        )
+    except (TypeError, ValueError):
+        total = 0
+    if total <= 0:
+        total = len(actions) or int(report.get("total_actions") or 0)
+    if total <= 0 and not float(stats.get("avg_ae") or 0):
+        return list(index or [])
+    session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3] + "_incomplete"
+    meta = dict(report.get("session") or {})
+    meta.update({
+        "id": session_id,
+        "live": False,
+        "final_results": False,
+        "stopped_mid_test": True,
+        "timestamp": meta.get("timestamp") or datetime.now().isoformat(),
+    })
+    report["session"] = meta
+    report["statistics"] = stats
+    report["actions"] = actions
+    report["total_actions"] = total or report.get("total_actions") or 0
+    out_path = os.path.join(player_dir, f"{session_id}.json")
+    try:
+        os.makedirs(player_dir, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as handle:
+            json.dump(report, handle, indent=2, ensure_ascii=False)
+    except Exception:
+        logger.exception("Could not promote live snapshot for %s", player_id)
+        return list(index or [])
+    kept = [row for row in (index or []) if row.get("session_id") != live_id]
+    kept.append({
+        "session_id": session_id,
+        "timestamp": meta.get("timestamp") or "",
+        "level": meta.get("level") or "",
+        "subdirectory": meta.get("subdirectory") or "",
+        "total_actions": report.get("total_actions") or 0,
+        "correct": stats.get("correct", 0),
+        "late": stats.get("late", 0),
+        "wrong": stats.get("wrong", 0),
+        "miss": stats.get("miss", 0),
+        "avg_ae": round(float(stats.get("avg_ae") or 0), 2),
+        "aac": stats.get("aac", 0),
+        "avg_finishing_time": stats.get("avg_finishing_time", 0),
+        "total_distance": stats.get("total_distance", 0),
+        "file": f"{session_id}.json",
+        "final_results": False,
+        "stopped_mid_test": True,
+    })
+    kept.sort(key=lambda row: row.get("timestamp", ""), reverse=True)
+    try:
+        if simust_push.push_configured() and not PUBLIC_MODE:
+            users = load_users()
+            simust_push.push_session_async(
+                player_id, report, users.get(player_id), kept[0] if kept else None
+            )
+    except Exception:
+        logger.warning("Could not push promoted live session for %s", player_id)
+    return kept
+
+
 def drop_live_snapshot(player_id: str, index: list) -> list:
     """Remove the in-progress live_{player} file so a finished test is the latest result."""
     live_id = f"live_{player_id}"
@@ -3156,17 +3240,23 @@ def clear_live_snapshot(player_id: str) -> None:
                 index = json.load(f)
         except Exception:
             index = []
+    # Abort/stop used to delete live_* and leave My SIMUST on "No data".
+    # Promote any board with actions first, then drop the live id.
+    index = promote_live_snapshot(player_id, index)
     index = drop_live_snapshot(player_id, index)
-    if os.path.isdir(player_dir):
+    if os.path.isdir(player_dir) or index:
         try:
+            os.makedirs(player_dir, exist_ok=True)
             with open(index_file, "w", encoding="utf-8") as f:
                 json.dump(index, f, indent=2, ensure_ascii=False)
         except Exception as exc:
             logger.warning("Could not update index after dropping live snapshot: %s", exc)
     if PUBLIC_MODE:
+        # Host ingest of discard_live already ran promote above when kind handled locally.
         return
     try:
         if simust_push.push_configured():
+            # Host still needs discard of live_* after the promoted session was pushed.
             simust_push.discard_live_session(player_id)
     except Exception as exc:
         logger.warning("Could not discard live snapshot on host: %s", exc)
@@ -11790,6 +11880,7 @@ def _ingest_player_data_work(data: dict):
     if kind == "discard_live":
         player_id = (data.get("player_id") or "").strip()
         if player_id:
+            # Promote on the host too (PUBLIC_MODE) so remote My SIMUST keeps metrics.
             clear_live_snapshot(player_id)
         return {"status": "success", "discarded": player_id}
     if kind == "ack_commands":
