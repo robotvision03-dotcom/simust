@@ -26,7 +26,7 @@ object Prefs {
     const val MIN_TEXT_ZOOM = 80
     const val MAX_TEXT_ZOOM = 180
     // Keep in sync with app/build.gradle.kts versionName.
-    const val APP_VERSION = "2.31"
+    const val APP_VERSION = "2.32"
 
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
