@@ -3200,8 +3200,15 @@
             var visFieldsState = useState({ A: false, B: false });
             var visFields = visFieldsState[0];
             var setVisFields = visFieldsState[1];
+            // Sticky arm: remote /manual-coach/status lags "queued", so Area A/B
+            // must stay pressable from Start until Stop / start failure.
+            var armedState = useState(false);
+            var armed = armedState[0];
+            var setArmed = armedState[1];
+            var armedRef = useRef(false);
+            armedRef.current = !!armed;
             // Only true after Manual Coach Start — never during normal Field A/B play.
-            var running = !!status.active;
+            var running = !!status.active || !!status.session_running || !!armed;
             var litSet = {};
             (status.lit_screens || []).forEach(function(sid) { litSet[sid] = true; });
             if (status.lit_screen) litSet[status.lit_screen] = true;
@@ -3218,20 +3225,29 @@
                     var nextActive = !!data.active;
                     var nextSession = !!data.session_running;
                     setStatus(function(prev) {
+                        var isArmed = !!armedRef.current;
+                        var keepRemoteArm = !!(window.SIMUST_PUBLIC && isArmed && !nextActive);
                         // Keep optimistic Manual-start active until lab status confirms or errors.
-                        if (window.SIMUST_PUBLIC && prev && prev.active && !nextActive &&
-                            /queued|starting/i.test(String(prev.message || ''))) {
+                        if (keepRemoteArm ||
+                            (window.SIMUST_PUBLIC && prev && prev.active && !nextActive &&
+                            /queued|starting|press Area/i.test(String(prev.message || '')))) {
                             nextActive = true;
                             nextSession = true;
                         }
+                        var nextMessage = data.message || '';
+                        if (keepRemoteArm && !/ready|waiting|lit|cue/i.test(String(nextMessage))) {
+                            nextMessage = (prev && prev.message) ||
+                                'Manual queued for lab — press Area A / B for camera';
+                        }
+                        if (!nextMessage) nextMessage = (prev && prev.message) || '';
                         return {
                             active: nextActive,
                             lit_screen: data.lit_screen || null,
                             lit_screens: lit,
                             waiting_hit: !!data.waiting_hit,
                             last_hit: data.last_hit || null,
-                            message: data.message || (prev && prev.message) || '',
-                            session_running: nextSession || nextActive,
+                            message: nextMessage,
+                            session_running: nextSession || nextActive || isArmed,
                             seq: data.seq || 0
                         };
                     });
@@ -3271,7 +3287,7 @@
 
             var toggleVisArea = function(fid, enabled) {
                 // Remote start returns "queued" before status.active flips — still allow Area A/B.
-                if (!running && !status.session_running) {
+                if (!running) {
                     showToast && showToast('Start Manual first, then press Area A or B', 'info');
                     return;
                 }
@@ -3284,6 +3300,8 @@
                 setBusy(true);
                 // Always start with camera vis off; Area A/B buttons turn halves on.
                 setVisFields({ A: false, B: false });
+                armedRef.current = true;
+                setArmed(true);
                 // Optimistic: unlock Area A/B immediately on remote (status poll is slower).
                 setStatus(function(prev) {
                     return Object.assign({}, prev || {}, {
@@ -3305,6 +3323,8 @@
                     );
                     refreshStatus();
                 }).catch(function(err) {
+                    armedRef.current = false;
+                    setArmed(false);
                     setStatus(function(prev) {
                         return Object.assign({}, prev || {}, {
                             active: false,
@@ -3320,8 +3340,17 @@
 
             var stopSession = function() {
                 setBusy(true);
+                armedRef.current = false;
+                setArmed(false);
                 axios.post('/manual-coach/stop', {}).then(function(res) {
                     setVisFields({ A: false, B: false });
+                    setStatus(function(prev) {
+                        return Object.assign({}, prev || {}, {
+                            active: false,
+                            session_running: false,
+                            message: 'Manual coach idle'
+                        });
+                    });
                     var msg = (res && res.data && res.data.message) ||
                         'Manual coach stopped — session video saved';
                     showToast && showToast(msg);

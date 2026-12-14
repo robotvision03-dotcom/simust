@@ -77,15 +77,15 @@ except (TypeError, ValueError):
 _LOCK = threading.Lock()
 _WAKE = threading.Event()
 
-# Process Stop/Pause/Vis before Start so remote controls are never stuck behind a start.
+# Process Stop/Pause before Start. Manual start before Area A/B vis (start resets viz off).
 _ACTION_PRIORITY = {
     "stop-realtime": 0,
     "pause-realtime": 1,
-    "set-visualization": 1,
     "manual-coach/stop": 1,
     "manual-coach/start": 2,
-    "manual-coach/cue": 2,
-    "manual-coach/clear": 2,
+    "set-visualization": 3,
+    "manual-coach/cue": 4,
+    "manual-coach/clear": 4,
     "cabinet-controls": 3,
     "join-realtime-field": 4,
     "start-realtime-playback": 5,

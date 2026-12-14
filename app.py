@@ -12462,11 +12462,13 @@ def _remote_operator_loop() -> None:
             rank = {
                 "stop-realtime": 0,
                 "pause-realtime": 1,
-                "set-visualization": 1,
                 "manual-coach/stop": 1,
+                # Manual start must run before Area A/B vis — start resets viz to off,
+                # so a queued set-visualization after Start is what the operator pressed.
                 "manual-coach/start": 2,
-                "manual-coach/cue": 2,
-                "manual-coach/clear": 2,
+                "set-visualization": 3,
+                "manual-coach/cue": 4,
+                "manual-coach/clear": 4,
                 "start-realtime-playback": 5,
                 "join-realtime-field": 4,
             }
