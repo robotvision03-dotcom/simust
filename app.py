@@ -4844,8 +4844,12 @@ async def manual_coach_start(request: Request):
     global smart_player_process, realtime_camera_process, _realtime_session_active
     global realtime_aborted, _realtime_dirs_at_start, _realtime_session_started_at
     _require_operator_staff(request)
-    if not read_cabinet_controls().get("system_on", True):
-        raise HTTPException(400, "System is off — turn System on first")
+    cab = read_cabinet_controls()
+    if not cab.get("system_on", True):
+        # Remote Manual often starts while System was left off. Operator intent is
+        # clear — arm System so Area A/B screens can light instead of HTTP 400.
+        logger.info("Manual coach: System was off — turning System on")
+        write_cabinet_controls(True, False, cab.get("display_on", True))
     try:
         # Stop any active level session first — keep waits short so Start Manual
         # returns quickly; camera/player warm up in the background.

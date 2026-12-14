@@ -3312,6 +3312,7 @@
                             : 'Starting Manual coach…'
                     });
                 });
+                var startQueuedAt = Date.now();
                 axios.post('/manual-coach/start', {}).then(function(res) {
                     var next = res && res.data && res.data.layout;
                     if (next && next.A && next.B) setLayout(next);
@@ -3322,6 +3323,48 @@
                             : 'Manual coach ready — press Area A / B for camera'
                     );
                     refreshStatus();
+                    // Remote: POST returns queued before the lab runs it — watch for fail.
+                    if (queued) {
+                        var tries = 0;
+                        var watch = function() {
+                            tries += 1;
+                            axios.get('/remote/status').then(function(st) {
+                                var data = (st && st.data) || {};
+                                var err = data.last_remote_error || '';
+                                var act = data.last_remote_action || '';
+                                var errAt = data.last_remote_error_at;
+                                var okAt = data.last_remote_ok_at;
+                                var errMs = errAt ? (Date.parse(String(errAt).replace(' ', 'T')) || 0) : 0;
+                                var okMs = okAt ? (Date.parse(String(okAt).replace(' ', 'T')) || 0) : 0;
+                                var man = data['manual-coach/status'] || {};
+                                if (man && man.active) {
+                                    refreshStatus();
+                                    return;
+                                }
+                                if (err && act === 'manual-coach/start' && errMs >= startQueuedAt - 2000) {
+                                    armedRef.current = false;
+                                    setArmed(false);
+                                    setStatus(function(prev) {
+                                        return Object.assign({}, prev || {}, {
+                                            active: false,
+                                            session_running: false,
+                                            message: 'Manual coach idle'
+                                        });
+                                    });
+                                    showToast && showToast('Lab Manual start failed: ' + err, 'error');
+                                    return;
+                                }
+                                if (act === 'manual-coach/start' && okMs >= startQueuedAt - 2000 && !err) {
+                                    refreshStatus();
+                                    return;
+                                }
+                                if (tries < 20) setTimeout(watch, 400);
+                            }).catch(function() {
+                                if (tries < 20) setTimeout(watch, 400);
+                            });
+                        };
+                        setTimeout(watch, 500);
+                    }
                 }).catch(function(err) {
                     armedRef.current = false;
                     setArmed(false);
