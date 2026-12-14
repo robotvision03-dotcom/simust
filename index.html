@@ -917,6 +917,7 @@
         window.SIMUST_PUBLIC = false;
         window.SIMUST_TOKEN = '';
         window.SIMUST_APP_CONFIG = { levels: [] };
+        window.SIMUST_DEVICE_ID = window.SIMUST_DEVICE_ID || '';
         (function bootOperatorBridge() {
             try {
                 var params = new URLSearchParams(location.search || '');
@@ -924,6 +925,17 @@
                     document.documentElement.classList.add('simust-android');
                     if (document.body) document.body.classList.add('simust-android');
                 }
+                // Unique install id — Manual lock follows this Android/web app instance.
+                var fromQuery = (params.get('device') || '').trim();
+                var fromStore = '';
+                try { fromStore = String(localStorage.getItem('simust-device-id') || '').trim(); } catch (e2) {}
+                var deviceId = (window.SIMUST_DEVICE_ID || fromQuery || fromStore || '').trim();
+                if (!deviceId) {
+                    deviceId = (document.documentElement.classList.contains('simust-android') ? 'android-' : 'web-') +
+                        Math.random().toString(36).slice(2) + Date.now().toString(36);
+                }
+                window.SIMUST_DEVICE_ID = deviceId;
+                try { localStorage.setItem('simust-device-id', deviceId); } catch (e3) {}
             } catch (e) {}
             try {
                 var xhr = new XMLHttpRequest();
@@ -1032,7 +1044,17 @@
                         action = 'sampling-' + name.slice('sampling/'.length);
                     }
                     config.url = '/remote/command';
-                    config.data = { action: action, payload: config.data || {} };
+                    var payload = Object.assign({}, config.data || {});
+                    // Stamp which tablet/browser queued the command (exclusive Manual lock).
+                    if (!payload._client) {
+                        payload._client = document.documentElement.classList.contains('simust-android')
+                            ? 'android'
+                            : 'web';
+                    }
+                    if (!payload._device_id && window.SIMUST_DEVICE_ID) {
+                        payload._device_id = String(window.SIMUST_DEVICE_ID);
+                    }
+                    config.data = { action: action, payload: payload };
                 } else if (method === 'get' && labGet[name]) {
                     config.url = '/remote/status';
                     config._simustStatusKey = name === 'homography/status'
@@ -3179,6 +3201,8 @@
         var ManualCoachPanel = function(props) {
             var showToast = props.showToast;
             var isAdmin = !!props.isAdmin;
+            var operatorName = String(props.operatorName || props.username || '').trim();
+            var myDeviceId = String(window.SIMUST_DEVICE_ID || '').trim();
             var simulationFields = props.simulationFields || { A: false, B: false };
             var toggleSimulationField = props.toggleSimulationField;
             var simulatorScoreMode = props.simulatorScoreMode || 2;
@@ -3188,13 +3212,24 @@
             var setLayout = layoutState[1];
             var statusState = useState({
                 active: false, lit_screen: null, lit_screens: [], waiting_hit: false, last_hit: null,
-                message: 'Start Manual coach to light goal areas', session_running: false
+                message: 'Start Manual coach to light goal areas', session_running: false, owner: '',
+                device_id: ''
             });
             var status = statusState[0];
             var setStatus = statusState[1];
             var busyState = useState(false);
             var busy = busyState[0];
             var setBusy = busyState[1];
+            // Exclusive Manual lock (another tablet/web already owns the session).
+            var lockState = useState(null);
+            var lockInfo = lockState[0];
+            var setLockInfo = lockState[1];
+            // This app instance started Manual — always allow Stop even if status lags.
+            var localOwnerState = useState(false);
+            var localOwner = localOwnerState[0];
+            var setLocalOwner = localOwnerState[1];
+            var localOwnerRef = useRef(false);
+            localOwnerRef.current = !!localOwner;
             // Per-area camera vis — not the global Visualization toggle (that was
             // slow/flaky on Manual). Press Area A and/or Area B after Start.
             var visFieldsState = useState({ A: false, B: false });
@@ -3207,8 +3242,27 @@
             var setArmed = armedState[1];
             var armedRef = useRef(false);
             armedRef.current = !!armed;
+            var lockOwner = String((lockInfo && lockInfo.actor) || status.owner || '').trim();
+            var lockDevice = String(
+                (lockInfo && lockInfo.device_id) || status.device_id || ''
+            ).trim();
+            var deviceOwns = !!(myDeviceId && lockDevice && myDeviceId === lockDevice);
+            var actorOwns = !!(
+                lockOwner && operatorName &&
+                lockOwner.toLowerCase() === operatorName.toLowerCase()
+            );
+            // Prefer unique device id; fall back to username; local Start always owns Stop.
+            var iOwnManual = !!(localOwner || deviceOwns || (!lockDevice && actorOwns) ||
+                (!lockOwner && !lockDevice));
+            var lockedOut = !!(
+                window.SIMUST_PUBLIC &&
+                (lockOwner || lockDevice) &&
+                !iOwnManual
+            );
             // Only true after Manual Coach Start — never during normal Field A/B play.
-            var running = !!status.active || !!status.session_running || !!armed;
+            // Owner app keeps Stop available even when remote status flickers.
+            var sessionLive = !!status.active || !!status.session_running || !!armed || !!localOwner;
+            var running = sessionLive && !lockedOut;
             var litSet = {};
             (status.lit_screens || []).forEach(function(sid) { litSet[sid] = true; });
             if (status.lit_screen) litSet[status.lit_screen] = true;
@@ -3217,6 +3271,11 @@
                 axios.get('/manual-coach/status').then(function(res) {
                     var data = (res && res.data) || {};
                     // Remote /remote/status may return the full blob if the key is missing.
+                    if (data && data.operator_lock && typeof data.operator_lock === 'object') {
+                        setLockInfo(data.operator_lock.kind === 'manual' ? data.operator_lock : null);
+                    } else if (data && Object.prototype.hasOwnProperty.call(data, 'operator_lock')) {
+                        setLockInfo(null);
+                    }
                     if (data && data['manual-coach/status'] && typeof data['manual-coach/status'] === 'object') {
                         data = data['manual-coach/status'];
                     }
@@ -3224,18 +3283,27 @@
                     if (!lit.length && data.lit_screen) lit = [data.lit_screen];
                     var nextActive = !!data.active;
                     var nextSession = !!data.session_running;
+                    var nextOwner = String(data.owner || '').trim();
+                    var nextDevice = String(data.device_id || '').trim();
+                    if (data && data.stop_requested && !nextActive) {
+                        localOwnerRef.current = false;
+                        setLocalOwner(false);
+                        armedRef.current = false;
+                        setArmed(false);
+                    }
                     setStatus(function(prev) {
                         var isArmed = !!armedRef.current;
-                        var keepRemoteArm = !!(window.SIMUST_PUBLIC && isArmed && !nextActive);
+                        var keepLocal = !!localOwnerRef.current;
+                        var keepRemoteArm = !!(window.SIMUST_PUBLIC && (isArmed || keepLocal) && !nextActive && !data.stop_requested);
                         // Keep optimistic Manual-start active until lab status confirms or errors.
                         if (keepRemoteArm ||
-                            (window.SIMUST_PUBLIC && prev && prev.active && !nextActive &&
-                            /queued|starting|press Area/i.test(String(prev.message || '')))) {
+                            (window.SIMUST_PUBLIC && prev && prev.active && !nextActive && keepLocal &&
+                            /queued|starting|press Area|accepted/i.test(String(prev.message || '')))) {
                             nextActive = true;
                             nextSession = true;
                         }
                         var nextMessage = data.message || '';
-                        if (keepRemoteArm && !/ready|waiting|lit|cue/i.test(String(nextMessage))) {
+                        if (keepRemoteArm && !/ready|waiting|lit|cue|accepted/i.test(String(nextMessage))) {
                             nextMessage = (prev && prev.message) ||
                                 'Manual queued for lab — press Area A / B for camera';
                         }
@@ -3247,8 +3315,10 @@
                             waiting_hit: !!data.waiting_hit,
                             last_hit: data.last_hit || null,
                             message: nextMessage,
-                            session_running: nextSession || nextActive || isArmed,
-                            seq: data.seq || 0
+                            session_running: nextSession || nextActive || isArmed || keepLocal,
+                            seq: data.seq || 0,
+                            owner: nextOwner || (prev && prev.owner) || '',
+                            device_id: nextDevice || (prev && prev.device_id) || ''
                         };
                     });
                 }).catch(function() {});
@@ -3287,6 +3357,13 @@
 
             var toggleVisArea = function(fid, enabled) {
                 // Remote start returns "queued" before status.active flips — still allow Area A/B.
+                if (lockedOut) {
+                    showToast && showToast(
+                        'Manual is controlled by ' + lockOwner + '. Wait until they press Stop Manual.',
+                        'error'
+                    );
+                    return;
+                }
                 if (!running) {
                     showToast && showToast('Start Manual first, then press Area A or B', 'info');
                     return;
@@ -3297,16 +3374,28 @@
             };
 
             var startSession = function() {
+                if (lockedOut) {
+                    showToast && showToast(
+                        'Manual is controlled by ' + (lockOwner || 'another device') +
+                        '. Wait until they press Stop Manual.',
+                        'error'
+                    );
+                    return;
+                }
                 setBusy(true);
                 // Always start with camera vis off; Area A/B buttons turn halves on.
                 setVisFields({ A: false, B: false });
                 armedRef.current = true;
                 setArmed(true);
+                localOwnerRef.current = true;
+                setLocalOwner(true);
                 // Optimistic: unlock Area A/B immediately on remote (status poll is slower).
                 setStatus(function(prev) {
                     return Object.assign({}, prev || {}, {
                         active: true,
                         session_running: true,
+                        owner: operatorName || (prev && prev.owner) || '',
+                        device_id: myDeviceId || (prev && prev.device_id) || '',
                         message: window.SIMUST_PUBLIC
                             ? 'Manual start queued — press Area A / B for camera'
                             : 'Starting Manual coach…'
@@ -3344,6 +3433,8 @@
                                 if (err && act === 'manual-coach/start' && errMs >= startQueuedAt - 2000) {
                                     armedRef.current = false;
                                     setArmed(false);
+                                    localOwnerRef.current = false;
+                                    setLocalOwner(false);
                                     setStatus(function(prev) {
                                         return Object.assign({}, prev || {}, {
                                             active: false,
@@ -3368,6 +3459,8 @@
                 }).catch(function(err) {
                     armedRef.current = false;
                     setArmed(false);
+                    localOwnerRef.current = false;
+                    setLocalOwner(false);
                     setStatus(function(prev) {
                         return Object.assign({}, prev || {}, {
                             active: false,
@@ -3382,15 +3475,27 @@
             };
 
             var stopSession = function() {
+                if (lockedOut && !localOwner) {
+                    showToast && showToast(
+                        'Only ' + (lockOwner || 'the owner device') + ' can Stop Manual on this session.',
+                        'error'
+                    );
+                    return;
+                }
                 setBusy(true);
                 armedRef.current = false;
                 setArmed(false);
+                // Keep localOwner until stop confirms so Stop stays usable if retry needed.
                 axios.post('/manual-coach/stop', {}).then(function(res) {
+                    localOwnerRef.current = false;
+                    setLocalOwner(false);
                     setVisFields({ A: false, B: false });
                     setStatus(function(prev) {
                         return Object.assign({}, prev || {}, {
                             active: false,
                             session_running: false,
+                            owner: '',
+                            device_id: '',
                             message: 'Manual coach idle'
                         });
                     });
@@ -3401,7 +3506,7 @@
                 }).catch(function(err) {
                     var msg = (err && err.response && err.response.data && err.response.data.detail) ||
                         (err && err.message) || 'Stop failed';
-                    showToast && showToast(String(msg));
+                    showToast && showToast(String(msg), 'error');
                 }).finally(function() { setBusy(false); });
             };
 
@@ -3414,7 +3519,7 @@
             };
 
             var cueScreen = function(screenId) {
-                if (!running) return;
+                if (lockedOut || !running) return;
                 // Fire-and-forget: never block other goal taps with busy.
                 // Optimistic lit so the operator sees the press immediately.
                 setStatus(function(prev) {
@@ -3466,29 +3571,48 @@
                 React.createElement('h2', { className: 'text-2xl font-black gold-accent' }, 'Manual Coach'),
                 React.createElement('p', { className: 'manual-help' },
                     'Start Manual, then press Area A and/or Area B to open that field\'s camera view. ' +
-                    'Tap one or more goal spots — each shows the pass image and cylinder until the ball arrives.'
+                    'Tap one or more goal spots — each shows the pass image and cylinder until the ball arrives. ' +
+                    'Only one tablet/web can control Manual until Stop.'
                 ),
+                lockedOut ?
+                    React.createElement('div', {
+                        className: 'manual-status waiting',
+                        style: { marginBottom: '8px', width: '100%' }
+                    }, 'Manual locked by ' + (lockOwner || 'another device') +
+                        ' — wait until they press Stop Manual') :
+                    (running && iOwnManual) ?
+                        React.createElement('div', {
+                            className: 'manual-status hit',
+                            style: { marginBottom: '8px', width: '100%' }
+                        }, 'This app owns Manual' + (lockOwner ? ' (' + lockOwner + ')' : '') +
+                            ' — Stop always works here; other apps are blocked') :
+                        null,
                 React.createElement('div', { className: 'manual-coach-toolbar' },
                     React.createElement('button', {
                         type: 'button',
                         className: 'btn-primary px-6 py-2 font-bold',
-                        disabled: busy || running,
+                        disabled: busy || running || lockedOut,
                         onClick: startSession
-                    }, running ? 'Session running' : 'Start Manual'),
+                    }, lockedOut
+                        ? ('Locked by ' + (lockOwner || 'other device'))
+                        : (running ? 'Session running' : 'Start Manual')),
                     React.createElement('button', {
                         type: 'button',
                         className: 'clear-selection-btn',
-                        disabled: busy || !running,
+                        disabled: busy || !running || lockedOut,
                         onClick: clearLit
                     }, 'Clear all'),
                     React.createElement('button', {
                         type: 'button',
                         className: 'clear-selection-btn',
-                        disabled: busy || !running,
+                        // Owner app can always Stop — even while Start is still booting.
+                        disabled: busy || lockedOut || !(running || localOwner),
                         onClick: stopSession
                     }, 'Stop Manual'),
                     React.createElement('div', { className: statusClass },
-                        status.message || (running ? 'Ready' : 'Idle')
+                        lockedOut
+                            ? ('Waiting — ' + (lockOwner || 'other device') + ' controls Manual')
+                            : (status.message || (running ? 'Ready' : 'Idle'))
                     )
                 ),
                 React.createElement('div', {
@@ -9709,6 +9833,7 @@
                     React.createElement(ManualCoachPanel, {
                         showToast: showToast,
                         isAdmin: isAdmin,
+                        operatorName: username,
                         simulationFields: simulationFields,
                         toggleSimulationField: toggleSimulationField,
                         simulatorScoreMode: simulatorScoreMode,

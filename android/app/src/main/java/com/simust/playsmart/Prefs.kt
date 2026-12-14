@@ -2,6 +2,8 @@ package com.simust.playsmart
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.UUID
+
 object Prefs {
     private const val FILE = "simust"
     const val KEY_MODE = "app_mode"
@@ -11,6 +13,7 @@ object Prefs {
     const val KEY_TEXT_ZOOM = "text_zoom"
     const val KEY_KEEP_SCREEN = "keep_screen_on"
     const val KEY_ORIENTATION = "orientation"
+    const val KEY_DEVICE_ID = "device_id"
 
     const val MODE_OPERATOR = "operator"
     const val MODE_PLAYER = "player"
@@ -26,7 +29,16 @@ object Prefs {
     const val MIN_TEXT_ZOOM = 80
     const val MAX_TEXT_ZOOM = 180
     // Keep in sync with app/build.gradle.kts versionName.
-    const val APP_VERSION = "2.32"
+    const val APP_VERSION = "2.34"
+
+    /** Stable per-install id so Manual lock follows this Android app instance. */
+    fun getOrCreateDeviceId(context: Context): String {
+        val existing = prefs(context).getString(KEY_DEVICE_ID, "")?.trim().orEmpty()
+        if (existing.isNotEmpty()) return existing
+        val created = "android-" + UUID.randomUUID().toString()
+        prefs(context).edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
 
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -110,9 +122,9 @@ object Prefs {
 
     fun getLaunchUrl(context: Context): String {
         return when (getMode(context)) {
-            MODE_PLAYER -> withAppFlag(getPublicHost(context) + "/login")
-            MODE_LAB -> withAppFlag(getLabHost(context))
-            else -> withAppFlag(getPublicHost(context) + "/operator")
+            MODE_PLAYER -> withAppFlag(context, getPublicHost(context) + "/login")
+            MODE_LAB -> withAppFlag(context, getLabHost(context))
+            else -> withAppFlag(context, getPublicHost(context) + "/operator")
         }
     }
 
@@ -138,7 +150,7 @@ object Prefs {
         }
     }
 
-    private fun withAppFlag(url: String): String {
+    private fun withAppFlag(context: Context, url: String): String {
         var out = url
         if (!out.contains("app=android")) {
             out += if (out.contains("?")) "&app=android" else "?app=android"
@@ -150,6 +162,12 @@ object Prefs {
             .replace(Regex("""\?v=[^&]*$"""), "")
         // Keep in sync with APP_VERSION / build.gradle.kts — busts stale operator HTML.
         out += if (out.contains("?")) "&v=$APP_VERSION" else "?v=$APP_VERSION"
+        val deviceId = getOrCreateDeviceId(context)
+        out = out
+            .replace(Regex("""&device=[^&]*"""), "")
+            .replace(Regex("""\?device=[^&]*&"""), "?")
+            .replace(Regex("""\?device=[^&]*$"""), "")
+        out += if (out.contains("?")) "&device=$deviceId" else "?device=$deviceId"
         return out
     }
 }

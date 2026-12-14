@@ -2062,6 +2062,9 @@ def _append_performance_trend_session(
             "wrong": stats["wrong"],
             "miss": stats["miss"],
             "avg_ae": round(stats["avg_ae"], 2),
+            "aac": round(float(stats.get("aac") or 0), 2),
+            "avg_finishing_time": round(float(stats.get("avg_finishing_time") or 0), 3),
+            "total_distance": round(float(stats.get("total_distance") or 0), 2),
             "file": f"{session_id}.json",
             "final_results": True,
         })
@@ -2069,11 +2072,24 @@ def _append_performance_trend_session(
         with open(index_file, "w", encoding="utf-8") as handle:
             json.dump(index, handle, indent=2, ensure_ascii=False)
         try:
-            simust_push.push_session_async(
+            # Sync push so My SIMUST is not left on "No data" if the lab stops
+            # before a daemon push thread finishes (common on Android Stop).
+            simust_push.push_session(
                 player_id, report, user, index[0] if index else None
             )
         except Exception:
             logger.warning("Could not push final trend session for %s", player_id)
+            try:
+                simust_push.push_session_async(
+                    player_id, report, user, index[0] if index else None
+                )
+            except Exception:
+                pass
+        try:
+            # Keep CURRENT DEVELOPMENT LEVEL in sync on the public host.
+            simust_push.push_accounts_async({player_id: user}, force=True)
+        except Exception:
+            pass
         return session_id
     except Exception:
         logger.exception("Could not append PERFORMANCE TREND session for %s", player_id)
@@ -3138,6 +3154,43 @@ def clear_image_action_cue(force_end: bool = True) -> None:
         logger.warning("Could not clear image action cue: %s", exc)
 
 
+def _taskkill_window_titles(*titles: str) -> None:
+    """Force-close leftover Win32 / OpenCV / Qt windows by title pattern."""
+    if sys.platform != "win32":
+        return
+    for title in titles:
+        title = str(title or "").strip()
+        if not title:
+            continue
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/FI", f"WINDOWTITLE eq {title}"],
+                capture_output=True,
+                timeout=8,
+            )
+        except Exception:
+            pass
+
+
+def _taskkill_python_cmdline_patterns(*patterns: str) -> None:
+    """Best-effort Windows taskkill by python command-line wildcard."""
+    if sys.platform != "win32":
+        return
+    for pattern in patterns:
+        pattern = str(pattern or "").strip()
+        if not pattern:
+            continue
+        for image in ("python.exe", "pythonw.exe"):
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", image, "/FI", f"CMDLine eq {pattern}"],
+                    capture_output=True,
+                    timeout=8,
+                )
+            except Exception:
+                pass
+
+
 def force_kill_smart_player():
     global smart_player_process, realtime_camera_process
     kill_process_tree(smart_player_process)
@@ -3152,31 +3205,23 @@ def force_kill_smart_player():
     kill_orphaned_realtime_processes()
     _ORPHAN_ALIVE_CACHE["at"] = 0.0
     _ORPHAN_ALIVE_CACHE["alive"] = False
-    if sys.platform == "win32":
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/FI", "WINDOWTITLE eq Smart Player*"],
-                capture_output=True,
-                timeout=8,
-            )
-        except Exception:
-            pass
-        # Last-resort: close a leftover HighGUI title if the process already died.
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/FI", "WINDOWTITLE eq SIMUST REALTIME*"],
-                capture_output=True,
-                timeout=5,
-            )
-        except Exception:
-            pass
+    # Same window sweep System-off uses — Android Stop must close Screen-2 widgets too.
+    kill_screen2_result_helpers()
+    _taskkill_window_titles(
+        "Smart Player*",
+        "SIMUST REALTIME*",
+        "SIMUST REALTIME - Camera Feed*",
+    )
     gc.collect()
 
 
-def kill_arena_python_scripts() -> None:
-    """System/power off: stop every SIMUST Python helper on this lab PC."""
-    global smart_player_process, realtime_camera_process, _realtime_session_active
-    write_pause_setting(False)
+def purge_lab_display_widgets(*, reason: str = "stop") -> None:
+    """Kill camera feed + Screen-2 player/helpers like System off (without cabinet power).
+
+    Used by operator / Android Stop so leftover widgets do not keep playing after
+    Realtime Play ends.
+    """
+    global smart_player_process, realtime_camera_process
     try:
         import simust_instagram_live
         simust_instagram_live.stop_live()
@@ -3184,15 +3229,25 @@ def kill_arena_python_scripts() -> None:
         pass
     force_kill_smart_player()
     try:
-        stop_realtime_camera_process(0.6)
+        # Short grace — Stop already asked for finalize; now close the feed window.
+        stop_realtime_camera_process(0.8)
     except Exception:
         kill_process_tree(realtime_camera_process)
         realtime_camera_process = None
-    _realtime_session_active = False
+    try:
+        kill_python_scripts_matching(
+            "simust_realtime.py",
+            "smart_simust_player.py",
+            "play_results_video.py",
+            "waiting.py",
+            "simust_gazebo.py",
+            "capture_camera_snapshot.py",
+            "screen_offset_gui.py",
+        )
+    except Exception:
+        logger.exception("Widget script sweep failed (%s)", reason)
     kill_screen2_result_helpers()
-    if sys.platform != "win32":
-        return
-    patterns = (
+    _taskkill_python_cmdline_patterns(
         "*smart_simust_player*",
         "*simust_realtime*",
         "*play_results_video*",
@@ -3201,28 +3256,25 @@ def kill_arena_python_scripts() -> None:
         "*capture_camera_snapshot*",
         "*screen_offset_gui*",
     )
-    for pattern in patterns:
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/IM", "python.exe", "/FI", f"CMDLine eq {pattern}"],
-                capture_output=True,
-                timeout=8,
-            )
-            subprocess.run(
-                ["taskkill", "/F", "/IM", "pythonw.exe", "/FI", f"CMDLine eq {pattern}"],
-                capture_output=True,
-                timeout=8,
-            )
-        except Exception:
-            pass
+    _taskkill_window_titles(
+        "Smart Player*",
+        "SIMUST REALTIME*",
+        "SIMUST REALTIME - Camera Feed*",
+    )
     try:
-        subprocess.run(
-            ["taskkill", "/F", "/FI", "WINDOWTITLE eq Smart Player*"],
-            capture_output=True,
-            timeout=8,
-        )
+        kill_orphaned_realtime_processes()
     except Exception:
         pass
+    gc.collect()
+    logger.info("Purged lab display widgets (%s)", reason)
+
+
+def kill_arena_python_scripts() -> None:
+    """System/power off: stop every SIMUST Python helper on this lab PC."""
+    global smart_player_process, realtime_camera_process, _realtime_session_active
+    write_pause_setting(False)
+    purge_lab_display_widgets(reason="system_off")
+    _realtime_session_active = False
     write_playback_status("idle", "System off — arena cleared")
     gc.collect()
 
@@ -3364,14 +3416,13 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
         # Always sweep on operator Stop — Mode 2 can leave orphans with no handle.
         if bool(data.get("abort") or data.get("discard") or data.get("operator_stop") or data.get("save")):
             logger.info("Stop with no tracked session — sweeping stray realtime processes")
-            force_kill_smart_player()
-            try:
-                kill_orphaned_realtime_processes()
-            except Exception:
-                pass
-            kill_process_tree(realtime_camera_process)
-            realtime_camera_process = None
             write_pause_setting(False)
+            try:
+                purge_lab_display_widgets(reason="stop_no_session")
+            except Exception:
+                force_kill_smart_player()
+                kill_process_tree(realtime_camera_process)
+                realtime_camera_process = None
             write_playback_status("idle", "Ready for the next test")
             return {
                 "status": "success",
@@ -3475,13 +3526,28 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
         time.sleep(0.5 if not abort else 0.25)
     except Exception:
         pass
-    force_kill_smart_player()
+    # Full Stop (including Android remote) must clear Screen-2 widgets the same way
+    # System off does — not only the tracked process handles.
     try:
-        # Longer grace on save-stop so stop_recording() / ffmpeg can finish the video.
-        stop_realtime_camera_process(3.0 if not abort else 1.5)
+        if abort:
+            purge_lab_display_widgets(reason="stop_abort")
+        else:
+            # Brief finalize wait already done; now force-close feed + player windows.
+            force_kill_smart_player()
+            try:
+                stop_realtime_camera_process(1.5)
+            except Exception:
+                kill_process_tree(realtime_camera_process)
+                realtime_camera_process = None
+            purge_lab_display_widgets(reason="operator_stop")
     except Exception:
-        kill_process_tree(realtime_camera_process)
-        realtime_camera_process = None
+        logger.exception("Stop widget purge failed — falling back to force kill")
+        force_kill_smart_player()
+        try:
+            stop_realtime_camera_process(1.5)
+        except Exception:
+            kill_process_tree(realtime_camera_process)
+            realtime_camera_process = None
     clear_image_action_cue(force_end=True)
     try:
         simust_manual_coach.clear_command_files()
@@ -4175,28 +4241,19 @@ async def start_realtime_playback(req: Request):
     global _realtime_session_active, _realtime_session_started_at
     if not read_cabinet_controls().get("system_on", True):
         raise HTTPException(409, "System is off. Turn System on before Realtime Play.")
-    # Clear leftover Manual coach so remote/local Realtime Play can own the walls.
+    # Manual coach owns the walls until Stop — do not steal from another operator.
     try:
-        if _manual_coach_session_active() or bool(
-            (simust_manual_coach.read_status() or {}).get("active")
-        ):
-            try:
-                simust_manual_coach.write_command("stop")
-            except Exception:
-                pass
-            simust_manual_coach.clear_command_files()
-            simust_manual_coach.write_status(
-                active=False,
-                lit_screen=None,
-                lit_screens=[],
-                waiting_hit=False,
-                last_hit=None,
-                seq=0,
-                message="Normal play — Manual coach cleared",
+        man = simust_manual_coach.read_status() or {}
+        if _manual_coach_session_active() or bool(man.get("active")):
+            owner = str(man.get("owner") or "").strip() or "another operator"
+            raise HTTPException(
+                409,
+                f"Manual coach is controlled by {owner}. Press Stop Manual first.",
             )
-            logger.info("Cleared Manual coach before Realtime Play start")
+    except HTTPException:
+        raise
     except Exception as exc:
-        logger.warning("Could not clear Manual coach before start: %s", exc)
+        logger.warning("Could not check Manual coach before Realtime Play: %s", exc)
     realtime_aborted = False
     _realtime_session_active = True
     _realtime_session_started_at = time.time()
@@ -4843,7 +4900,35 @@ async def manual_coach_start(request: Request):
     """Start realtime camera + smart player in Manual coach mode (no playlist)."""
     global smart_player_process, realtime_camera_process, _realtime_session_active
     global realtime_aborted, _realtime_dirs_at_start, _realtime_session_started_at
-    _require_operator_staff(request)
+    viewer = _require_operator_staff(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    owner = str(
+        body.get("_remote_actor")
+        or (viewer or {}).get("username")
+        or "lab"
+    ).strip() or "lab"
+    client = str(body.get("_client") or body.get("client") or "").strip()
+    device_id = str(body.get("_device_id") or body.get("device_id") or "").strip()
+    prior = simust_manual_coach.read_status() or {}
+    start_token = time.time()
+    if _manual_coach_session_active() or bool(prior.get("active")):
+        prior_lock = {
+            "kind": "manual",
+            "actor": str(prior.get("owner") or "").strip(),
+            "device_id": str(prior.get("device_id") or "").strip(),
+        }
+        if (prior_lock["actor"] or prior_lock["device_id"]) and not simust_remote.lock_owned_by(
+            prior_lock, owner, device_id
+        ):
+            raise HTTPException(
+                409,
+                f"Manual coach is controlled by {prior.get('owner') or 'another device'}. "
+                "Wait until they press Stop Manual.",
+            )
     cab = read_cabinet_controls()
     if not cab.get("system_on", True):
         # Remote Manual often starts while System was left off. Operator intent is
@@ -4874,7 +4959,12 @@ async def manual_coach_start(request: Request):
             waiting_hit=False,
             last_hit=None,
             seq=0,
-            message="Starting Manual coach…",
+            owner=owner,
+            client=client,
+            device_id=device_id,
+            start_token=start_token,
+            stop_requested=False,
+            message=f"Starting Manual coach… ({owner})",
         )
         # Both fields active so either half can light a cylinder.
         os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)
@@ -4955,21 +5045,62 @@ async def manual_coach_start(request: Request):
         if smart_player_process.poll() is not None:
             _realtime_session_active = False
             raise HTTPException(500, "Manual coach player exited immediately")
+        # If Stop / System-off arrived while Start was booting, do not revive Manual.
+        mid = simust_manual_coach.read_status() or {}
+        if mid.get("stop_requested") or (
+            mid.get("start_token") and float(mid.get("start_token") or 0) > float(start_token)
+        ):
+            logger.info("Manual start aborted — Stop/System-off won the race (%s)", owner)
+            try:
+                apply_stop_realtime({"abort": True, "operator_stop": True})
+            except Exception:
+                pass
+            simust_manual_coach.write_status(
+                active=False,
+                lit_screen=None,
+                lit_screens=[],
+                waiting_hit=False,
+                last_hit=None,
+                seq=0,
+                owner="",
+                client="",
+                device_id="",
+                start_token=0,
+                stop_requested=True,
+                message="Manual start cancelled — Stop received during boot",
+            )
+            return {
+                "status": "cancelled",
+                "message": "Manual start cancelled — Stop received during boot",
+                "owner": "",
+            }
         simust_manual_coach.write_status(
             active=True,
             lit_screen=None,
             waiting_hit=False,
             last_hit=None,
             seq=0,
-            message="Manual ready — tap goals; Area A/B turns that field's camera vis on",
+            owner=owner,
+            client=client,
+            device_id=device_id,
+            start_token=start_token,
+            stop_requested=False,
+            message=(
+                f"Manual ready ({owner}) — tap goals; "
+                "Area A/B turns that field's camera vis on"
+            ),
         )
         logger.info(
-            "Manual coach started (player pid %s)",
+            "Manual coach started by %s device=%s (player pid %s)",
+            owner,
+            device_id or client or "lab",
             getattr(smart_player_process, "pid", "?"),
         )
         return {
             "status": "success",
             "message": "Manual coach ready",
+            "owner": owner,
+            "device_id": device_id,
             "layout": simust_manual_coach.layout_for_operator(),
         }
     except HTTPException:
@@ -4980,14 +5111,41 @@ async def manual_coach_start(request: Request):
         raise HTTPException(500, f"Failed to start Manual coach: {exc}") from exc
 
 
+def _manual_owner_guard(body: dict, viewer: dict) -> None:
+    """Reject remote Manual mutations from a non-owner tablet/browser."""
+    body = body if isinstance(body, dict) else {}
+    if not body.get("_remote"):
+        return
+    prior = simust_manual_coach.read_status() or {}
+    actor = str(
+        body.get("_remote_actor")
+        or (viewer or {}).get("username")
+        or ""
+    ).strip()
+    device_id = str(body.get("_device_id") or body.get("device_id") or "").strip()
+    lock = {
+        "kind": "manual",
+        "actor": str(prior.get("owner") or "").strip(),
+        "device_id": str(prior.get("device_id") or prior.get("client_device") or "").strip(),
+    }
+    if lock["actor"] or lock["device_id"]:
+        if not simust_remote.lock_owned_by(lock, actor, device_id):
+            who = lock["actor"] or "another device"
+            raise HTTPException(
+                409,
+                f"Manual coach is controlled by {who}. Wait until they press Stop Manual.",
+            )
+
+
 @app.post("/manual-coach/cue")
 async def manual_coach_cue(request: Request):
     """Light one screen + cylinder from a goal-area button press."""
-    _require_operator_staff(request)
+    viewer = _require_operator_staff(request)
     try:
         data = await request.json()
     except Exception:
         data = {}
+    _manual_owner_guard(data or {}, viewer or {})
     screen = simust_manual_coach.normalize_screen((data or {}).get("screen"))
     if not screen:
         raise HTTPException(400, "screen must be A1–A6 or B1–B6")
@@ -5016,7 +5174,12 @@ async def manual_coach_cue(request: Request):
 
 @app.post("/manual-coach/clear")
 async def manual_coach_clear(request: Request):
-    _require_operator_staff(request)
+    viewer = _require_operator_staff(request)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    _manual_owner_guard(data or {}, viewer or {})
     if not _manual_coach_session_active():
         raise HTTPException(400, "Start Manual coach first")
     cmd = simust_manual_coach.write_command("clear")
@@ -5026,7 +5189,43 @@ async def manual_coach_clear(request: Request):
 @app.post("/manual-coach/stop")
 async def manual_coach_stop(request: Request):
     """Stop Manual coach and keep the realtime session video (same as Play Stop)."""
-    _require_operator_staff(request)
+    viewer = _require_operator_staff(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    actor = str(
+        body.get("_remote_actor")
+        or (viewer or {}).get("username")
+        or ""
+    ).strip()
+    device_id = str(body.get("_device_id") or body.get("device_id") or "").strip()
+    prior = simust_manual_coach.read_status() or {}
+    # Mark stop immediately so an in-flight Manual start cannot revive the session.
+    try:
+        simust_manual_coach.write_status(
+            stop_requested=True,
+            start_token=time.time(),
+            message="Manual stop requested…",
+        )
+    except Exception:
+        pass
+    # Lab console (no remote) may always stop; remotes must own the device lock.
+    if body.get("_remote"):
+        prior_lock = {
+            "kind": "manual",
+            "actor": str(prior.get("owner") or "").strip(),
+            "device_id": str(prior.get("device_id") or "").strip(),
+        }
+        if (prior_lock["actor"] or prior_lock["device_id"]) and not simust_remote.lock_owned_by(
+            prior_lock, actor, device_id
+        ):
+            raise HTTPException(
+                409,
+                f"Manual coach is controlled by {prior.get('owner') or 'another device'}. "
+                "Only they can Stop Manual.",
+            )
     try:
         simust_manual_coach.write_command("stop")
     except Exception:
@@ -5045,6 +5244,11 @@ async def manual_coach_stop(request: Request):
             waiting_hit=False,
             last_hit=None,
             seq=0,
+            owner="",
+            client="",
+            device_id="",
+            start_token=time.time(),
+            stop_requested=True,
             message="Manual stopped — session video saved",
         )
     except Exception:
@@ -5409,6 +5613,24 @@ async def set_cabinet_controls(req: Request):
     saved = write_cabinet_controls(system_on, screensaver_on, display_on)
     if not system_on:
         try:
+            # Cancel any in-flight Manual start and clear exclusive remote lock.
+            simust_manual_coach.write_status(
+                active=False,
+                lit_screen=None,
+                lit_screens=[],
+                waiting_hit=False,
+                last_hit=None,
+                seq=0,
+                owner="",
+                client="",
+                device_id="",
+                start_token=time.time(),
+                stop_requested=True,
+                message="System off — Manual cleared",
+            )
+        except Exception:
+            logger.exception("System off could not clear Manual status")
+        try:
             await asyncio.sleep(0.35)
         except Exception:
             time.sleep(0.35)
@@ -5672,6 +5894,12 @@ def _ensure_realtime_camera_for_viz() -> bool:
 async def set_visualization(req: Request):
     try:
         data = await req.json()
+        # While Manual is locked, only the owner tablet may toggle Area A/B.
+        if isinstance(data, dict) and data.get("_remote"):
+            try:
+                _manual_owner_guard(data, {"username": data.get("_remote_actor") or ""})
+            except HTTPException:
+                raise
         fields = data.get("fields") if isinstance(data.get("fields"), dict) else None
         if fields is None and data.get("field"):
             # Toggle one area: {field:"A", enabled:true}
@@ -10818,14 +11046,30 @@ async def save_session_to_player(req: Request):
         logger.info(f"Saved session to player folder: {session_file}")
 
         try:
-            simust_push.push_session_async(
+            # Newest session is index[0] after reverse sort — not index[-1].
+            simust_push.push_session(
                 player_id,
                 session_report,
                 users.get(player_id),
-                index[-1] if index else None,
+                index[0] if index else None,
             )
         except Exception as push_exc:
-            logger.warning("Host push could not start: %s", push_exc)
+            logger.warning("Host push failed (%s); queueing async retry", push_exc)
+            try:
+                simust_push.push_session_async(
+                    player_id,
+                    session_report,
+                    users.get(player_id),
+                    index[0] if index else None,
+                )
+            except Exception:
+                pass
+        try:
+            simust_push.push_accounts_async(
+                {player_id: users.get(player_id) or {}}, force=True
+            )
+        except Exception:
+            pass
 
         if apply_session_progress(users, player_id, level_played, subdirectory, statistics, from_final=False):
             save_users(users)
@@ -11879,7 +12123,23 @@ async def ingest_player_data(request: Request):
 def _ingest_player_data_work(data: dict):
     kind = (data.get("kind") or "session").strip()
     if kind == "lab_status":
-        simust_remote.set_status(data.get("status") or {})
+        payload = dict(data.get("status") or {})
+        # Keep exclusive Manual lock aligned with lab Manual active state.
+        manual = payload.get("manual") if isinstance(payload.get("manual"), dict) else {}
+        if manual.get("active") and not manual.get("stop_requested"):
+            owner = str(manual.get("owner") or "").strip()
+            device_id = str(manual.get("device_id") or "").strip()
+            if owner or device_id:
+                payload["operator_lock"] = {
+                    "kind": "manual",
+                    "actor": owner,
+                    "client": str(manual.get("client") or "").strip(),
+                    "device_id": device_id,
+                }
+        else:
+            # Manual stopped on lab — free remotes to take over.
+            payload["operator_lock"] = None
+        simust_remote.set_status(payload)
         return {"status": "success"}
     if kind == "discard_live":
         player_id = (data.get("player_id") or "").strip()
@@ -12156,6 +12416,40 @@ async def remote_command(request: Request):
     payload = dict(data.get("payload") or {})
     for stamped in ("_remote", "_remote_actor", "_remote_role", "_host_admin_ok", "_queued_at", "_queued_ts"):
         payload.pop(stamped, None)
+    actor = str(viewer.get("username") or "").strip()
+    client = str(payload.get("_client") or payload.get("client") or "").strip()
+    device_id = str(
+        payload.get("_device_id") or payload.get("device_id") or payload.get("device") or ""
+    ).strip()
+    # Emergency System-off must always reach the lab (kills Manual / player).
+    emergency_system_off = (
+        action == "cabinet-controls" and payload.get("system_on") is False
+    )
+    # Exclusive Manual ownership across Android / web remotes (per device install).
+    block = None if emergency_system_off else simust_remote.manual_lock_blocks(
+        actor, action, device_id=device_id
+    )
+    if block and action != "manual-coach/start":
+        # Start uses claim_manual_lock below (same-owner restart allowed).
+        raise HTTPException(409, block)
+    if action == "manual-coach/start":
+        try:
+            simust_remote.claim_manual_lock(actor, client=client, device_id=device_id)
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if emergency_system_off:
+        try:
+            simust_remote.release_manual_lock(actor, device_id=device_id, force=True)
+        except Exception:
+            pass
+    # Normal Stop keeps host lock until lab_status reports Manual inactive.
+    payload["_remote_actor"] = actor
+    if client:
+        payload["_client"] = client
+    if device_id:
+        payload["_device_id"] = device_id
     if action in ("start-realtime-playback", "join-realtime-field") and role in RESERVATION_STAFF_ROLES:
         payload["_remote_role"] = role
         admin_password = str(payload.get("admin_password") or payload.get("adminPassword") or "").strip()
@@ -12178,6 +12472,11 @@ async def remote_command(request: Request):
     try:
         item = simust_remote.enqueue(action, payload, viewer.get("username") or "")
     except ValueError as exc:
+        if action == "manual-coach/start":
+            try:
+                simust_remote.release_manual_lock(actor, force=False)
+            except Exception:
+                pass
         raise HTTPException(400, str(exc))
     return {"status": "queued", "id": item["id"], "action": item["action"]}
 
@@ -12348,9 +12647,16 @@ def _run_queued_operator_command(command: dict) -> None:
     if command.get("created_ts") is not None:
         payload["_queued_ts"] = command.get("created_ts")
     try:
-        # Publish "accepted" immediately so remote Stop/Play UI does not wait for
+        # Publish "accepted" immediately so remote Stop/Play/Manual UI does not wait for
         # the full camera/player boot (start can take several seconds locally).
-        if action in ("start-realtime-playback", "join-realtime-field", "stop-realtime", "pause-realtime"):
+        if action in (
+            "start-realtime-playback",
+            "join-realtime-field",
+            "stop-realtime",
+            "pause-realtime",
+            "manual-coach/start",
+            "manual-coach/stop",
+        ):
             try:
                 if action in ("start-realtime-playback", "join-realtime-field"):
                     write_playback_status("starting", f"Remote {action} accepted")
@@ -12361,16 +12667,54 @@ def _run_queued_operator_command(command: dict) -> None:
                     )
                 elif action == "stop-realtime":
                     write_playback_status("completed", "Remote stop accepted")
+                elif action == "manual-coach/start":
+                    actor = str(payload.get("_remote_actor") or command.get("actor") or "").strip()
+                    simust_manual_coach.write_status(
+                        active=True,
+                        lit_screen=None,
+                        lit_screens=[],
+                        waiting_hit=False,
+                        last_hit=None,
+                        seq=0,
+                        owner=actor or "remote",
+                        client=str(payload.get("_client") or "").strip(),
+                        device_id=str(payload.get("_device_id") or "").strip(),
+                        start_token=time.time(),
+                        stop_requested=False,
+                        message=f"Remote Manual accepted — starting… ({actor or 'remote'})",
+                    )
+                elif action == "manual-coach/stop":
+                    simust_manual_coach.write_status(
+                        active=False,
+                        lit_screen=None,
+                        lit_screens=[],
+                        waiting_hit=False,
+                        last_hit=None,
+                        seq=0,
+                        owner="",
+                        client="",
+                        device_id="",
+                        start_token=time.time(),
+                        stop_requested=True,
+                        message="Remote Manual stop accepted",
+                    )
             except Exception:
                 pass
             try:
-                simust_push.push_lab_status({
+                push_blob = {
                     "lab_online": True,
                     "last_remote_action": action,
                     "last_remote_error": "",
                     "last_remote_ok_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                    "playback-status": playback_status_snapshot(),
-                })
+                }
+                if action in ("start-realtime-playback", "join-realtime-field", "stop-realtime", "pause-realtime"):
+                    push_blob["playback-status"] = playback_status_snapshot()
+                if action in ("manual-coach/start", "manual-coach/stop"):
+                    try:
+                        push_blob["manual-coach/status"] = simust_manual_coach.read_status() or {}
+                    except Exception:
+                        pass
+                simust_push.push_lab_status(push_blob)
             except Exception:
                 pass
         # Realtime Play from remote must clear a leftover Manual coach session.
@@ -12438,13 +12782,36 @@ def _run_queued_operator_command(command: dict) -> None:
         except Exception:
             pass
         logger.warning("Remote operator command failed (%s): %s", action, detail)
+        if action == "manual-coach/start":
+            try:
+                simust_manual_coach.write_status(
+                    active=False,
+                    lit_screen=None,
+                    lit_screens=[],
+                    waiting_hit=False,
+                    last_hit=None,
+                    seq=0,
+                    owner="",
+                    client="",
+                    message="Manual start failed — lock cleared",
+                )
+            except Exception:
+                pass
         try:
-            simust_push.push_lab_status({
+            fail_blob = {
                 "lab_online": True,
                 "last_remote_action": action,
                 "last_remote_error": detail[:400],
                 "last_remote_error_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            })
+            }
+            if action == "manual-coach/start":
+                # Free exclusive lock so another tablet can retry.
+                fail_blob["operator_lock"] = None
+                try:
+                    fail_blob["manual-coach/status"] = simust_manual_coach.read_status() or {}
+                except Exception:
+                    pass
+            simust_push.push_lab_status(fail_blob)
         except Exception:
             pass
         raise
@@ -12465,6 +12832,7 @@ def _remote_operator_loop() -> None:
             # Hard priority: Stop/Pause before Start even if host sort was skipped.
             rank = {
                 "stop-realtime": 0,
+                "cabinet-controls": 0,
                 "pause-realtime": 1,
                 "manual-coach/stop": 1,
                 # Manual start must run before Area A/B vis — start resets viz to off,

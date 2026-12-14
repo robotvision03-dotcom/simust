@@ -80,13 +80,13 @@ _WAKE = threading.Event()
 # Process Stop/Pause before Start. Manual start before Area A/B vis (start resets viz off).
 _ACTION_PRIORITY = {
     "stop-realtime": 0,
+    "cabinet-controls": 0,  # System off must beat in-flight Manual/Play
     "pause-realtime": 1,
     "manual-coach/stop": 1,
     "manual-coach/start": 2,
     "set-visualization": 3,
     "manual-coach/cue": 4,
     "manual-coach/clear": 4,
-    "cabinet-controls": 3,
     "join-realtime-field": 4,
     "start-realtime-playback": 5,
 }
@@ -238,11 +238,138 @@ def set_status(status: Dict[str, Any]) -> None:
     with _LOCK:
         state = _load()
         merged = dict(state.get("status") or {})
-        merged.update(status or {})
+        incoming = dict(status or {})
+        # Explicit null clears exclusive Manual lock once lab reports inactive.
+        if "operator_lock" in incoming and incoming.get("operator_lock") is None:
+            incoming.pop("operator_lock", None)
+            merged.pop("operator_lock", None)
+        merged.update(incoming)
         merged["lab_online"] = True
         merged["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         state["status"] = merged
         _save(state)
+
+
+def _norm(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def lock_owned_by(lock: Dict[str, Any], actor: str = "", device_id: str = "") -> bool:
+    """True when this remote matches the Manual lock (prefer unique device id)."""
+    if not isinstance(lock, dict) or lock.get("kind") != "manual":
+        return True
+    lock_device = _norm(lock.get("device_id"))
+    lock_actor = _norm(lock.get("actor"))
+    device_id = _norm(device_id)
+    actor = _norm(actor)
+    # Unique Android/web install always wins ownership checks.
+    if lock_device and device_id:
+        return lock_device == device_id
+    if lock_actor and actor:
+        return lock_actor.lower() == actor.lower()
+    # Incomplete lock — do not block the caller.
+    return not lock_actor and not lock_device
+
+
+def claim_manual_lock(actor: str, client: str = "", device_id: str = "") -> Dict[str, Any]:
+    """Exclusive Manual coach ownership for remotes (Android / web)."""
+    actor = _norm(actor)
+    device_id = _norm(device_id)
+    if not actor and not device_id:
+        raise ValueError("Missing Manual lock actor/device")
+    with _LOCK:
+        state = _load()
+        status = dict(state.get("status") or {})
+        lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+        if lock.get("kind") == "manual" and not lock_owned_by(lock, actor, device_id):
+            who = _norm(lock.get("actor")) or _norm(lock.get("client")) or "another device"
+            raise PermissionError(
+                f"Manual coach is controlled by {who}. "
+                "Wait until they press Stop Manual."
+            )
+        status["operator_lock"] = {
+            "kind": "manual",
+            "actor": actor,
+            "client": _norm(client),
+            "device_id": device_id,
+            "since": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "since_ts": time.time(),
+        }
+        status["lab_online"] = True
+        status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        state["status"] = status
+        # Drop competing pending starts so Manual stays first-order.
+        pending = []
+        for row in state.get("pending") or []:
+            if not isinstance(row, dict):
+                continue
+            action = str(row.get("action") or "")
+            row_actor = _norm(row.get("actor"))
+            row_device = _norm((row.get("payload") or {}).get("_device_id") if isinstance(row.get("payload"), dict) else "")
+            same_owner = lock_owned_by(
+                {"kind": "manual", "actor": actor, "device_id": device_id},
+                row_actor,
+                row_device,
+            )
+            if action == "manual-coach/start" and not same_owner:
+                continue
+            if action in ("start-realtime-playback", "join-realtime-field") and not same_owner:
+                continue
+            pending.append(row)
+        state["pending"] = pending
+        _save(state)
+        return dict(status["operator_lock"])
+
+
+def release_manual_lock(actor: str = "", device_id: str = "", *, force: bool = False) -> None:
+    actor = _norm(actor)
+    device_id = _norm(device_id)
+    with _LOCK:
+        state = _load()
+        status = dict(state.get("status") or {})
+        lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+        if lock.get("kind") != "manual":
+            return
+        if not force and not lock_owned_by(lock, actor, device_id):
+            who = _norm(lock.get("actor")) or "another device"
+            raise PermissionError(
+                f"Manual coach is controlled by {who}. Only they can Stop Manual."
+            )
+        status.pop("operator_lock", None)
+        status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        state["status"] = status
+        _save(state)
+
+
+def manual_lock_blocks(actor: str, action: str, device_id: str = "") -> Optional[str]:
+    """Return an error message when another operator owns Manual."""
+    actor = _norm(actor)
+    device_id = _norm(device_id)
+    action = str(action or "").strip().lstrip("/")
+    status = get_status()
+    lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+    if lock.get("kind") != "manual":
+        return None
+    if lock_owned_by(lock, actor, device_id):
+        return None
+    owned = {
+        "manual-coach/start",
+        "manual-coach/cue",
+        "manual-coach/clear",
+        "manual-coach/stop",
+        "set-visualization",
+        "start-realtime-playback",
+        "join-realtime-field",
+        "pause-realtime",
+        "cabinet-controls",
+    }
+    if action not in owned:
+        return None
+    who = _norm(lock.get("actor")) or "another device"
+    return (
+        f"Manual coach is controlled by {who}. "
+        "Wait until they press Stop Manual before changing the lab."
+    )
 
 
 def get_status() -> Dict[str, Any]:

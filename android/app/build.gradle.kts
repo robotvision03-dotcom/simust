@@ -10,8 +10,8 @@ android {
         applicationId = "com.simust.playsmart"
         minSdk = 24
         targetSdk = 36
-        versionCode = 34
-        versionName = "2.32"
+        versionCode = 36
+        versionName = "2.34"
     }
 
     buildTypes {

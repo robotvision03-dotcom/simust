@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 progressBar.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                injectDeviceId(view)
                 ensureAndroidScroll(view)
             }
 
@@ -340,6 +341,24 @@ class MainActivity : AppCompatActivity() {
         val zoom = Prefs.getTextZoom(this)
         webView.settings.textZoom = zoom
         lastTextZoom = zoom
+    }
+
+    private fun injectDeviceId(view: WebView?) {
+        view ?: return
+        val deviceId = Prefs.getOrCreateDeviceId(this)
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+        view.evaluateJavascript(
+            """
+            (function(){
+              try {
+                window.SIMUST_DEVICE_ID = '$deviceId';
+                try { localStorage.setItem('simust-device-id', '$deviceId'); } catch (e) {}
+              } catch (e) {}
+            })();
+            """.trimIndent(),
+            null,
+        )
     }
 
     private fun ensureAndroidScroll(view: WebView?) {
