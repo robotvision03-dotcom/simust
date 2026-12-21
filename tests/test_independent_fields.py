@@ -366,6 +366,35 @@ class FieldContinuesAloneTests(unittest.TestCase):
         self.assertEqual(inst._independent_index["B"], 0)
         self.assertEqual(patched, [{"A"}])
 
+    def test_parked_field_resumes_when_simulator_turns_back_on(self):
+        def row(fid):
+            return {
+                "test_num": 1,
+                "action_in_set": 1,
+                "actions_in_set": 2,
+                "on_ms": 3000,
+                "field_screens": {fid: [f"{fid}1"]},
+                "screen_images": {f"{fid}1": "x.png"},
+            }
+        inst = self._player({"A": [row("A"), row("A")], "B": [row("B"), row("B")]})
+        folder = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        inst.speed_file_dir = folder
+        path = os.path.join(folder, "arena_simulation.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"A": false, "B": false}')
+        now = player.time.perf_counter()
+        inst._field_hold_until = {"A": now + 3600.0, "B": now + 5.0}
+        patched = []
+        inst._patch_independent_fields = lambda entry, fields: patched.append(set(fields))
+        inst._finish_due_independent_fields()
+        self.assertEqual(patched, [])
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"A": true, "B": true}')
+        inst._finish_due_independent_fields()
+        self.assertEqual(inst._independent_index["A"], 1)
+        self.assertEqual(patched, [{"A"}])
+
     def test_pause_and_stop_apply_to_one_field(self):
         def row(fid):
             return {
@@ -2382,7 +2411,7 @@ class JoinCueHeartbeatTests(unittest.TestCase):
         inst._fields_opening = {"B"}
         inst._cue_heartbeat_at = 0.0
         inst._flash_seq = 4
-        inst._field_cue_seq = {"A": 30}
+        inst._field_cue_seq = {"A": 27}
         inst.video_files = [{
             "independent_fields": True,
             "action": "PASS",
@@ -2585,6 +2614,102 @@ class JoinCueHeartbeatTests(unittest.TestCase):
         self.assertEqual(cue["fields"]["B"]["screens"], ["B2", "B5"])
         self.assertTrue(cue.get("finish_balls"))
 
+    def test_failed_sibling_read_does_not_drop_live_half(self):
+        """A locked cue read must not publish Field B alone and blank Field A."""
+        self._write_cue({
+            "active": True,
+            "finish_balls": True,
+            "seq": 87,
+            "timestamp": 10.0,
+            "fields": {
+                "A": {
+                    "action": "PASS",
+                    "screens": ["A3"],
+                    "seq": 87,
+                    "test_num": 4,
+                    "action_in_set": 4,
+                    "budget_elapsed_sec": 3.5,
+                    "budget_total_sec": 13.2,
+                },
+            },
+        })
+        original = player._read_image_action_cue_fields
+        player._read_image_action_cue_fields = lambda: None
+        self.addCleanup(lambda: setattr(player, "_read_image_action_cue_fields", original))
+        ok = player._write_image_action_cue(
+            True,
+            {"B": ["B2"]},
+            seq=5,
+            action="PASS",
+            on_sec=3.0,
+            finish_balls=True,
+            field_seqs={"B": 5},
+            keep_other_fields=True,
+        )
+        self.assertFalse(ok)
+        cue = self._read_cue()
+        self.assertEqual(cue["fields"]["A"]["screens"], ["A3"])
+        self.assertEqual(cue["fields"]["A"]["seq"], 87)
+        self.assertNotIn("B", cue["fields"])
+
+    def test_heartbeat_rewrites_stale_parked_field_seq(self):
+        """Parked Field A must get its own seq back if a sibling rewrite drifted it."""
+        inst = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
+        inst._fields_opening = set()
+        inst._cue_heartbeat_at = 0.0
+        inst._flash_seq = 5
+        inst._field_cue_seq = {"A": 87, "B": 12}
+        inst._independent_done = {"A": False, "B": False}
+        inst._field_result_state = {}
+        inst._field_operator_stopped = {}
+        inst.video_files = [{
+            "independent_fields": True,
+            "action": "PASS",
+            "on_ms": 2200,
+            "finish_balls": True,
+            "field_screens": {"A": ["A3"], "B": ["B2"]},
+            "field_meta": {
+                "A": {
+                    "test_num": 4,
+                    "action_in_set": 4,
+                    "actions_in_set": 6,
+                    "finish_balls": True,
+                    "budget_ms": 13200,
+                    "on_ms": 2200,
+                },
+                "B": {
+                    "test_num": 1,
+                    "action_in_set": 2,
+                    "actions_in_set": 10,
+                    "finish_balls": True,
+                    "on_ms": 3000,
+                },
+            },
+            "test_num": 1,
+            "action_in_set": 2,
+            "actions_in_set": 10,
+        }]
+        inst._realtime_session_active = lambda: True
+        inst._player_attr = lambda name, default=None: getattr(inst, name, default)
+        inst._fields_blocked_from_action = lambda: set()
+        inst._field_uses_simulator = lambda fid: False
+        self._write_cue({
+            "active": True,
+            "finish_balls": True,
+            "seq": 5,
+            "timestamp": 10.0,
+            "fields": {
+                "A": {"action": "PASS", "screens": ["A3"], "seq": 5, "test_num": 4, "action_in_set": 4},
+                "B": {"action": "PASS", "screens": ["B2"], "seq": 12, "test_num": 1, "action_in_set": 2},
+            },
+        })
+        inst._heartbeat_independent_action_cue()
+        cue = self._read_cue()
+        self.assertEqual(cue["fields"]["A"]["seq"], 87)
+        self.assertEqual(cue["fields"]["A"]["screens"], ["A3"])
+        self.assertEqual(cue["fields"]["B"]["seq"], 12)
+        self.assertEqual(cue["fields"]["B"]["screens"], ["B2"])
+
 class ImageCueStaleRecoverTests(unittest.TestCase):
     def test_same_raw_rearms_after_stale_gap(self):
         import simust_realtime as rt
@@ -2632,6 +2757,69 @@ class ImageCueStaleRecoverTests(unittest.TestCase):
         self.assertIsNotNone(ch.kp_appear_frames_left)
         self.assertIsNotNone(ch._pending_cue_info)
         self.assertFalse(ch._image_cue_was_off)
+
+    def _finish_cam(self, scored=None):
+        import simust_realtime as rt
+
+        cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
+        cam.channels = {"A": types.SimpleNamespace(
+            label="Field A",
+            field_id="A",
+            session_active=False,
+            pending_start=None,
+            pending_end=False,
+            kp_appear_frames_left=None,
+            kp_clear_frames_left=None,
+            keypoint_hold_frames=0,
+            keypoint_frames_shown=0,
+            _frame_sync_cue_raw="IMAGE|87|PASS|A3|t4|a4",
+            _image_cue_was_off=False,
+            _cylinder_scored_screens=set(scored or []),
+            current_qr_block=None,
+            current_screens=["A3"],
+            active_goal_lines={},
+            _pending_cue_info=None,
+        )}
+        cam.active_fields = {"A"}
+        cam._field_is_active = lambda fid: fid in cam.active_fields
+        cam._paused_fields = set()
+        cue = {
+            "active": True,
+            "finish_balls": True,
+            "seq": 5,
+            "timestamp": __import__("time").time(),
+            "on_sec": 2.2,
+            "fields": {
+                "A": {
+                    "action": "PASS",
+                    "screens": ["A3"],
+                    "seq": 87,
+                    "test_num": 4,
+                    "action_in_set": 4,
+                    "budget_elapsed_sec": 3.5,
+                    "budget_total_sec": 13.2,
+                }
+            },
+        }
+        cam._read_image_action_cue = lambda: cue
+        cam._image_cue_for_field = rt.SimustRealtimeCamera._image_cue_for_field.__get__(cam)
+        cam._clear_goal_area_now = lambda *a, **k: None
+        return cam
+
+    def test_finish_balls_rearms_when_cue_stays_on_and_cylinder_died(self):
+        cam = self._finish_cam()
+        cam._tick_image_cue_frame_sync("10:00:00.000", 1000.0)
+        ch = cam.channels["A"]
+        self.assertIsNotNone(ch.kp_appear_frames_left)
+        self.assertIsNotNone(ch._pending_cue_info)
+        self.assertEqual(ch._pending_cue_info.get("seq"), 87)
+
+    def test_finish_balls_does_not_rearm_after_screen_scored(self):
+        cam = self._finish_cam(scored=["A3"])
+        cam._tick_image_cue_frame_sync("10:00:00.000", 1000.0)
+        ch = cam.channels["A"]
+        self.assertIsNone(ch.kp_appear_frames_left)
+        self.assertIsNone(ch._pending_cue_info)
 
 
 if __name__ == "__main__":

@@ -10213,16 +10213,26 @@ def _pick_filler_placements(action_num, action_screens, active_fields, fillers):
 
 
 def _read_image_action_cue_fields():
-    """Live cue fields already on disk (so one field's update does not drop the other)."""
-    try:
-        if not os.path.isfile(IMAGE_ACTION_CUE_FILE):
-            return {}
-        with open(IMAGE_ACTION_CUE_FILE, "r", encoding="utf-8") as handle:
-            data = json.load(handle) or {}
-        fields = data.get("fields") if isinstance(data, dict) else {}
-        return dict(fields) if isinstance(fields, dict) else {}
-    except Exception:
+    """Live cue fields already on disk (so one field's update does not drop the other).
+
+    Returns None when the file exists but cannot be read (Windows lock / partial
+    write). Callers must not treat that as "no fields" — publishing a one-field
+    cue blanks the sibling cylinder and freezes that half until a later rewrite.
+    """
+    if not os.path.isfile(IMAGE_ACTION_CUE_FILE):
         return {}
+    last_exc = None
+    for attempt in range(6):
+        try:
+            with open(IMAGE_ACTION_CUE_FILE, "r", encoding="utf-8") as handle:
+                data = json.load(handle) or {}
+            fields = data.get("fields") if isinstance(data, dict) else {}
+            return dict(fields) if isinstance(fields, dict) else {}
+        except Exception as exc:
+            last_exc = exc
+            time.sleep(0.01 * (attempt + 1))
+    logger.warning("Could not read image action cue fields: %s", last_exc)
+    return None
 
 
 def _write_image_action_cue(active, field_screens, seq=0, force_end=False, action="PASS", on_sec=None, efficiency_max_sec=None, finish_balls=False, budget_elapsed_sec=None, budget_total_sec=None, action_in_set=None, actions_in_set=None, test_num=None, field_meta=None, field_seqs=None, keep_other_fields=True, manual_coach=False, combined_field=False, aep_dual_pass=None, ap_action=None):
@@ -10253,9 +10263,15 @@ def _write_image_action_cue(active, field_screens, seq=0, force_end=False, actio
         payload["manual_coach"] = True
     if keep_other_fields and active and not force_end:
         # Start from the other field's live cue, then overwrite fields we touch.
+        preserved = _read_image_action_cue_fields()
+        if preserved is None:
+            logger.warning(
+                "Image cue sibling read failed — skip write so the live half is not dropped"
+            )
+            return False
         payload["fields"] = {
             str(key).upper()[:1]: value
-            for key, value in _read_image_action_cue_fields().items()
+            for key, value in preserved.items()
             if str(key).upper()[:1] in ("A", "B") and isinstance(value, dict)
         }
     if on_sec is not None:
@@ -10425,12 +10441,21 @@ def _silence_image_action_cue_for_fields(field_ids, force_end=True):
     if not drop:
         return
     data = None
-    try:
-        if os.path.isfile(IMAGE_ACTION_CUE_FILE):
-            with open(IMAGE_ACTION_CUE_FILE, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
-    except Exception:
-        data = None
+    if os.path.isfile(IMAGE_ACTION_CUE_FILE):
+        for attempt in range(6):
+            try:
+                with open(IMAGE_ACTION_CUE_FILE, "r", encoding="utf-8") as handle:
+                    data = json.load(handle)
+                break
+            except Exception:
+                data = None
+                time.sleep(0.01 * (attempt + 1))
+        if data is None:
+            logger.warning(
+                "Could not read image cue while silencing %s — leave sibling cue unchanged",
+                sorted(drop),
+            )
+            return
     fields = {}
     if isinstance(data, dict):
         raw_fields = data.get("fields") or {}
@@ -16908,9 +16933,40 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         except Exception:
             logger.exception("Could not black out scored goal screens on %s", fid)
 
+    def _resume_parked_simulator_fields(self):
+        """If Sim A/B is on again, unpark a half that was waiting as a real field."""
+        holds = dict(getattr(self, "_field_hold_until", None) or {})
+        if not holds:
+            return False
+        now = time.perf_counter()
+        changed = False
+        for fid in ("A", "B"):
+            deadline = holds.get(fid)
+            if deadline is None:
+                continue
+            try:
+                deadline_f = float(deadline)
+            except (TypeError, ValueError):
+                continue
+            if deadline_f > now + 30.0 and self._field_uses_simulator(fid):
+                holds[fid] = now
+                changed = True
+        if not changed:
+            return False
+        self._field_hold_until = holds
+        try:
+            self._finish_due_independent_fields()
+        except Exception:
+            logger.exception("Could not resume parked simulator field")
+        return True
+
     def _poll_goal_advance(self):
         if self.operator_paused:
             return
+        try:
+            self._resume_parked_simulator_fields()
+        except Exception:
+            pass
         if self.display_phase != "action" or self._player_attr("_label_phase", "") != "action":
             return
         if self._player_attr("_goal_arrived", False):
@@ -18996,6 +19052,14 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             if deadline is None:
                 continue
             deadline_f = float(deadline)
+            # Sim came back on after a park. The On time already elapsed, so
+            # resume this half instead of waiting the leftover 3600s goal park.
+            if (
+                deadline_f > now + 30.0
+                and self._field_uses_simulator(fid)
+            ):
+                holds[fid] = now
+                deadline_f = now
             if now + 0.04 < deadline_f:
                 continue
             # A real field stays on this screen. Only a goal (deadline 0) moves it.
@@ -19390,23 +19454,27 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         self._stamp_field_clocks(entry)
         # Only rewrite cues for fields that are restarting. An empty restart set
         # must not re-arm every half (that revived cylinders during results/opening).
+        # Top-level clocks are a fallback only. Never stamp the sibling's longer
+        # test clock here — realtime used that elapsed time for the parked half
+        # and the live cylinder died while the cue still listed the screen.
         budget_total = None
         budget_elapsed = None
-        for info in (meta or {}).values():
-            if not isinstance(info, dict):
-                continue
-            try:
-                total = float(info.get("budget_total_sec") or 0)
-            except (TypeError, ValueError):
-                total = 0.0
-            if total <= 0:
-                continue
-            if budget_total is None or total > budget_total:
-                budget_total = total
+        clock_fields = [
+            str(fid).upper()[:1] for fid in (restart_fields or set())
+        ] or [str(fid).upper()[:1] for fid in (meta or {})]
+        if len(clock_fields) == 1:
+            info = (meta or {}).get(clock_fields[0]) or {}
+            if isinstance(info, dict):
                 try:
-                    budget_elapsed = float(info.get("budget_elapsed_sec") or 0)
+                    total = float(info.get("budget_total_sec") or 0)
                 except (TypeError, ValueError):
-                    budget_elapsed = 0.0
+                    total = 0.0
+                if total > 0:
+                    budget_total = total
+                    try:
+                        budget_elapsed = float(info.get("budget_elapsed_sec") or 0)
+                    except (TypeError, ValueError):
+                        budget_elapsed = 0.0
         if restart_fields:
             cue_screens = {
                 key: screens
@@ -22273,14 +22341,58 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             if fid not in ("A", "B") or fid in opening:
                 continue
             if isinstance(value, dict) and list(value.get("screens") or []):
-                kept[fid] = value
+                kept[fid] = dict(value)
         if not kept:
             return False
+        # Keep each parked half on its own test clock. A sibling rewrite used to
+        # leave budget_elapsed frozen, and the shared top-level clock belonged
+        # to the other field.
+        try:
+            entry = None
+            files = self._player_attr("video_files") or []
+            if files and isinstance(files[0], dict):
+                entry = files[0]
+            if isinstance(entry, dict) and entry.get("independent_fields"):
+                self._stamp_field_clocks(entry)
+                meta = entry.get("field_meta") or {}
+                for fid, payload in kept.items():
+                    info = meta.get(fid) or meta.get(str(fid).upper()) or {}
+                    if not isinstance(info, dict):
+                        continue
+                    for clock_key in (
+                        "budget_elapsed_sec",
+                        "budget_total_sec",
+                        "efficiency_max_sec",
+                        "on_sec",
+                    ):
+                        if info.get(clock_key) is None:
+                            continue
+                        try:
+                            payload[clock_key] = float(info.get(clock_key))
+                        except (TypeError, ValueError):
+                            pass
+        except Exception:
+            pass
         data = dict(data)
         data["fields"] = kept
         data["timestamp"] = time.time()
         data["active"] = True
         data["force_end"] = False
+        # Drop a shared clock that belongs to neither remaining half.
+        totals = []
+        for payload in kept.values():
+            try:
+                totals.append(float(payload.get("budget_total_sec") or 0))
+            except (TypeError, ValueError):
+                pass
+        if totals and max(totals) > 0:
+            data["budget_total_sec"] = max(totals)
+            try:
+                data["efficiency_max_sec"] = max(
+                    float(data.get("efficiency_max_sec") or 0), max(totals)
+                )
+            except (TypeError, ValueError):
+                data["efficiency_max_sec"] = max(totals)
         try:
             tmp = IMAGE_ACTION_CUE_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as handle:
@@ -22306,6 +22418,10 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         """
         if not self._realtime_session_active():
             return
+        try:
+            self._resume_parked_simulator_fields()
+        except Exception:
+            pass
         opening = {
             str(fid).upper()[:1]
             for fid in (self._player_attr("_fields_opening") or set())
@@ -22375,22 +22491,45 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 pass
         if live:
             on_disk = _read_image_action_cue_fields()
-            missing = {
-                fid: screens
-                for fid, screens in live.items()
-                if not list((on_disk.get(fid) or {}).get("screens") or [])
-            }
-            if missing:
+            if on_disk is None:
+                return
+            want_seqs = dict(self._player_attr("_field_cue_seq") or {})
+            stale = {}
+            for fid, screens in live.items():
+                disk = on_disk.get(fid) or on_disk.get(str(fid).upper()) or {}
+                if not isinstance(disk, dict):
+                    disk = {}
+                disk_screens = [str(s) for s in (disk.get("screens") or [])]
+                want_screens = [str(s) for s in (screens or [])]
+                try:
+                    want_seq = int(want_seqs.get(fid) or 0)
+                except (TypeError, ValueError):
+                    want_seq = 0
+                try:
+                    disk_seq = int(disk.get("seq") or 0)
+                except (TypeError, ValueError):
+                    disk_seq = 0
+                if (
+                    not disk_screens
+                    or disk_screens != want_screens
+                    or (want_seq and disk_seq != want_seq)
+                ):
+                    stale[fid] = screens
+            if stale:
+                try:
+                    self._stamp_field_clocks(entry)
+                except Exception:
+                    pass
                 raw_meta = entry.get("field_meta") or {}
                 meta = {
                     key: value
                     for key, value in raw_meta.items()
-                    if str(key).upper()[:1] in missing
+                    if str(key).upper()[:1] in stale
                 }
                 seqs = {
                     key: value
-                    for key, value in dict(self._player_attr("_field_cue_seq") or {}).items()
-                    if str(key).upper()[:1] in missing
+                    for key, value in want_seqs.items()
+                    if str(key).upper()[:1] in stale
                 }
                 try:
                     on_ms = int(entry.get("on_ms") or 3000)
@@ -22398,22 +22537,40 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                     on_ms = 3000
                 finish_balls = any(
                     bool((meta.get(key) or {}).get("finish_balls"))
-                    for key in missing
+                    for key in stale
                 )
                 if not finish_balls:
                     finish_balls = bool(entry.get("finish_balls"))
+                budget_total = None
+                budget_elapsed = None
+                if len(stale) == 1:
+                    only = next(iter(stale))
+                    info = meta.get(only) or {}
+                    if isinstance(info, dict):
+                        try:
+                            total = float(info.get("budget_total_sec") or 0)
+                        except (TypeError, ValueError):
+                            total = 0.0
+                        if total > 0:
+                            budget_total = total
+                            try:
+                                budget_elapsed = float(info.get("budget_elapsed_sec") or 0)
+                            except (TypeError, ValueError):
+                                budget_elapsed = 0.0
                 logger.warning(
-                    "Independent cue missing live field(s) %s — rewriting",
-                    sorted(missing),
+                    "Independent cue missing or stale live field(s) %s — rewriting",
+                    sorted(stale),
                 )
                 _write_image_action_cue(
                     True,
-                    missing,
+                    stale,
                     seq=int(self._player_attr("_flash_seq", 0) or 0),
                     action=str(entry.get("action") or "PASS"),
                     on_sec=max(0.1, on_ms / 1000.0),
                     efficiency_max_sec=entry.get("efficiency_max_sec"),
                     finish_balls=bool(finish_balls),
+                    budget_elapsed_sec=budget_elapsed,
+                    budget_total_sec=budget_total,
                     action_in_set=entry.get("action_in_set"),
                     actions_in_set=entry.get("actions_in_set"),
                     test_num=entry.get("test_num"),
@@ -25212,8 +25369,6 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if key not in ("A", "B"):
             return False
         try:
-            import simust_realtime as _rt
-
             directory = (
                 getattr(self, "speed_file_dir", None)
                 or "C:/Users/siama/Documents/simust_player"
@@ -25222,8 +25377,12 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             if not os.path.exists(path):
                 return False
             with open(path, "r", encoding="utf-8") as handle:
-                fields = _rt.parse_simulation_fields(handle.read())
-            return bool(fields.get(key))
+                raw = handle.read()
+            text = str(raw or "").strip()
+            if text[:1] == "{":
+                data = json.loads(text) or {}
+                return bool(isinstance(data, dict) and data.get(key))
+            return text.lower() in ("1", "true", "yes", "on")
         except Exception:
             return False
 

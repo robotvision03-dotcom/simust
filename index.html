@@ -1007,7 +1007,9 @@
                 'sampling/status': true,
                 'cabinet-controls': true,
                 'manual-coach/status': true,
-                'manual-coach/layout': true
+                'manual-coach/layout': true,
+                'simulation': true,
+                'simulator-score-mode': true
             };
             axios.interceptors.request.use(function(config) {
                 if (window.SIMUST_PUBLIC && window.SIMUST_TOKEN) {
@@ -5596,6 +5598,11 @@
                 : true);
             var labOnline = labOnlineState[0];
             var setLabOnline = labOnlineState[1];
+            var realtimeLockState = useState(null);
+            var realtimeLock = realtimeLockState[0];
+            var setRealtimeLock = realtimeLockState[1];
+            var realtimeLockRef = useRef(null);
+            realtimeLockRef.current = realtimeLock;
             var langState = useState(typeof simustGetLang === 'function' ? simustGetLang() : 'en');
             var lang = langState[0];
             var setLang = langState[1];
@@ -7344,11 +7351,67 @@
                 }).catch(function(e) {
                     console.error(e);
                     if (seq !== simRequestSeqRef.current) return;
-                    showToast("Arena simulation toggle failed", "error");
+                    var detail = e && e.response && e.response.data && e.response.data.detail;
+                    showToast(detail || "Arena simulation toggle failed", "error");
                 });
             };
 
+            var otherAppOwnsRealtime = function() {
+                var lock = realtimeLockRef.current;
+                if (!lock || lock.kind !== 'realtime') return false;
+                var mine = String(window.SIMUST_DEVICE_ID || '').trim();
+                var theirs = String(lock.device_id || '').trim();
+                if (mine && theirs) return mine !== theirs;
+                return false;
+            };
+
+            var syncProgramSwitches = function(pb, blob) {
+                pb = pb || {};
+                blob = blob || {};
+                var sim = pb.simulation_fields;
+                if (!sim && blob.simulation && blob.simulation.simulation_fields) {
+                    sim = blob.simulation.simulation_fields;
+                }
+                if (sim && typeof sim === 'object') {
+                    var fields = { A: !!sim.A, B: !!sim.B };
+                    var anyOn = !!(fields.A || fields.B);
+                    if (!!simulationFieldsRef.current.A !== fields.A || !!simulationFieldsRef.current.B !== fields.B) {
+                        simulationFieldsRef.current = fields;
+                        setSimulationFields(fields);
+                        simulationEnabledRef.current = anyOn;
+                        setSimulationEnabled(anyOn);
+                    }
+                }
+                var modeRaw = pb.simulator_score_mode;
+                if (modeRaw == null && blob['simulator-score-mode']) {
+                    modeRaw = blob['simulator-score-mode'].mode;
+                }
+                if (modeRaw != null) {
+                    var mode = parseInt(modeRaw, 10) === 1 ? 1 : 2;
+                    if (simulatorScoreModeRef.current !== mode) {
+                        simulatorScoreModeRef.current = mode;
+                        setSimulatorScoreMode(mode);
+                    }
+                }
+                var lock = blob.operator_lock || pb.realtime_owner || null;
+                if (lock && (lock.kind === 'realtime' || lock.device_id || lock.actor)) {
+                    var nextLock = {
+                        kind: 'realtime',
+                        actor: String(lock.actor || ''),
+                        device_id: String(lock.device_id || ''),
+                        client: String(lock.client || '')
+                    };
+                    setRealtimeLock(nextLock);
+                } else if (blob && Object.prototype.hasOwnProperty.call(blob, 'operator_lock') && !blob.operator_lock) {
+                    setRealtimeLock(null);
+                }
+            };
+
             var toggleSimulationField = function(fid, enabled) {
+                if (otherAppOwnsRealtime()) {
+                    showToast("Another app is running this test. Wait until it presses Stop.", "error");
+                    return;
+                }
                 var next = {
                     A: !!simulationFieldsRef.current.A,
                     B: !!simulationFieldsRef.current.B
@@ -7643,6 +7706,10 @@
                     setError("System is off. Turn System on before Realtime Play.");
                     showToast("System is off.", "error");
                     setTimeout(function() { setError(""); }, 3000);
+                    return;
+                }
+                if (otherAppOwnsRealtime()) {
+                    showToast("Another app is running this test. Wait until it presses Stop.", "error");
                     return;
                 }
                 var playBoth = !!opts.both;
@@ -8829,17 +8896,21 @@
                 var hostPlayerRefresh = setInterval(function() {
                     loadPlayers();
                 }, 4000);
-                // Always boot Sim A/B OFF. Operator can turn either on at any time
-                // (including when both fields are running); never restore leftover ON.
-                applySimulationFields({ A: false, B: false }, false);
-                var storedSimMode = localStorage.getItem('simust_simulator_score_mode');
-                var bootSimMode = (storedSimMode === '1') ? 1 : 2;
-                axios.get('/simulator-score-mode').then(function(res) {
-                    var mode = (res.data && parseInt(res.data.mode, 10) === 1) ? 1 : bootSimMode;
-                    applySimulatorScoreMode(mode, false);
-                }).catch(function() {
-                    applySimulatorScoreMode(bootSimMode, false);
-                });
+                // Follow the program switches. Opening or reloading an operator app
+                // must not turn Sim A/B off while a test is already running.
+                var applyBootStatus = function(pb, blob) {
+                    syncProgramSwitches(pb || {}, blob || {});
+                };
+                if (window.SIMUST_PUBLIC) {
+                    axios.get('/remote/status').then(function(res) {
+                        var blob = res.data || {};
+                        applyBootStatus(blob['playback-status'] || {}, blob);
+                    }).catch(function() {});
+                } else {
+                    axios.get('/playback-status').then(function(res) {
+                        applyBootStatus(res.data || {}, {});
+                    }).catch(function() {});
+                }
                 var storedSystem = localStorage.getItem('simust-system-on');
                 var storedDisplay = localStorage.getItem('simust-display-on');
                 var bootSystem = storedSystem === null ? true : storedSystem === '1';
@@ -8859,10 +8930,13 @@
                     // Never restore screensaver-on from a prior session after System cycles.
                     var sav = false;
                     var disp = cab.display_on !== undefined ? !!cab.display_on : bootDisplay;
-                    pushCabinetControls(sys, sav, disp);
-                }).catch(function() {
-                    pushCabinetControls(bootSystem, false, bootDisplay);
-                });
+                    systemOnRef.current = sys;
+                    displayOnRef.current = disp;
+                    screensaverOnRef.current = sav;
+                    setSystemOn(sys);
+                    setDisplayOn(disp);
+                    setScreensaverOn(sav);
+                }).catch(function() {});
                 var storedOn = localStorage.getItem('simust_teammate_on_sec');
                 if (storedOn !== null) {
                     var onN = parseFloat(storedOn);
@@ -8965,6 +9039,7 @@
                         }
                         var pb = res.data && res.data['playback-status'];
                         var state = (pb && pb.state) || '';
+                        syncProgramSwitches(pb, res.data || {});
                         applyLiveFieldLevelsFromStatus(pb, runningFieldsRef.current);
                         // playing_final = training done; do not keep Play locked for the summary clip.
                         // playing_results is mid-set (per-video rings) — Pause/Stop must stay live.
@@ -9169,6 +9244,7 @@
                         var pb = res.data || {};
                         var state = String(pb.state || '');
                         var alive = !!pb.processes_alive;
+                        syncProgramSwitches(pb, {});
                         applyLiveFieldLevelsFromStatus(pb, runningFieldsRef.current);
                         var active = state === 'playing' || state === 'paused' || state === 'loading'
                             || state === 'starting'
@@ -9762,7 +9838,11 @@
                         React.createElement('h1', { className: "text-3xl font-black" },
                             React.createElement('span', { className: "gold-accent" }, "SIMUST"),
                             React.createElement('span', { className: "text-white" }, " PLAY IT SMART")
-                        )
+                        ),
+                        (realtimeLock && realtimeLock.kind === 'realtime' && String(realtimeLock.device_id || '') && String(window.SIMUST_DEVICE_ID || '') && String(realtimeLock.device_id) !== String(window.SIMUST_DEVICE_ID))
+                            ? React.createElement('p', { className: "field-note" },
+                                "Realtime Play is controlled by " + (realtimeLock.actor || "another app") + ". This app can watch, and the running app must press Stop.")
+                            : null
                     ),
                     React.createElement('div', { className: "header-cabinet-switches" },
                         React.createElement('label', {

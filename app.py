@@ -2672,13 +2672,117 @@ def _read_written_simulation_fields():
     sim_file = os.path.join(SIMUST_PLAYER_DIRECTORY, "arena_simulation.txt")
     try:
         with open(sim_file, "r", encoding="utf-8") as handle:
-            data = json.load(handle) or {}
-        return {
-            "A": bool(data.get("A") or data.get("a")),
-            "B": bool(data.get("B") or data.get("b")),
-        }
+            raw = handle.read()
+        try:
+            import simust_realtime as _rt
+            return _rt.parse_simulation_fields(raw)
+        except Exception:
+            data = json.loads(raw) if str(raw).lstrip()[:1] == "{" else {}
+            if isinstance(data, dict):
+                return {
+                    "A": bool(data.get("A") or data.get("a")),
+                    "B": bool(data.get("B") or data.get("b")),
+                }
+            both = str(raw or "").strip().lower() in ("1", "true", "yes", "on")
+            return {"A": both, "B": both}
     except Exception:
         return {"A": False, "B": False}
+
+
+def _read_visualization_fields() -> dict:
+    viz_path = os.path.join(SIMUST_PLAYER_DIRECTORY, "visualization.txt")
+    try:
+        if not os.path.isfile(viz_path):
+            return {"A": False, "B": False}
+        raw = open(viz_path, "r", encoding="utf-8").read().strip()
+        if raw[:1] == "{":
+            parsed = json.loads(raw) or {}
+            return {
+                "A": bool(parsed.get("A") or parsed.get("a")),
+                "B": bool(parsed.get("B") or parsed.get("b")),
+            }
+        both = raw.lower() in ("true", "1", "yes", "on")
+        return {"A": both, "B": both}
+    except Exception:
+        return {"A": False, "B": False}
+
+
+def _realtime_owner_path() -> str:
+    return os.path.join(SIMUST_PLAYER_DIRECTORY, "realtime_operator_lock.json")
+
+
+def write_realtime_owner(actor: str = "", device_id: str = "", client: str = "") -> dict:
+    payload = {
+        "kind": "realtime",
+        "actor": str(actor or "").strip(),
+        "device_id": str(device_id or "").strip(),
+        "client": str(client or "").strip(),
+        "since_ts": time.time(),
+    }
+    path = _realtime_owner_path()
+    os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+    return payload
+
+
+def read_realtime_owner() -> dict:
+    path = _realtime_owner_path()
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle) or {}
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def clear_realtime_owner() -> None:
+    path = _realtime_owner_path()
+    try:
+        if os.path.isfile(path):
+            os.remove(path)
+    except Exception:
+        logger.exception("Could not clear realtime operator lock")
+
+
+def _remote_realtime_blocked(data: Optional[dict]) -> Optional[str]:
+    """Reject a second remote app while the first app still owns Realtime Play."""
+    payload = data if isinstance(data, dict) else {}
+    if not payload.get("_remote"):
+        return None
+    if not _realtime_is_running() and not _realtime_session_active:
+        return None
+    lock = read_realtime_owner()
+    device_id = str(payload.get("_device_id") or payload.get("device_id") or "").strip()
+    actor = str(payload.get("_remote_actor") or payload.get("actor") or "").strip()
+    if not (lock.get("device_id") or lock.get("actor")):
+        return None
+    if simust_remote.lock_owned_by(
+        {"kind": "realtime", "actor": lock.get("actor"), "device_id": lock.get("device_id")},
+        actor,
+        device_id,
+    ):
+        return None
+    who = str(lock.get("actor") or lock.get("client") or "another device").strip()
+    return (
+        f"Realtime Play is controlled by {who}. "
+        "Only that app can change the test until it presses Stop."
+    )
+
+
+def simulation_status_snapshot() -> dict:
+    fields = _read_written_simulation_fields()
+    return {
+        "status": "success",
+        "simulation_fields": {"A": bool(fields.get("A")), "B": bool(fields.get("B"))},
+        "simulation_enabled": bool(fields.get("A") or fields.get("B")),
+        "simulator_score_mode": read_simulator_score_mode(),
+        "visualization_fields": _read_visualization_fields(),
+    }
 
 
 def _simulator_score_mode_path() -> str:
@@ -3412,6 +3516,9 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
     global smart_player_process, realtime_camera_process, realtime_aborted, realtime_active_player_id
     global _realtime_session_active
     data = data or {}
+    blocked = _remote_realtime_blocked(data)
+    if blocked and not bool((data or {}).get("field_only")):
+        raise HTTPException(409, blocked)
     if should_ignore_remote_stop(data):
         # Always sweep on operator Stop — Mode 2 can leave orphans with no handle.
         if bool(data.get("abort") or data.get("discard") or data.get("operator_stop") or data.get("save")):
@@ -3561,6 +3668,8 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
     else:
         write_playback_status("idle", "Ready for the next test")
     _realtime_session_active = False
+    if not data.get("field_only"):
+        clear_realtime_owner()
     try:
         speed_file = os.path.join(SIMUST_PLAYER_DIRECTORY, "simust_speed.txt")
         if os.path.exists(speed_file):
@@ -4238,6 +4347,25 @@ def playback_status_snapshot() -> dict:
         status["cabinet"] = read_cabinet_controls()
     except Exception:
         status["cabinet"] = {"system_on": True, "screensaver_on": False, "display_on": True}
+    try:
+        sim = simulation_status_snapshot()
+        status["simulation_fields"] = sim.get("simulation_fields") or {"A": False, "B": False}
+        status["simulation_enabled"] = bool(sim.get("simulation_enabled"))
+        status["simulator_score_mode"] = sim.get("simulator_score_mode") or 2
+        status["visualization_fields"] = sim.get("visualization_fields") or {"A": False, "B": False}
+    except Exception:
+        status["simulation_fields"] = {"A": False, "B": False}
+        status["simulation_enabled"] = False
+    try:
+        owner = read_realtime_owner()
+        if owner.get("device_id") or owner.get("actor"):
+            status["realtime_owner"] = {
+                "actor": str(owner.get("actor") or ""),
+                "device_id": str(owner.get("device_id") or ""),
+                "client": str(owner.get("client") or ""),
+            }
+    except Exception:
+        pass
     return status
 
 
@@ -4254,6 +4382,7 @@ async def start_realtime_playback(req: Request):
     global smart_player_process, realtime_camera_process, current_results_dir
     global realtime_aborted, realtime_active_player_id, _realtime_dirs_at_start
     global _realtime_session_active, _realtime_session_started_at
+    prior_live = bool(_realtime_session_active or _realtime_is_running())
     if not read_cabinet_controls().get("system_on", True):
         raise HTTPException(409, "System is off. Turn System on before Realtime Play.")
     # Manual coach owns the walls until Stop — do not steal from another operator.
@@ -4274,6 +4403,9 @@ async def start_realtime_playback(req: Request):
     _realtime_session_started_at = time.time()
     try:
         data = await req.json()
+        blocked = _remote_realtime_blocked(data if isinstance(data, dict) else {})
+        if blocked:
+            raise HTTPException(409, blocked)
         level_id = data.get("level")  # e.g., "L00-Foundation" or "L01-Entry/A-T1"
         player_speed = data.get("speed", 1.0)
         player_id = data.get("player_id")
@@ -4811,6 +4943,23 @@ async def start_realtime_playback(req: Request):
         except Exception:
             logger.exception("play event log: begin_session failed")
 
+        try:
+            write_realtime_owner(
+                actor=str(
+                    (data or {}).get("_remote_actor")
+                    or (data or {}).get("actor")
+                    or ("lab" if not (data or {}).get("_remote") else "")
+                ),
+                device_id=str(
+                    (data or {}).get("_device_id")
+                    or (data or {}).get("device_id")
+                    or ("lab" if not (data or {}).get("_remote") else "")
+                ),
+                client=str((data or {}).get("_client") or (data or {}).get("client") or ""),
+            )
+        except Exception:
+            logger.exception("Could not record Realtime Play owner")
+
         return {
             "status": "success",
             "level": level_id,
@@ -4825,7 +4974,8 @@ async def start_realtime_playback(req: Request):
             "message": "Realtime started."
         }
     except HTTPException:
-        _realtime_session_active = False
+        if not prior_live:
+            _realtime_session_active = False
         try:
             simust_play_events.emit(
                 "play_start_failed",
@@ -4836,7 +4986,8 @@ async def start_realtime_playback(req: Request):
             pass
         raise
     except Exception as e:
-        _realtime_session_active = False
+        if not prior_live:
+            _realtime_session_active = False
         logger.error(f"Failed to start realtime: {e}")
         try:
             simust_play_events.emit(
@@ -4856,6 +5007,8 @@ async def stop_realtime(req: Request):
         except Exception:
             data = {}
         return apply_stop_realtime(data or {})
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to stop realtime: {e}")
         raise HTTPException(500, f"Failed to stop: {str(e)}")
@@ -5285,6 +5438,9 @@ async def pause_realtime(req: Request):
     except Exception:
         data = {}
     data = data or {}
+    blocked = _remote_realtime_blocked(data)
+    if blocked:
+        raise HTTPException(409, blocked)
     if data.get("_remote") and not _realtime_is_running():
         logger.info("Ignoring remote pause-realtime; no active test")
         return {"status": "ignored", "paused": False, "message": "No active test"}
@@ -5349,6 +5505,9 @@ async def join_realtime_field(req: Request):
     except Exception:
         data = {}
     data = data or {}
+    blocked = _remote_realtime_blocked(data)
+    if blocked:
+        raise HTTPException(409, blocked)
     fid = str(data.get("field") or "").upper()[:1]
     if fid not in ("A", "B"):
         raise HTTPException(400, "Choose Field A or Field B")
@@ -5611,6 +5770,10 @@ async def set_cabinet_controls(req: Request):
     except Exception:
         data = {}
     data = data or {}
+    if not (data.get("system_on") is False):
+        blocked = _remote_realtime_blocked(data)
+        if blocked:
+            raise HTTPException(409, blocked)
     current = read_cabinet_controls()
     system_on = bool(data["system_on"]) if "system_on" in data else current["system_on"]
     screensaver_on = (
@@ -5909,6 +6072,9 @@ def _ensure_realtime_camera_for_viz() -> bool:
 async def set_visualization(req: Request):
     try:
         data = await req.json()
+        blocked = _remote_realtime_blocked(data if isinstance(data, dict) else {})
+        if blocked:
+            raise HTTPException(409, blocked)
         # While Manual is locked, only the owner tablet may toggle Area A/B.
         if isinstance(data, dict) and data.get("_remote"):
             try:
@@ -5958,14 +6124,24 @@ async def set_visualization(req: Request):
             "visualization_enabled": enabled,
             "fields": {"A": enabled, "B": enabled},
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to set visualization: {e}")
         raise HTTPException(500, f"Failed to set visualization: {str(e)}")
+
+@app.get("/simulation")
+async def get_simulation():
+    return simulation_status_snapshot()
+
 
 @app.post("/set-simulation")
 async def set_simulation(req: Request):
     try:
         data = await req.json()
+        blocked = _remote_realtime_blocked(data if isinstance(data, dict) else {})
+        if blocked:
+            raise HTTPException(409, blocked)
         fields = data.get("fields") if isinstance(data.get("fields"), dict) else None
         if fields is None and data.get("field"):
             fid = str(data.get("field") or "").upper()[:1]
@@ -5984,6 +6160,8 @@ async def set_simulation(req: Request):
             "simulation_enabled": bool(saved.get("A") or saved.get("B")),
             "simulator_score_mode": read_simulator_score_mode(),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to set simulation: {e}")
         raise HTTPException(500, f"Failed to set simulation: {str(e)}")
@@ -6003,6 +6181,9 @@ async def get_simulator_score_mode():
 async def set_simulator_score_mode(req: Request):
     try:
         data = await req.json()
+        blocked = _remote_realtime_blocked(data if isinstance(data, dict) else {})
+        if blocked:
+            raise HTTPException(409, blocked)
         mode = write_simulator_score_mode(data.get("mode", data.get("score_mode", 2)))
         logger.info("Simulator score mode set to %s", mode)
         return {
@@ -6010,6 +6191,8 @@ async def set_simulator_score_mode(req: Request):
             "mode": mode,
             "label": "fail unlock" if mode == 1 else "always unlock",
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to set simulator score mode: {e}")
         raise HTTPException(500, f"Failed to set simulator score mode: {str(e)}")
@@ -12142,6 +12325,24 @@ def _ingest_player_data_work(data: dict):
         payload = dict(data.get("status") or {})
         # Keep exclusive Manual lock aligned with lab Manual active state.
         manual = payload.get("manual") if isinstance(payload.get("manual"), dict) else {}
+        if not manual and isinstance(payload.get("manual-coach/status"), dict):
+            manual = payload.get("manual-coach/status") or {}
+        pb = payload.get("playback-status") if isinstance(payload.get("playback-status"), dict) else {}
+        live = bool(
+            pb.get("processes_alive")
+            or pb.get("session_active")
+            or str(pb.get("state") or "").strip().lower()
+            in {
+                "playing",
+                "paused",
+                "loading",
+                "starting",
+                "opening",
+                "intro",
+                "level_up",
+                "level_card",
+            }
+        )
         if manual.get("active") and not manual.get("stop_requested"):
             owner = str(manual.get("owner") or "").strip()
             device_id = str(manual.get("device_id") or "").strip()
@@ -12152,8 +12353,11 @@ def _ingest_player_data_work(data: dict):
                     "client": str(manual.get("client") or "").strip(),
                     "device_id": device_id,
                 }
+        elif live:
+            # Keep the first Realtime Play app in control until the lab stops.
+            payload.pop("operator_lock", None)
         else:
-            # Manual stopped on lab — free remotes to take over.
+            # Session stopped on lab — free remotes to take over.
             payload["operator_lock"] = None
         simust_remote.set_status(payload)
         return {"status": "success"}
@@ -12462,9 +12666,22 @@ async def remote_command(request: Request):
             pass
     # Realtime Play replaces Manual — free exclusive lock so Pause/Stop never
     # stay blocked behind a leftover Manual owner on another tablet.
+    realtime_block = None if emergency_system_off else simust_remote.realtime_lock_blocks(
+        actor, action, device_id=device_id, payload=payload
+    )
+    if realtime_block and action not in ("start-realtime-playback", "join-realtime-field"):
+        raise HTTPException(409, realtime_block)
     if action in ("start-realtime-playback", "join-realtime-field"):
         try:
-            simust_remote.release_manual_lock(actor, device_id=device_id, force=True)
+            simust_remote.claim_realtime_lock(actor, client=client, device_id=device_id)
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        try:
+            simust_remote.release_manual_lock(actor, device_id=device_id, force=False)
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
         except Exception:
             pass
     # Normal Stop keeps host lock until lab_status reports Manual inactive.
@@ -12645,6 +12862,18 @@ def _publish_lab_status() -> None:
             "session_running": False,
         }
         status["manual-coach/layout"] = simust_manual_coach.layout_for_operator()
+    try:
+        sim = simulation_status_snapshot()
+        status["simulation"] = sim
+        status["simulator-score-mode"] = {
+            "status": "success",
+            "mode": sim.get("simulator_score_mode") or 2,
+        }
+    except Exception:
+        status["simulation"] = {
+            "simulation_fields": {"A": False, "B": False},
+            "simulation_enabled": False,
+        }
     simust_push.push_lab_status(status)
 
 
@@ -12658,7 +12887,20 @@ def _run_queued_operator_command(command: dict) -> None:
     remote_role = str(payload.get("_remote_role") or "").strip().lower()
     host_admin_ok = bool(payload.get("_host_admin_ok"))
     payload["_remote"] = True
-    payload["_remote_actor"] = str(command.get("actor") or "")
+    payload["_remote_actor"] = str(command.get("actor") or payload.get("_remote_actor") or "")
+    blocked = None
+    if not (action == "cabinet-controls" and payload.get("system_on") is False):
+        blocked = _remote_realtime_blocked(payload)
+    if blocked and action not in ("start-realtime-playback",):
+        logger.warning("Rejected remote %s: %s", action, blocked)
+        return
+    if action == "start-realtime-playback":
+        owner = read_realtime_owner()
+        if (owner.get("device_id") or owner.get("actor")) and (_realtime_is_running() or _realtime_session_active):
+            blocked_start = _remote_realtime_blocked(payload)
+            if blocked_start:
+                logger.warning("Rejected remote start: %s", blocked_start)
+                return
     if remote_role:
         payload["_remote_role"] = remote_role
     if host_admin_ok or remote_role in RESERVATION_STAFF_ROLES:

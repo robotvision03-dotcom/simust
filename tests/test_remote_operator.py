@@ -119,6 +119,37 @@ class RemoteQueueTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(result[0]["action"], "pause-realtime")
 
+    def test_first_realtime_app_blocks_the_second(self):
+        simust_remote.set_status({
+            "playback-status": {"state": "playing", "processes_alive": True, "session_active": True}
+        })
+        first = simust_remote.claim_realtime_lock("simust", client="android", device_id="phone-a")
+        self.assertEqual(first["device_id"], "phone-a")
+        with self.assertRaises(PermissionError):
+            simust_remote.claim_realtime_lock("simust", client="android", device_id="phone-b")
+        blocked = simust_remote.realtime_lock_blocks(
+            "simust", "set-simulation", device_id="phone-b", payload={"fields": {"A": False, "B": False}}
+        )
+        self.assertTrue(blocked)
+        self.assertIn("Stop", blocked)
+        self.assertIsNone(
+            simust_remote.realtime_lock_blocks("simust", "pause-realtime", device_id="phone-a")
+        )
+        again = simust_remote.claim_realtime_lock("simust", client="android", device_id="phone-a")
+        self.assertEqual(again["device_id"], "phone-a")
+
+    def test_realtime_lock_releases_after_stop(self):
+        simust_remote.set_status({
+            "playback-status": {"state": "playing", "processes_alive": True}
+        })
+        simust_remote.claim_realtime_lock("coach", device_id="phone-a")
+        simust_remote.release_realtime_lock("coach", device_id="phone-a")
+        simust_remote.set_status({
+            "playback-status": {"state": "idle", "processes_alive": False, "session_active": False}
+        })
+        claimed = simust_remote.claim_realtime_lock("coach", device_id="phone-b")
+        self.assertEqual(claimed["device_id"], "phone-b")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7270,11 +7270,21 @@ class SimustRealtimeCamera:
             field_on = bool(hit and hit.get("raw") and hit.get("screens"))
             cue_raw = hit.get("raw") if field_on else None
             manual_coach = bool((cue or {}).get("manual_coach"))
-            # Manual: cue still wants screens but cylinders/session are gone
-            # (hard-clear / restart) — force a re-arm so pass+cylinder return.
+            finish_balls_cue = bool((cue or {}).get("finish_balls"))
+            # Manual / finish_balls: cue still wants screens but cylinders/session
+            # are gone (hard-clear / sibling rewrite) — force a re-arm so the
+            # parked half is not frozen while the cue file still lists the screen.
+            # Do not re-arm a screen that already scored; the player is about to
+            # advance that half.
+            scored_now = set(getattr(ch, "_cylinder_scored_screens", None) or set())
+            cue_screens_now = [str(s) for s in ((hit or {}).get("screens") or [])]
+            already_scored = bool(cue_screens_now) and all(
+                s in scored_now for s in cue_screens_now
+            )
             if (
-                manual_coach
+                (manual_coach or finish_balls_cue)
                 and field_on
+                and not already_scored
                 and not ch.session_active
                 and not ch.pending_start
                 and ch.kp_appear_frames_left is None
@@ -7534,10 +7544,18 @@ class SimustRealtimeCamera:
                             "manual_coach": bool((cue or {}).get("manual_coach")),
                             "budget_elapsed_sec": hit.get("budget_elapsed_sec")
                             if hit.get("budget_elapsed_sec") is not None
-                            else (cue or {}).get("budget_elapsed_sec"),
+                            else (
+                                None
+                                if len((cue or {}).get("fields") or {}) > 1
+                                else (cue or {}).get("budget_elapsed_sec")
+                            ),
                             "budget_total_sec": hit.get("budget_total_sec")
                             if hit.get("budget_total_sec") is not None
-                            else (cue or {}).get("budget_total_sec"),
+                            else (
+                                None
+                                if len((cue or {}).get("fields") or {}) > 1
+                                else (cue or {}).get("budget_total_sec")
+                            ),
                             "action_in_set": hit.get("action_in_set") if hit.get("action_in_set") is not None else (cue or {}).get("action_in_set"),
                             "actions_in_set": hit.get("actions_in_set") if hit.get("actions_in_set") is not None else (cue or {}).get("actions_in_set"),
                             "test_num": hit.get("test_num") if hit.get("test_num") is not None else (cue or {}).get("test_num"),

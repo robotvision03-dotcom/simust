@@ -65,6 +65,8 @@ GET_STATUS_KEYS = {
     "cabinet-controls": "cabinet-controls",
     "manual-coach/status": "manual-coach/status",
     "manual-coach/layout": "manual-coach/layout",
+    "simulation": "simulation",
+    "simulator-score-mode": "simulator-score-mode",
 }
 
 COMMANDS_FILE = os.environ.get("SIMUST_REMOTE_FILE", "remote_commands.json")
@@ -255,8 +257,8 @@ def _norm(value: Any) -> str:
 
 
 def lock_owned_by(lock: Dict[str, Any], actor: str = "", device_id: str = "") -> bool:
-    """True when this remote matches the Manual lock (prefer unique device id)."""
-    if not isinstance(lock, dict) or lock.get("kind") != "manual":
+    """True when this remote matches the operator lock (prefer unique device id)."""
+    if not isinstance(lock, dict) or lock.get("kind") not in ("manual", "realtime"):
         return True
     lock_device = _norm(lock.get("device_id"))
     lock_actor = _norm(lock.get("actor"))
@@ -339,6 +341,143 @@ def release_manual_lock(actor: str = "", device_id: str = "", *, force: bool = F
         status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         state["status"] = status
         _save(state)
+
+
+def _playback_is_live(status: Dict[str, Any]) -> bool:
+    pb = status.get("playback-status") if isinstance(status.get("playback-status"), dict) else {}
+    if pb.get("processes_alive") or pb.get("session_active"):
+        return True
+    state = str(pb.get("state") or "").strip().lower()
+    return state in {
+        "playing",
+        "paused",
+        "loading",
+        "starting",
+        "level_up",
+        "level_card",
+        "intro",
+        "opening",
+        "wait_per_video",
+        "per_video_results",
+        "playing_results",
+        "playing_final",
+        "final",
+        "wait_final",
+    }
+
+
+def claim_realtime_lock(actor: str, client: str = "", device_id: str = "") -> Dict[str, Any]:
+    """First remote Play owns the lab until that session stops."""
+    actor = _norm(actor)
+    device_id = _norm(device_id)
+    if not actor and not device_id:
+        raise ValueError("Missing Realtime lock actor/device")
+    with _LOCK:
+        state = _load()
+        status = dict(state.get("status") or {})
+        lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+        if lock.get("kind") == "manual" and not lock_owned_by(lock, actor, device_id):
+            who = _norm(lock.get("actor")) or _norm(lock.get("client")) or "another device"
+            raise PermissionError(
+                f"Manual coach is controlled by {who}. Wait until they press Stop Manual."
+            )
+        if lock.get("kind") == "realtime" and not lock_owned_by(lock, actor, device_id):
+            if _playback_is_live(status):
+                who = _norm(lock.get("actor")) or _norm(lock.get("client")) or "another device"
+                raise PermissionError(
+                    f"Realtime Play is controlled by {who}. "
+                    "Wait until that app presses Stop."
+                )
+        status["operator_lock"] = {
+            "kind": "realtime",
+            "actor": actor,
+            "client": _norm(client),
+            "device_id": device_id,
+            "since": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "since_ts": time.time(),
+        }
+        status["lab_online"] = True
+        status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        state["status"] = status
+        pending = []
+        for row in state.get("pending") or []:
+            if not isinstance(row, dict):
+                continue
+            action = str(row.get("action") or "")
+            row_actor = _norm(row.get("actor"))
+            row_payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+            row_device = _norm(row_payload.get("_device_id") or row_payload.get("device_id"))
+            same_owner = lock_owned_by(
+                {"kind": "realtime", "actor": actor, "device_id": device_id},
+                row_actor,
+                row_device,
+            )
+            if action in ("start-realtime-playback", "join-realtime-field") and not same_owner:
+                continue
+            pending.append(row)
+        state["pending"] = pending
+        _save(state)
+        return dict(status["operator_lock"])
+
+
+def release_realtime_lock(actor: str = "", device_id: str = "", *, force: bool = False) -> None:
+    actor = _norm(actor)
+    device_id = _norm(device_id)
+    with _LOCK:
+        state = _load()
+        status = dict(state.get("status") or {})
+        lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+        if lock.get("kind") != "realtime":
+            return
+        if not force and not lock_owned_by(lock, actor, device_id):
+            who = _norm(lock.get("actor")) or "another device"
+            raise PermissionError(
+                f"Realtime Play is controlled by {who}. Only they can Stop."
+            )
+        status.pop("operator_lock", None)
+        status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        state["status"] = status
+        _save(state)
+
+
+def realtime_lock_blocks(
+    actor: str,
+    action: str,
+    device_id: str = "",
+    payload: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Return an error when another operator app owns the live Realtime session."""
+    actor = _norm(actor)
+    device_id = _norm(device_id)
+    action = str(action or "").strip().lstrip("/")
+    payload = payload if isinstance(payload, dict) else {}
+    # Emergency System off must still reach the lab.
+    if action == "cabinet-controls" and payload.get("system_on") is False:
+        return None
+    status = get_status()
+    lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+    if lock.get("kind") != "realtime":
+        return None
+    if not _playback_is_live(status) and action not in (
+        "start-realtime-playback",
+        "join-realtime-field",
+    ):
+        # Stale lock after the lab already stopped — do not block the next operator.
+        if action in ("stop-realtime", "pause-realtime"):
+            return None
+    if lock_owned_by(lock, actor, device_id):
+        return None
+    if not _playback_is_live(status) and action in (
+        "start-realtime-playback",
+        "join-realtime-field",
+        "stop-realtime",
+    ):
+        return None
+    who = _norm(lock.get("actor")) or _norm(lock.get("client")) or "another device"
+    return (
+        f"Realtime Play is controlled by {who}. "
+        "Only that app can change the test until it presses Stop."
+    )
 
 
 def manual_lock_blocks(actor: str, action: str, device_id: str = "") -> Optional[str]:
