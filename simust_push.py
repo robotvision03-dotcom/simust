@@ -443,7 +443,12 @@ def push_accounts_async(users: Dict[str, Any], *, force: bool = False) -> None:
 
 
 def push_reports_dir(reports_dir: str, users: Optional[Dict[str, Any]] = None) -> int:
-    """Push every player JSON under simust_reports (no videos)."""
+    """Push every player JSON under simust_reports (no videos).
+
+    Sends one session at a time (awaited ingest) instead of kind=reports bulk.
+    Host bulk ingest returns HTTP 200 \"accepted\" before write finishes, so My
+    SIMUST could stay on No data even after a \"successful\" archive push.
+    """
     if not push_configured():
         logger.info("SIMUST_PUSH_URL / SIMUST_PUSH_KEY not set; reports stay on this PC only")
         return 0
@@ -452,7 +457,6 @@ def push_reports_dir(reports_dir: str, users: Optional[Dict[str, Any]] = None) -
         return 0
     users = users or {}
     sent = 0
-    players: list = []
     for player_id in sorted(os.listdir(reports_dir)):
         if not PLAYER_ID_RE.match(player_id):
             continue
@@ -468,8 +472,12 @@ def push_reports_dir(reports_dir: str, users: Optional[Dict[str, Any]] = None) -
             except Exception:
                 index = []
         by_file = {row.get("file"): row for row in index if row.get("file")}
-        sessions = []
-        names = [n for n in os.listdir(player_dir) if n.endswith(".json") and n != "index.json"]
+        names = [
+            n for n in os.listdir(player_dir)
+            if n.endswith(".json") and n not in ("index.json", "progress.json")
+        ]
+        player_sent = 0
+        account = users.get(player_id) or {}
         for name in sorted(names):
             path = os.path.join(player_dir, name)
             try:
@@ -478,28 +486,28 @@ def push_reports_dir(reports_dir: str, users: Optional[Dict[str, Any]] = None) -
             except Exception as exc:
                 logger.warning("Skip report %s: %s", path, exc)
                 continue
-            sessions.append({
-                "session": sanitize_session(report if isinstance(report, dict) else {}),
-                "index_entry": by_file.get(name) or {},
-            })
-        if not sessions:
-            continue
-        players.append({
-            "player_id": player_id,
-            "account": public_account_payload(player_id, users.get(player_id) or {}),
-            "sessions": sessions,
-        })
-        # Send one player per request so a 2 GB host is not overloaded.
-        # Do not flush the retry queue here: a timed-out archive would be
-        # posted again for every player and block the public site.
-        payload = {"kind": "reports", "players": [players[-1]]}
-        try:
-            _post(payload)
-            sent += len(sessions)
-            logger.info("Pushed %s reports for %s", len(sessions), player_id)
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, RuntimeError, OSError) as exc:
-            logger.warning("Report push failed for %s (%s); queued", player_id, exc)
-            enqueue(payload)
+            if not isinstance(report, dict):
+                continue
+            try:
+                # flush_pending=False: do not re-post a huge failed archive between
+                # every session (that used to wedge the public site).
+                push_session(
+                    player_id,
+                    report,
+                    account,
+                    by_file.get(name) or {},
+                    flush_pending=False,
+                )
+                player_sent += 1
+                sent += 1
+            except Exception as exc:
+                logger.warning("Report push failed for %s/%s (%s)", player_id, name, exc)
+        if player_sent:
+            logger.info("Pushed %s reports for %s", player_sent, player_id)
+            try:
+                push_accounts({player_id: account})
+            except Exception as exc:
+                logger.warning("Account push after reports failed for %s (%s)", player_id, exc)
     return sent
 
 

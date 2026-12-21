@@ -8527,8 +8527,13 @@
             };
 
             var togglePauseField = function(fid) {
-                if (!realtimeRunningRef.current && !realtimeRunning) return;
-                if (!sessionTogetherRef.current && !(runningFieldsRef.current && runningFieldsRef.current[fid])) return;
+                var runNow = runningFieldsRef.current || { A: false, B: false };
+                var armedNow = sessionArmedRef.current || { A: false, B: false };
+                // Remote status can light runningFields before realtimeRunning flips —
+                // still allow Pause/Resume whenever this half is live or armed.
+                var fieldLive = !!(runNow[fid] || armedNow[fid] || sessionTogetherRef.current);
+                if (!fieldLive && !(realtimeRunningRef.current || realtimeRunning)) return;
+                if (!sessionTogetherRef.current && !runNow[fid] && !armedNow[fid]) return;
                 var together = !!sessionTogetherRef.current;
                 var current = pausedFieldsRef.current || { A: false, B: false };
                 var next = !current[fid];
@@ -8903,16 +8908,32 @@
                 if (!window.SIMUST_PUBLIC || !loggedIn) return;
                 var sessionExpired = false;
                 var wasLabOnline = labOnline !== false;
+                // Brief Lab-offline flaps (heartbeat vs 20s long-poll) must not kill Pause/Stop.
+                var offlineSinceMs = 0;
+                var markLabOffline = function(clearUi) {
+                    setLabOnline(false);
+                    wasLabOnline = false;
+                    if (!offlineSinceMs) offlineSinceMs = Date.now();
+                    if (clearUi && (Date.now() - offlineSinceMs) >= 12000) {
+                        clearLivePlayUi();
+                    }
+                };
+                var markLabOnline = function() {
+                    offlineSinceMs = 0;
+                    wasLabOnline = true;
+                    setLabOnline(true);
+                };
                 var tick = function() {
                     // Banner uses a public endpoint so an expired Windows login token
                     // cannot paint "Lab offline" while the lab is actually online.
                     axios.get('/lab-link').then(function(res) {
                         var online = !!(res.data && res.data.lab_online);
-                        setLabOnline(online);
-                        if (!online && wasLabOnline) {
-                            clearLivePlayUi();
+                        if (online) {
+                            markLabOnline();
+                        } else {
+                            // Do not clear Pause/Stop on the first offline tick.
+                            markLabOffline(false);
                         }
-                        wasLabOnline = online;
                     }).catch(function() {
                         // Keep last known banner state on transient network errors.
                     });
@@ -8920,23 +8941,26 @@
                     axios.get('/remote/status').then(function(res) {
                         if (res.data && typeof res.data.lab_online === 'boolean') {
                             var online = !!res.data.lab_online;
-                            setLabOnline(online);
                             if (!online) {
-                                clearLivePlayUi();
-                                wasLabOnline = false;
-                                return;
+                                markLabOffline(true);
+                                // Keep reading playback-status below when still within grace.
+                                if ((Date.now() - (offlineSinceMs || Date.now())) >= 12000) {
+                                    return;
+                                }
+                            } else {
+                                markLabOnline();
                             }
-                            wasLabOnline = true;
                         }
                         var pb = res.data && res.data['playback-status'];
                         var state = (pb && pb.state) || '';
                         applyLiveFieldLevelsFromStatus(pb, runningFieldsRef.current);
                         // playing_final = training done; do not keep Play locked for the summary clip.
+                        // playing_results is mid-set (per-video rings) — Pause/Stop must stay live.
                         var active = state === 'playing' || state === 'paused' || state === 'loading'
                             || state === 'starting'
                             || state === 'level_up' || state === 'level_card' || state === 'intro'
                             || state === 'opening' || state === 'wait_per_video'
-                            || state === 'per_video_results';
+                            || state === 'per_video_results' || state === 'playing_results';
                         var aliveNow = !!(pb && pb.processes_alive);
                         if (active && !aliveNow && !remotePlayPendingRef.current) {
                             // Lab status file stale while Python/camera already gone.
@@ -8998,8 +9022,9 @@
                             }
                         } else if (
                             state === 'playing_final' || state === 'final' || state === 'wait_final'
+                            || state === 'playing_results'
                         ) {
-                            // Finals / rings — keep Stop armed so the operator can abort.
+                            // Finals / rings / per-video results — keep Stop armed so the operator can abort.
                             remotePlayPendingRef.current = false;
                             if (!realtimeRunningRef.current) {
                                 realtimeRunningRef.current = true;
@@ -9010,6 +9035,10 @@
                                 A: !!armedFinals.A,
                                 B: !!armedFinals.B
                             };
+                            if (pb && pb.fields && typeof pb.fields === 'object') {
+                                if (pb.fields.A === 'playing') keepFinals.A = true;
+                                if (pb.fields.B === 'playing') keepFinals.B = true;
+                            }
                             if (sessionTogetherRef.current) {
                                 keepFinals.A = true;
                                 keepFinals.B = true;
@@ -9017,6 +9046,10 @@
                             if (!keepFinals.A && !keepFinals.B) {
                                 keepFinals.A = true;
                             }
+                            sessionArmedRef.current = {
+                                A: !!keepFinals.A,
+                                B: !!keepFinals.B
+                            };
                             runningFieldsRef.current = keepFinals;
                             setRunningFields(keepFinals);
                         } else if (
@@ -9063,14 +9096,24 @@
                             var stickySync = fieldOperatorStoppedRef.current || { A: false, B: false };
                             if (stickySync.A) synced.A = false;
                             if (stickySync.B) synced.B = false;
-                            var armedSync = sessionArmedRef.current || { A: false, B: false };
+                            var armedSync = Object.assign({}, sessionArmedRef.current || { A: false, B: false });
+                            if (synced.A) armedSync.A = true;
+                            if (synced.B) armedSync.B = true;
                             if (armedSync.A || armedSync.B) {
                                 if (!armedSync.A || stickySync.A) synced.A = false;
                                 else synced.A = true;
                                 if (!armedSync.B || stickySync.B) synced.B = false;
                                 else synced.B = true;
                             }
+                            sessionArmedRef.current = armedSync;
                             var prev = runningFieldsRef.current || { A: false, B: false };
+                            if (synced.A || synced.B) {
+                                // Field map alone must light Pause/Stop (e.g. playing_results).
+                                if (!realtimeRunningRef.current) {
+                                    realtimeRunningRef.current = true;
+                                    setRealtimeRunning(true);
+                                }
+                            }
                             if (!!synced.A !== !!prev.A || !!synced.B !== !!prev.B) {
                                 runningFieldsRef.current = synced;
                                 setRunningFields(synced);
@@ -9127,7 +9170,7 @@
                             || state === 'starting'
                             || state === 'level_up' || state === 'level_card' || state === 'intro'
                             || state === 'opening' || state === 'wait_per_video'
-                            || state === 'per_video_results'
+                            || state === 'per_video_results' || state === 'playing_results'
                             || state === 'playing_final' || state === 'final' || state === 'wait_final';
                         if (!alive && !remotePlayPendingRef.current) {
                             if (realtimeRunningRef.current || (runningFieldsRef.current &&
@@ -9156,6 +9199,7 @@
                         if (!synced.A && !synced.B && (armed.A || armed.B) && (
                             state === 'playing_final' || state === 'final' || state === 'wait_final'
                             || state === 'level_up' || state === 'per_video_results'
+                            || state === 'playing_results'
                         )) {
                             synced.A = !!armed.A;
                             synced.B = !!armed.B;

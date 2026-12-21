@@ -380,8 +380,10 @@ def get_status() -> Dict[str, Any]:
         try:
             stamp = time.strptime(updated[:19], "%Y-%m-%dT%H:%M:%S")
             # Lab heartbeat / status push stops when the training PC or uvicorn dies.
-            # Keep this short so Android/web clear "RUNNING" blink promptly.
-            if time.time() - time.mktime(stamp) > 20:
+            # Must stay above the lab long-poll window (~20s) plus publish jitter —
+            # a 20s cutoff raced empty polls and painted Lab offline while Play ran,
+            # which cleared remote Pause/Stop on web + Android.
+            if time.time() - time.mktime(stamp) > 45:
                 status["lab_online"] = False
         except (ValueError, OverflowError, OSError):
             pass

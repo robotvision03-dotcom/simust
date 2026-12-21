@@ -3865,6 +3865,21 @@ async def lifespan(app: FastAPI):
                     name="simust-remote-ops",
                 ).start()
 
+                def _lab_heartbeat_loop() -> None:
+                    """Independent of long-poll so Lab online / Pause / Stop never starve."""
+                    while True:
+                        time.sleep(5)
+                        try:
+                            _publish_lab_status()
+                        except Exception as hb_exc:
+                            logger.warning("Lab heartbeat push: %s", hb_exc)
+
+                threading.Thread(
+                    target=_lab_heartbeat_loop,
+                    daemon=True,
+                    name="simust-lab-heartbeat",
+                ).start()
+
             threading.Thread(
                 target=_boot_host_sync, daemon=True, name="simust-boot-host-sync"
             ).start()
@@ -12115,8 +12130,9 @@ async def ingest_player_data(request: Request):
     # occupy the only web worker, so /login and /operator never sent headers.
     fut = _INGEST_EXECUTOR.submit(_ingest_player_data_work, data)
     fut.add_done_callback(_log_ingest_error)
-    if kind == "reports":
-        return {"status": "accepted", "kind": "reports"}
+    # Always await so the lab knows whether sessions landed. Bulk kind=reports
+    # used to return \"accepted\" immediately; My SIMUST stayed on No data when
+    # the background write failed. Session payloads are small (actions stripped).
     return await asyncio.wrap_future(fut)
 
 
@@ -12861,12 +12877,10 @@ def _remote_operator_loop() -> None:
                         done.append(command["id"])
             if done:
                 simust_push.ack_remote_commands(done)
-                # Push status right after Play/Stop so remote Stop button / rings update fast.
-                _publish_lab_status()
-            elif not commands:
-                # Keep lab_online fresh without hammering ingest on every empty poll.
-                if int(time.time()) % 8 == 0:
-                    _publish_lab_status()
+            # Always publish after each poll cycle. Host marks lab offline after ~45s
+            # without updated_at; skipping heartbeats on empty long-polls used to clear
+            # remote Pause/Stop while Realtime Play was still running.
+            _publish_lab_status()
             backoff = 0.05
         except Exception as exc:
             detail = str(exc)
