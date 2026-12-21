@@ -5896,6 +5896,7 @@
             var simulationFieldsRef = useRef({ A: false, B: false });
             var simulatorScoreModeRef = useRef(2);
             var simRequestSeqRef = useRef(0);
+            var switchHoldUntilRef = useRef(0);
             var teammateOnSecRef = useRef(1.2);
             var teammateGapSecRef = useRef(0.5);
 
@@ -7330,7 +7331,28 @@
                 });
             };
 
+            var collectOperatorControls = function() {
+                var fields = {
+                    A: !!simulationFieldsRef.current.A,
+                    B: !!simulationFieldsRef.current.B
+                };
+                var mode = simulatorScoreModeRef.current === 1 ? 1 : 2;
+                return {
+                    simulation_fields: fields,
+                    simulation_enabled: !!(fields.A || fields.B),
+                    simulator_score_mode: mode,
+                    score_mode: mode,
+                    visualization_enabled: !!visualizationEnabledRef.current,
+                    teammate_on_sec: teammateOnSecRef.current,
+                    teammate_gap_sec: teammateGapSecRef.current,
+                    system_on: !!systemOnRef.current,
+                    display_on: !!displayOnRef.current,
+                    screensaver_on: !!screensaverOnRef.current
+                };
+            };
+
             var applySimulationFields = function(next, toastOn) {
+                switchHoldUntilRef.current = Date.now() + 5000;
                 var fields = { A: !!next.A, B: !!next.B };
                 var anyOn = !!(fields.A || fields.B);
                 simulationFieldsRef.current = fields;
@@ -7372,7 +7394,8 @@
                 if (!sim && blob.simulation && blob.simulation.simulation_fields) {
                     sim = blob.simulation.simulation_fields;
                 }
-                if (sim && typeof sim === 'object') {
+                var holdLocal = Date.now() < (switchHoldUntilRef.current || 0);
+                if (!holdLocal && sim && typeof sim === 'object') {
                     var fields = { A: !!sim.A, B: !!sim.B };
                     var anyOn = !!(fields.A || fields.B);
                     if (!!simulationFieldsRef.current.A !== fields.A || !!simulationFieldsRef.current.B !== fields.B) {
@@ -7386,7 +7409,7 @@
                 if (modeRaw == null && blob['simulator-score-mode']) {
                     modeRaw = blob['simulator-score-mode'].mode;
                 }
-                if (modeRaw != null) {
+                if (!holdLocal && modeRaw != null) {
                     var mode = parseInt(modeRaw, 10) === 1 ? 1 : 2;
                     if (simulatorScoreModeRef.current !== mode) {
                         simulatorScoreModeRef.current = mode;
@@ -7421,6 +7444,7 @@
             };
 
             var applySimulatorScoreMode = function(mode, toastOn) {
+                switchHoldUntilRef.current = Date.now() + 5000;
                 var next = (parseInt(mode, 10) === 1) ? 1 : 2;
                 simulatorScoreModeRef.current = next;
                 setSimulatorScoreMode(next);
@@ -7624,6 +7648,8 @@
                     level: level,
                     subdirectory: sub || ""
                 };
+                var joinControls = collectOperatorControls();
+                Object.keys(joinControls).forEach(function(key) { payload[key] = joinControls[key]; });
                 var remoteStaffStart = !!(window.SIMUST_PUBLIC && isRemoteStaffOperator());
                 if (remoteStaffStart) {
                     payload.admin_test = true;
@@ -7961,14 +7987,6 @@
                     player_surname: primary.surname,
                     player_player_id: primary.playerId,
                     visualization_enabled: (role === 'admin' || role === 'coach' || role === 'manager') && !!visualizationEnabledRef.current,
-                    simulation_enabled: !!(simulationFieldsRef.current.A || simulationFieldsRef.current.B),
-                    // Exact Sim A/B toggles (default OFF). Server must not force ON.
-                    simulation_fields: {
-                        A: !!simulationFieldsRef.current.A,
-                        B: !!simulationFieldsRef.current.B
-                    },
-                    teammate_on_sec: teammateOnSecRef.current,
-                    teammate_gap_sec: teammateGapSecRef.current,
                     field: (origin === "A" && combinedA) || (origin === "B" && combinedB)
                         ? origin
                         : (scoreField === "B" && playerB ? "B" : (playerA ? "A" : "B")),
@@ -8003,6 +8021,11 @@
                 if (primarySub) {
                     payload.subdirectory = primarySub;
                 }
+                // Send the switches and options that are on screen right now.
+                var liveControls = collectOperatorControls();
+                Object.keys(liveControls).forEach(function(key) { payload[key] = liveControls[key]; });
+                payload.visualization_enabled = (role === 'admin' || role === 'coach' || role === 'manager')
+                    && !!liveControls.visualization_enabled;
                 if (useAdminTest) {
                     payload.admin_test = true;
                     if (adminPassValue) {

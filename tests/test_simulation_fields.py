@@ -61,6 +61,24 @@ class WriteSimulationFieldsTests(unittest.TestCase):
         self.assertEqual(payload, {"A": False, "B": True})
         self.assertEqual(app_mod._read_written_simulation_fields(), {"A": False, "B": True})
 
+    def test_play_controls_keep_mode2_and_current_switches(self):
+        app_mod.write_simulation_fields({"A": False, "B": False})
+        app_mod.write_simulator_score_mode(1)
+        applied = app_mod.apply_operator_play_controls({
+            "simulation_fields": {"A": True, "B": True},
+            "simulator_score_mode": 2,
+        })
+        self.assertEqual(applied["simulation_fields"], {"A": True, "B": True})
+        self.assertEqual(applied["simulator_score_mode"], 2)
+        self.assertEqual(app_mod.read_simulator_score_mode(), 2)
+
+    def test_play_controls_do_not_default_missing_switches_off(self):
+        app_mod.write_simulation_fields({"A": True, "B": False})
+        app_mod.write_simulator_score_mode(2)
+        applied = app_mod.apply_operator_play_controls({"player_id": "james"})
+        self.assertEqual(applied["simulation_fields"], {"A": True, "B": False})
+        self.assertEqual(applied["simulator_score_mode"], 2)
+
 
 class SimulatorScoreModeTests(unittest.TestCase):
     def setUp(self):

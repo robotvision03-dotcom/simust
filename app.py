@@ -2818,6 +2818,80 @@ def read_simulator_score_mode() -> int:
         return 2
 
 
+def apply_operator_play_controls(data: Optional[dict]) -> dict:
+    """Apply the switches the operator app sent with Play.
+
+    Missing keys keep the lab's current value. Play must not fall back to
+    default OFF or a previous Mode 1 left on disk.
+    """
+    payload = data if isinstance(data, dict) else {}
+    current_sim = _read_written_simulation_fields()
+    sim_fields = payload.get("simulation_fields")
+    if isinstance(sim_fields, dict):
+        current_sim = write_simulation_fields(sim_fields)
+    elif "simulation_enabled" in payload:
+        flag = bool(payload.get("simulation_enabled"))
+        current_sim = write_simulation_fields({"A": flag, "B": flag})
+
+    mode = read_simulator_score_mode()
+    if "simulator_score_mode" in payload or "score_mode" in payload:
+        mode = write_simulator_score_mode(
+            payload.get("simulator_score_mode", payload.get("score_mode"))
+        )
+
+    viz_fields = _read_visualization_fields()
+    if isinstance(payload.get("visualization_fields"), dict):
+        write_visualization_setting(fields=payload.get("visualization_fields"))
+        viz_fields = _read_visualization_fields()
+    elif "visualization_enabled" in payload:
+        write_visualization_setting(bool(payload.get("visualization_enabled")))
+        viz_fields = _read_visualization_fields()
+
+    flash = None
+    if "teammate_on_sec" in payload or "on_sec" in payload or "teammate_gap_sec" in payload or "gap_sec" in payload:
+        flash = write_teammate_flash_timing(
+            payload.get("teammate_on_sec", payload.get("on_sec", 1.2)),
+            payload.get("teammate_gap_sec", payload.get("gap_sec", 0.5)),
+        )
+
+    cabinet = read_cabinet_controls()
+    if any(key in payload for key in ("system_on", "display_on", "screensaver_on")):
+        # Play must not use System-off as a side effect. The operator already
+        # blocks Play while System is off; a stale false must not shut the cabinet.
+        system_on = cabinet.get("system_on", True)
+        if "system_on" in payload and bool(payload.get("system_on")):
+            system_on = True
+        display_on = bool(payload.get("display_on")) if "display_on" in payload else cabinet.get("display_on", True)
+        screensaver_on = bool(payload.get("screensaver_on")) if "screensaver_on" in payload else cabinet.get("screensaver_on", False)
+        cabinet = write_cabinet_controls(system_on, screensaver_on, display_on)
+
+    applied = {
+        "simulation_fields": {
+            "A": bool(current_sim.get("A")),
+            "B": bool(current_sim.get("B")),
+        },
+        "simulation_enabled": bool(current_sim.get("A") or current_sim.get("B")),
+        "simulator_score_mode": mode,
+        "visualization_fields": viz_fields,
+        "visualization_enabled": bool(viz_fields.get("A") or viz_fields.get("B")),
+        "flash_timing": flash,
+        "cabinet": {
+            "system_on": bool(cabinet.get("system_on")),
+            "display_on": bool(cabinet.get("display_on")),
+            "screensaver_on": bool(cabinet.get("screensaver_on")),
+        },
+    }
+    logger.info(
+        "Play controls: Sim A=%s B=%s mode=%s viz A=%s B=%s",
+        applied["simulation_fields"]["A"],
+        applied["simulation_fields"]["B"],
+        applied["simulator_score_mode"],
+        viz_fields.get("A"),
+        viz_fields.get("B"),
+    )
+    return applied
+
+
 def _field_uses_simulator_score_mode(field_id, score_field: str = "", fields: dict = None) -> bool:
     """Whether admin Sim Mode 1/2 applies to this field's final.
 
@@ -4558,30 +4632,17 @@ async def start_realtime_playback(req: Request):
 
         # Wanted viz flag — force_kill_smart_player() turns viz off so the old
         # OpenCV feed closes; re-apply this after kill, before the new camera boots.
-        viz_wanted = bool(data.get("visualization_enabled", False))
-        write_visualization_setting(viz_wanted)
-        sim_fields = data.get("simulation_fields")
-        if not isinstance(sim_fields, dict):
-            both = bool(data.get("simulation_enabled", False))
-            sim_fields = {"A": both, "B": both}
-        sim_fields = {
-            "A": bool(sim_fields.get("A")),
-            "B": bool(sim_fields.get("B")),
-        }
-        # Respect operator Sim A/B toggles as sent (default OFF). Never auto-force
-        # a partner half ON, and never turn the other field's simulator off.
-        # Starting Field A must leave Sim B as the operator set it, so Field B
-        # can join later and run on its own.
-        write_simulation_fields(sim_fields)
-        flash_timing = write_teammate_flash_timing(
-            data.get("teammate_on_sec", data.get("on_sec", 1.2)),
-            data.get("teammate_gap_sec", data.get("gap_sec", 0.5)),
-        )
-        logger.info(
-            "Teammate flash timing: on=%ss gap=%ss",
-            flash_timing.get("on_sec"),
-            flash_timing.get("gap_sec"),
-        )
+        # Use the switches sent with this Play. Missing keys keep the lab value.
+        play_controls = apply_operator_play_controls(data)
+        viz_wanted = bool(play_controls.get("visualization_enabled"))
+        sim_fields = play_controls.get("simulation_fields") or {"A": False, "B": False}
+        flash_timing = play_controls.get("flash_timing") or {}
+        if flash_timing:
+            logger.info(
+                "Teammate flash timing: on=%ss gap=%ss",
+                flash_timing.get("on_sec"),
+                flash_timing.get("gap_sec"),
+            )
 
         realtime_active_player_id = (player_id or "").strip()
         _realtime_dirs_at_start = _realtime_dir_names()
@@ -5508,6 +5569,7 @@ async def join_realtime_field(req: Request):
     blocked = _remote_realtime_blocked(data)
     if blocked:
         raise HTTPException(409, blocked)
+    apply_operator_play_controls(data)
     fid = str(data.get("field") or "").upper()[:1]
     if fid not in ("A", "B"):
         raise HTTPException(400, "Choose Field A or Field B")
