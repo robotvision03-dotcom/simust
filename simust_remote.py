@@ -360,7 +360,8 @@ def manual_lock_blocks(actor: str, action: str, device_id: str = "") -> Optional
         "set-visualization",
         "start-realtime-playback",
         "join-realtime-field",
-        "pause-realtime",
+        # pause/stop-realtime stay available so a stuck Manual lock cannot
+        # freeze emergency Stop/Pause while Realtime Play is live.
         "cabinet-controls",
     }
     if action not in owned:
@@ -379,11 +380,10 @@ def get_status() -> Dict[str, Any]:
     if updated:
         try:
             stamp = time.strptime(updated[:19], "%Y-%m-%dT%H:%M:%S")
-            # Lab heartbeat / status push stops when the training PC or uvicorn dies.
-            # Must stay above the lab long-poll window (~20s) plus publish jitter —
-            # a 20s cutoff raced empty polls and painted Lab offline while Play ran,
-            # which cleared remote Pause/Stop on web + Android.
-            if time.time() - time.mktime(stamp) > 45:
+            # Lab remote loop long-polls commands for ~20s with no ingest in between.
+            # TTL must stay above that window or Android/web flicker Lab offline and
+            # wipe Pause/Stop mid Realtime Play. Dead labs still drop after ~90s.
+            if time.time() - time.mktime(stamp) > 90:
                 status["lab_online"] = False
         except (ValueError, OverflowError, OSError):
             pass

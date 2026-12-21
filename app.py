@@ -12460,6 +12460,13 @@ async def remote_command(request: Request):
             simust_remote.release_manual_lock(actor, device_id=device_id, force=True)
         except Exception:
             pass
+    # Realtime Play replaces Manual — free exclusive lock so Pause/Stop never
+    # stay blocked behind a leftover Manual owner on another tablet.
+    if action in ("start-realtime-playback", "join-realtime-field"):
+        try:
+            simust_remote.release_manual_lock(actor, device_id=device_id, force=True)
+        except Exception:
+            pass
     # Normal Stop keeps host lock until lab_status reports Manual inactive.
     payload["_remote_actor"] = actor
     if client:
@@ -12843,6 +12850,11 @@ def _remote_operator_loop() -> None:
             time.sleep(backoff)
         try:
             done = []
+            # Heartbeat before long-poll so remotes do not mark Lab offline while we wait.
+            try:
+                _publish_lab_status()
+            except Exception:
+                pass
             # Long-poll ~20s on VPS; enqueue wakes immediately when Play/Stop is pressed.
             commands = list(simust_push.pull_remote_commands(wait_sec=20.0) or [])
             # Hard priority: Stop/Pause before Start even if host sort was skipped.
@@ -12877,10 +12889,14 @@ def _remote_operator_loop() -> None:
                         done.append(command["id"])
             if done:
                 simust_push.ack_remote_commands(done)
-            # Always publish after each poll cycle. Host marks lab offline after ~45s
-            # without updated_at; skipping heartbeats on empty long-polls used to clear
-            # remote Pause/Stop while Realtime Play was still running.
-            _publish_lab_status()
+                # Push status right after Play/Stop so remote Stop button / rings update fast.
+                _publish_lab_status()
+            else:
+                # Empty poll still refreshes lab_online + playback-status for Pause/Stop.
+                try:
+                    _publish_lab_status()
+                except Exception:
+                    pass
             backoff = 0.05
         except Exception as exc:
             detail = str(exc)
