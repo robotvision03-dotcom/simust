@@ -138,6 +138,34 @@ class RemoteQueueTests(unittest.TestCase):
         again = simust_remote.claim_realtime_lock("simust", client="android", device_id="phone-a")
         self.assertEqual(again["device_id"], "phone-a")
 
+    def test_closed_lab_goes_offline_and_clears_ghost_play(self):
+        simust_remote.set_status({
+            "playback-status": {
+                "state": "playing",
+                "processes_alive": True,
+                "session_active": True,
+            }
+        })
+        simust_remote.claim_realtime_lock("simust", device_id="phone-a")
+        simust_remote.enqueue("start-realtime-playback", {"player_id": "james"}, "simust")
+        state = simust_remote._load()
+        state["status"]["updated_at"] = "2020-01-01T00:00:00"
+        simust_remote._save(state)
+        status = simust_remote.get_status()
+        self.assertFalse(status.get("lab_online"))
+        self.assertEqual(status["playback-status"]["state"], "idle")
+        self.assertFalse(status["playback-status"]["processes_alive"])
+        self.assertFalse(status.get("operator_lock"))
+        self.assertEqual(simust_remote.peek_pending(), [])
+
+    def test_play_lock_does_not_mark_a_dead_lab_online(self):
+        simust_remote.mark_offline()
+        before = simust_remote.get_status()
+        self.assertFalse(before.get("lab_online"))
+        simust_remote.claim_realtime_lock("simust", device_id="phone-a")
+        after = simust_remote.get_status()
+        self.assertFalse(after.get("lab_online"))
+
     def test_realtime_lock_releases_after_stop(self):
         simust_remote.set_status({
             "playback-status": {"state": "playing", "processes_alive": True}

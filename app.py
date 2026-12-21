@@ -4083,6 +4083,8 @@ async def lifespan(app: FastAPI):
         print("=" * 60 + "\n")
     yield
     logger.info("App shutdown")
+    if not PUBLIC_MODE:
+        _publish_lab_offline()
     force_kill_smart_player()
 
 app.router.lifespan_context = lifespan
@@ -12385,6 +12387,9 @@ def _ingest_player_data_work(data: dict):
     kind = (data.get("kind") or "session").strip()
     if kind == "lab_status":
         payload = dict(data.get("status") or {})
+        if payload.get("lab_online") is False:
+            simust_remote.mark_offline()
+            return {"status": "success", "lab_online": False}
         # Keep exclusive Manual lock aligned with lab Manual active state.
         manual = payload.get("manual") if isinstance(payload.get("manual"), dict) else {}
         if not manual and isinstance(payload.get("manual-coach/status"), dict):
@@ -12699,6 +12704,12 @@ async def remote_command(request: Request):
     for stamped in ("_remote", "_remote_actor", "_remote_role", "_host_admin_ok", "_queued_at", "_queued_ts"):
         payload.pop(stamped, None)
     actor = str(viewer.get("username") or "").strip()
+    lab_status = simust_remote.get_status() or {}
+    if not lab_status.get("lab_online"):
+        if action == "stop-realtime":
+            simust_remote.mark_offline()
+            return {"status": "lab_offline", "action": action, "lab_online": False}
+        raise HTTPException(503, "The training lab is offline. Open SIMUST on the lab PC.")
     client = str(payload.get("_client") or payload.get("client") or "").strip()
     device_id = str(
         payload.get("_device_id") or payload.get("device_id") or payload.get("device") or ""
@@ -12855,6 +12866,41 @@ def _lab_local_request(method: str, path: str, payload: Optional[dict] = None) -
         raise RuntimeError(f"lab {method} /{path_name} -> HTTP {exc.code}: {detail}") from exc
     except Exception as exc:
         raise RuntimeError(f"lab {method} /{path_name} failed: {exc}") from exc
+
+
+def _publish_lab_offline() -> None:
+    """Tell the public host the lab PC has closed. Best effort, short timeout."""
+    if PUBLIC_MODE:
+        return
+    try:
+        simust_push.push_lab_status(
+            {
+                "lab_online": False,
+                "playback-status": {
+                    "state": "idle",
+                    "message": "Lab is offline",
+                    "paused": False,
+                    "processes_alive": False,
+                    "session_active": False,
+                    "fields": {"A": "idle", "B": "idle"},
+                },
+            },
+            raise_errors=False,
+        )
+    except Exception as exc:
+        logger.warning("Lab offline publish failed: %s", exc)
+
+
+@app.post("/lab-offline-notify")
+async def lab_offline_notify(request: Request):
+    """Desktop close calls this before killing the lab process."""
+    if PUBLIC_MODE:
+        raise HTTPException(404, "Lab only")
+    host = str(getattr(request.client, "host", "") or "")
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(403, "Local lab only")
+    _publish_lab_offline()
+    return {"status": "offline", "lab_online": False}
 
 
 def _publish_lab_status() -> None:

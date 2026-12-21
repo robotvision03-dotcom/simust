@@ -71,6 +71,21 @@ GET_STATUS_KEYS = {
 
 COMMANDS_FILE = os.environ.get("SIMUST_REMOTE_FILE", "remote_commands.json")
 REMOTE_COMMAND_TTL_SEC = int(os.environ.get("SIMUST_REMOTE_COMMAND_TTL", "90"))
+# Lab heartbeat publishes about every 5s. A closed SIMUST.exe must drop offline
+# quickly; 20s covers one missed heartbeat without flickering a live session.
+LAB_STALE_SEC = int(os.environ.get("SIMUST_LAB_STALE_SEC", "20"))
+_OFFLINE_DROP_ACTIONS = {
+    "start-realtime-playback",
+    "join-realtime-field",
+    "manual-coach/start",
+    "manual-coach/cue",
+    "manual-coach/clear",
+    "set-visualization",
+    "set-simulation",
+    "simulator-score-mode",
+    "cabinet-controls",
+    "instagram-live",
+}
 # Long-poll wait for lab pull (Play/Stop should wake immediately on enqueue).
 try:
     LONG_POLL_MAX_SEC = float(os.environ.get("SIMUST_REMOTE_LONG_POLL_SEC") or 25)
@@ -236,11 +251,87 @@ def ack_ids(ids) -> int:
         return len(pending) - len(kept)
 
 
+def _idle_playback() -> Dict[str, Any]:
+    return {
+        "state": "idle",
+        "message": "Lab is offline",
+        "paused": False,
+        "processes_alive": False,
+        "session_active": False,
+        "fields": {"A": "idle", "B": "idle"},
+    }
+
+
+def _playback_looks_live(pb: Any) -> bool:
+    if not isinstance(pb, dict):
+        return False
+    if pb.get("processes_alive") or pb.get("session_active"):
+        return True
+    state = str(pb.get("state") or "").strip().lower()
+    return state in {
+        "playing",
+        "paused",
+        "loading",
+        "starting",
+        "level_up",
+        "level_card",
+        "intro",
+        "opening",
+        "wait_per_video",
+        "per_video_results",
+        "playing_results",
+        "playing_final",
+        "final",
+        "wait_final",
+        "unknown",
+    }
+
+
+def _apply_offline(state: Dict[str, Any]) -> None:
+    status = dict(state.get("status") or {})
+    status["lab_online"] = False
+    status["playback-status"] = _idle_playback()
+    status.pop("operator_lock", None)
+    status["offline_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    state["status"] = status
+    kept = []
+    for row in state.get("pending") or []:
+        if not isinstance(row, dict):
+            continue
+        action = str(row.get("action") or "").strip().lstrip("/")
+        if action in _OFFLINE_DROP_ACTIONS:
+            continue
+        kept.append(row)
+    state["pending"] = kept
+
+
+def mark_offline() -> None:
+    """Lab PC closed or heartbeat lost. Remotes must see idle, not a ghost session."""
+    with _LOCK:
+        state = _load()
+        _apply_offline(state)
+        _save(state)
+
+
+def _status_is_stale(status: Dict[str, Any]) -> bool:
+    updated = status.get("updated_at") or ""
+    if not updated:
+        return not bool(status.get("lab_online"))
+    try:
+        stamp = time.strptime(str(updated)[:19], "%Y-%m-%dT%H:%M:%S")
+        return (time.time() - time.mktime(stamp)) > LAB_STALE_SEC
+    except (ValueError, OverflowError, OSError):
+        return True
+
+
 def set_status(status: Dict[str, Any]) -> None:
+    incoming = dict(status or {})
+    if incoming.get("lab_online") is False:
+        mark_offline()
+        return
     with _LOCK:
         state = _load()
         merged = dict(state.get("status") or {})
-        incoming = dict(status or {})
         # Explicit null clears exclusive Manual lock once lab reports inactive.
         if "operator_lock" in incoming and incoming.get("operator_lock") is None:
             incoming.pop("operator_lock", None)
@@ -248,6 +339,7 @@ def set_status(status: Dict[str, Any]) -> None:
         merged.update(incoming)
         merged["lab_online"] = True
         merged["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        merged.pop("offline_at", None)
         state["status"] = merged
         _save(state)
 
@@ -297,8 +389,6 @@ def claim_manual_lock(actor: str, client: str = "", device_id: str = "") -> Dict
             "since": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "since_ts": time.time(),
         }
-        status["lab_online"] = True
-        status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         state["status"] = status
         # Drop competing pending starts so Manual stays first-order.
         pending = []
@@ -396,8 +486,6 @@ def claim_realtime_lock(actor: str, client: str = "", device_id: str = "") -> Di
             "since": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "since_ts": time.time(),
         }
-        status["lab_online"] = True
-        status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         state["status"] = status
         pending = []
         for row in state.get("pending") or []:
@@ -515,15 +603,13 @@ def manual_lock_blocks(actor: str, action: str, device_id: str = "") -> Optional
 def get_status() -> Dict[str, Any]:
     with _LOCK:
         status = dict((_load().get("status") or {}))
-    updated = status.get("updated_at") or ""
-    if updated:
-        try:
-            stamp = time.strptime(updated[:19], "%Y-%m-%dT%H:%M:%S")
-            # Lab remote loop long-polls commands for ~20s with no ingest in between.
-            # TTL must stay above that window or Android/web flicker Lab offline and
-            # wipe Pause/Stop mid Realtime Play. Dead labs still drop after ~90s.
-            if time.time() - time.mktime(stamp) > 90:
-                status["lab_online"] = False
-        except (ValueError, OverflowError, OSError):
-            pass
+    if status.get("lab_online") is False or _status_is_stale(status):
+        if status.get("lab_online") is not False or _playback_looks_live(status.get("playback-status")):
+            mark_offline()
+            with _LOCK:
+                status = dict((_load().get("status") or {}))
+        status["lab_online"] = False
+        if _playback_looks_live(status.get("playback-status")):
+            status["playback-status"] = _idle_playback()
+        status.pop("operator_lock", None)
     return status

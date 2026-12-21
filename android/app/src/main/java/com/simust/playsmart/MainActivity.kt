@@ -77,6 +77,10 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, true)
         setContentView(R.layout.activity_main)
         applyDisplayPrefs()
+        // Operator console is the app. Player mode stays available only from Settings.
+        if (Prefs.getMode(this) == Prefs.MODE_PLAYER) {
+            Prefs.setMode(this, Prefs.MODE_OPERATOR)
+        }
 
         val toolbar = findViewById<Toolbar>(R.id.toolbar)
         setSupportActionBar(toolbar)
@@ -288,26 +292,9 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        val mode = Prefs.getMode(this)
-        menu.findItem(R.id.action_operator)?.isChecked = mode == Prefs.MODE_OPERATOR
-        menu.findItem(R.id.action_player)?.isChecked = mode == Prefs.MODE_PLAYER
-        return super.onPrepareOptionsMenu(menu)
-    }
-
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             R.id.action_reload -> {
-                loadGui()
-                true
-            }
-            R.id.action_operator -> {
-                Prefs.setMode(this, Prefs.MODE_OPERATOR)
-                loadGui()
-                true
-            }
-            R.id.action_player -> {
-                Prefs.setMode(this, Prefs.MODE_PLAYER)
                 loadGui()
                 true
             }

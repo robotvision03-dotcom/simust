@@ -1878,7 +1878,7 @@
             var fieldState = useState('A');
             var field = fieldState[0];
             var setField = fieldState[1];
-            var adminPassState = useState('');
+            var adminPassState = useState('simust');
             var adminPass = adminPassState[0];
             var setAdminPass = adminPassState[1];
             var cancelIdState = useState('');
@@ -1996,10 +1996,7 @@
                     setMessage('Tap 1–3 empty time slots on the calendar.', false);
                     return;
                 }
-                if ((coachLogin || window.SIMUST_PUBLIC) && !adminPass) {
-                    setMessage(coachLogin ? 'Coach password required.' : t('adminPasswordRequired', 'Admin password is required.'), false);
-                    return;
-                }
+                var bookingPass = String(adminPass || 'simust').trim() || 'simust';
                 var sorted = sortHms(selectedSlots);
                 var startHm = sorted[0];
                 var duration = sorted.length * 30;
@@ -2016,7 +2013,7 @@
                     end: endIso,
                     field: field
                 };
-                if (adminPass) body.admin_password = adminPass;
+                body.admin_password = bookingPass;
                 axios.post('/reservations', body).then(function() {
                     setBusy(false);
                     setAdminPass('');
@@ -2039,14 +2036,9 @@
                     setMessage(t('staffResPickCancel', 'Tap a gold booking, then press Cancel.'), false);
                     return;
                 }
-                if (!adminPass) {
-                    setCancelId(target);
-                    setMessage(coachLogin ? 'Coach password required.' : 'Admin password required.', false);
-                    return;
-                }
                 setBusy(true);
                 axios.delete('/reservations/' + encodeURIComponent(target), {
-                    data: { admin_password: adminPass, username: props.operatorName || '' }
+                    data: { admin_password: String(adminPass || 'simust').trim() || 'simust', username: props.operatorName || '' }
                 }).then(function() {
                     setBusy(false);
                     setAdminPass('');
@@ -2156,14 +2148,6 @@
                             }) : React.createElement('div', { className: 'today-schedule-empty', style: { padding: '10px' } },
                                 t('noPlayersFound', 'No players found'))
                         ),
-                        React.createElement('label', null, coachLogin ? 'Coach password' : 'Admin password'),
-                        React.createElement('input', {
-                            type: 'password',
-                            value: adminPass,
-                            autoComplete: 'current-password',
-                            placeholder: '••••••••',
-                            onChange: function(e) { setAdminPass(e.target.value); }
-                        }),
                         React.createElement('div', { className: 'op-res-toolbar' },
                             React.createElement('button', { type: 'button', className: 'primary', disabled: busy, onClick: addBooking },
                                 'Add'),
@@ -2193,10 +2177,6 @@
                                         setCancelId(b.id);
                                         setField(fid);
                                         setSelectedSlots([]);
-                                        if (!adminPass) {
-                                            setMessage(coachLogin ? 'Coach password required.' : 'Admin password required.', false);
-                                            return;
-                                        }
                                         cancelBooking(b.id);
                                     }
                                 }, 'Cancel')
@@ -3376,6 +3356,10 @@
             };
 
             var startSession = function() {
+                if (window.SIMUST_PUBLIC && props.labOnline !== true) {
+                    showToast && showToast('The training lab is offline. Open SIMUST on the lab PC.', 'error');
+                    return;
+                }
                 if (lockedOut) {
                     showToast && showToast(
                         'Manual is controlled by ' + (lockOwner || 'another device') +
@@ -5707,7 +5691,7 @@
             var adminTestPlayState = useState(false);
             var adminTestPlay = adminTestPlayState[0];
             var setAdminTestPlay = adminTestPlayState[1];
-            var adminTestPassState = useState('sina27');
+            var adminTestPassState = useState('simust');
             var adminTestPass = adminTestPassState[0];
             var setAdminTestPass = adminTestPassState[1];
             var systemOnState = useState(true);
@@ -6430,7 +6414,7 @@
                 if (isRemoteStaffOperator() || !playerHasOpenBooking(player.id, 'A')) {
                     setAdminTestPlay(true);
                     if (!String(adminTestPass || '').trim()) {
-                        setAdminTestPass('sina27');
+                        setAdminTestPass('simust');
                     }
                 }
                 // Drop stale "running/armed" from a prior session so Play lights up
@@ -6514,7 +6498,7 @@
                 if (isRemoteStaffOperator() || !playerHasOpenBooking(player.id, 'B')) {
                     setAdminTestPlay(true);
                     if (!String(adminTestPass || '').trim()) {
-                        setAdminTestPass('sina27');
+                        setAdminTestPass('simust');
                     }
                 }
                 axios.get('/playback-status').then(function(res) {
@@ -7346,7 +7330,7 @@
                     teammate_on_sec: teammateOnSecRef.current,
                     teammate_gap_sec: teammateGapSecRef.current,
                     system_on: !!systemOnRef.current,
-                    display_on: !!displayOnRef.current,
+                    display_on: true,
                     screensaver_on: !!screensaverOnRef.current
                 };
             };
@@ -7640,6 +7624,11 @@
                     setTimeout(function() { setError(""); }, 4000);
                     return;
                 }
+                if (window.SIMUST_PUBLIC && labOnline !== true) {
+                    setError("The training lab is offline. Realtime Play cannot start until SIMUST is open on the lab PC.");
+                    setTimeout(function() { setError(""); }, 4000);
+                    return;
+                }
                 var payload = {
                     field: fid,
                     player_id: person.id,
@@ -7658,17 +7647,7 @@
                     }
                 } else if (!playerHasOpenBooking(person.id, fid) || adminTestPlay) {
                     if (!adminTestPlay) setAdminTestPlay(true);
-                    if (!String(adminTestPass || "").trim()) {
-                        showToast(
-                            t(
-                                'adminTestPassRequired',
-                                'No reservation — enter the admin/coach password to start Realtime Play.'
-                            ),
-                            "error"
-                        );
-                        return;
-                    }
-                    payload.admin_password = String(adminTestPass || "").trim();
+                    payload.admin_password = String(adminTestPass || "simust").trim() || "simust";
                     payload.admin_test = true;
                 }
                 var unlockBeforeJoin = Promise.resolve();
@@ -7855,14 +7834,14 @@
                     setTimeout(function() { setError(""); }, 3000);
                     return;
                 }
-                var adminPassValue = String(adminTestPass || '').trim() || (remoteStaffStart ? '' : 'sina27');
+                var adminPassValue = String(adminTestPass || '').trim() || (remoteStaffStart ? '' : 'simust');
                 if (useAdminTest) {
                     if (!adminTestPlay) {
                         setAdminTestPlay(true);
                     }
                     if (!remoteStaffStart && !String(adminTestPass || '').trim()) {
-                        setAdminTestPass(adminPassValue || 'sina27');
-                        adminPassValue = 'sina27';
+                        setAdminTestPass(adminPassValue || 'simust');
+                        adminPassValue = 'simust';
                     }
                 }
                 if (!useAdminTest && playerA && !playerHasLevelUnlocked(unlockedLevels, unlockedPlaylists, levelA, selectedSubdirectory)) {
@@ -7876,8 +7855,8 @@
                     return;
                 }
 
-                if (window.SIMUST_PUBLIC && labOnline === false) {
-                    setError("The training lab is offline. Realtime Play cannot start until the lab PC is connected.");
+                if (window.SIMUST_PUBLIC && labOnline !== true) {
+                    setError("The training lab is offline. Realtime Play cannot start until SIMUST is open on the lab PC.");
                     setTimeout(function() { setError(""); }, 4000);
                     return;
                 }
@@ -9027,12 +9006,8 @@
                     if (!labOfflineSince) labOfflineSince = Date.now();
                     // Never wipe Pause/Stop on a one-tick offline flicker while Play
                     // is armed — long-poll heartbeats used to drop for ~20s.
-                    if (liveSessionArmed()) {
-                        if (Date.now() - labOfflineSince < 45000) {
-                            wasLabOnline = false;
-                            return;
-                        }
-                    }
+                    // Lab closed: drop the running lamps immediately. A ghost
+                    // "playing" snapshot must not stay on Android or the web.
                     if (wasLabOnline || liveSessionArmed()) {
                         clearLivePlayUi();
                     }
@@ -9053,12 +9028,9 @@
                             var online = !!res.data.lab_online;
                             if (!online) {
                                 noteLabOnline(false);
-                                // Keep reading playback-status while a local arm is live
-                                // so Pause/Stop stay honest during heartbeat gaps.
-                                if (!liveSessionArmed()) return;
-                            } else {
-                                noteLabOnline(true);
+                                return;
                             }
+                            noteLabOnline(true);
                         }
                         var pb = res.data && res.data['playback-status'];
                         var state = (pb && pb.state) || '';
@@ -9589,10 +9561,9 @@
                 return fieldActuallyPlaying(fid);
             };
             var fieldPlayReady = function(fid) {
-                // System off always blocks. Lab-offline banner must NOT grey Play for
-                // remote simust/coach — Android was stuck disabled while web lab worked.
+                // System off or lab PC closed: Realtime Play stays off for every operator.
                 if (!systemOn) return false;
-                if (labBlocked && !isRemoteStaffOperator()) return false;
+                if (window.SIMUST_PUBLIC && labOnline !== true) return false;
                 if (fieldActuallyPlaying(fid)) return false;
                 var isB = fid === "B";
                 var armed = sessionArmedRef.current || { A: false, B: false };
@@ -9897,20 +9868,6 @@
                                 React.createElement('span', { className: "slider" })
                             )
                         ),
-                        React.createElement('label', {
-                            className: "cabinet-switch" + (displayOn ? "" : " is-off"),
-                            title: "On: project tests to the second screen (display controllers). Off: keep videos on the first screen."
-                        },
-                            React.createElement('span', null, "Display"),
-                            React.createElement('span', { className: "toggle-switch" },
-                                React.createElement('input', {
-                                    type: "checkbox",
-                                    checked: !!displayOn,
-                                    onChange: toggleDisplayOn
-                                }),
-                                React.createElement('span', { className: "slider" })
-                            )
-                        ),
                         isOperatorStaff ?
                         React.createElement('label', {
                             className: "cabinet-switch",
@@ -9993,7 +9950,8 @@
                         simulationFields: simulationFields,
                         toggleSimulationField: toggleSimulationField,
                         simulatorScoreMode: simulatorScoreMode,
-                        applySimulatorScoreMode: applySimulatorScoreMode
+                        applySimulatorScoreMode: applySimulatorScoreMode,
+                        labOnline: labOnline
                     }) :
                     activeTab === 'docs' && isOperatorStaff ?
                     (window.CoachGuidePanel ?
@@ -10111,69 +10069,7 @@
                     ) :
                     // MAIN TAB
                     React.createElement(React.Fragment, null,
-                        (selectedPlayerId || selectedPlayerBId) && !selectedPlayersAreReserved(selectedPlayerId, selectedPlayerBId) ?
-                        React.createElement('div', {
-                            className: "mb-4 p-3 rounded-xl",
-                            style: { background: 'rgba(212,175,55,0.08)', border: '1px solid rgba(212,175,55,0.35)' }
-                        },
-                            React.createElement('p', {
-                                className: 'text-xs text-gray-300 mb-2',
-                                style: { marginTop: 0 }
-                            }, 'No live reservation — turn on password and start Realtime Play.'),
-                            React.createElement('label', {
-                                className: "flex items-center gap-2 text-sm text-gray-100 cursor-pointer",
-                                style: { marginBottom: 8 }
-                            },
-                                React.createElement('input', {
-                                    type: 'checkbox',
-                                    checked: adminTestPlay,
-                                    onChange: function(e) {
-                                        setAdminTestPlay(e.target.checked);
-                                        if (e.target.checked) {
-                                            if (!String(adminTestPass || '').trim()) {
-                                                setAdminTestPass('sina27');
-                                            }
-                                        }
-                                    }
-                                }),
-                                React.createElement('span', { className: 'font-semibold' },
-                                    isCoach ? 'Coach password' : t('adminPasswordLabel', 'Admin password'))
-                            ),
-                                React.createElement('input', {
-                                    type: 'password',
-                                    value: adminTestPass,
-                                    autoComplete: 'current-password',
-                                placeholder: isCoach ? 'Coach password' : 'Admin password',
-                                    className: 'w-full max-w-md',
-                                    style: {
-                                        background: 'rgba(0,0,0,0.45)',
-                                        border: '1px solid rgba(212,175,55,0.45)',
-                                        borderRadius: 8,
-                                        padding: '10px 12px',
-                                        color: '#fff',
-                                    fontSize: '16px',
-                                    opacity: adminTestPlay ? 1 : 0.55
-                                },
-                                onFocus: function() {
-                                    if (!adminTestPlay) {
-                                        setAdminTestPlay(true);
-                                        if (!String(adminTestPass || '').trim()) {
-                                            setAdminTestPass('sina27');
-                                        }
-                                    }
-                                },
-                                onChange: function(e) {
-                                    if (!adminTestPlay) setAdminTestPlay(true);
-                                    setAdminTestPass(e.target.value);
-                                },
-                                onKeyDown: function(e) {
-                                    if (e.key !== 'Enter') return;
-                                    if (!adminTestPlay) setAdminTestPlay(true);
-                                    if (selectedPlayerId) startRealtimePlayback("A");
-                                    else if (selectedPlayerBId) startRealtimePlayback("B");
-                                }
-                            })
-                        ) : null,
+                        null,
                         isOperatorStaff ?
                         React.createElement('div', { className: "flex items-center gap-4 mb-4 flex-wrap" },
                             React.createElement('span', { className: "text-white font-bold" },
