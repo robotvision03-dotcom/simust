@@ -7,4 +7,9 @@
         <item name="android:navigationBarColor">@color/navy</item>
         <item name="android:windowBackground">@color/navy</item>
     </style>
+    <style name="MySimust.ToolbarTitle" parent="TextAppearance.Widget.AppCompat.Toolbar.Title">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/gold</item>
+    </style>
 </resources>

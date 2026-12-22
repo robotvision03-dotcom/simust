@@ -14,14 +14,16 @@
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
         app:popupTheme="@style/ThemeOverlay.AppCompat.Dark"
         app:title="@string/app_name"
-        app:titleTextColor="@color/gold">
+        app:titleTextAppearance="@style/MySimust.ToolbarTitle"
+        app:titleTextColor="@color/gold"
+        app:subtitleTextColor="@color/ink">
 
         <ImageView
             android:id="@+id/toolbarLogo"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:layout_gravity="start|center_vertical"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="8dp"
             android:contentDescription="@string/app_name"
             android:scaleType="fitCenter"
             android:src="@drawable/simust_logo" />
@@ -38,7 +40,7 @@
             android:layout_height="match_parent"
             android:fadeScrollbars="false"
             android:overScrollMode="ifContentScrolls"
-            android:scrollbars="vertical" />
+            android:scrollbars="horizontal|vertical" />
 
         <LinearLayout
             android:id="@+id/errorPanel"

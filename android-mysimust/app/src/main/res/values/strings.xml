@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">My SIMUST</string>
     <string name="title_main">My SIMUST</string>
+    <string name="account_menu">Account</string>
     <string name="settings_title">My SIMUST settings</string>
     <string name="display_label">Display for this phone or tablet</string>
     <string name="text_zoom_label">Text size</string>

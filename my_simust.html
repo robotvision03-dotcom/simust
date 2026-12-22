@@ -910,7 +910,7 @@
         }
         .player-results-main {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(2, 1fr);
             gap: 1px;
             background: var(--line);
         }
@@ -3236,19 +3236,66 @@
             text-size-adjust: 100%;
             height: auto !important;
             min-height: 100%;
-            overflow-x: hidden !important;
+            overflow-x: auto !important;
             overflow-y: auto !important;
             -webkit-overflow-scrolling: touch;
         }
         html.simust-android body {
             height: auto !important;
             min-height: 100%;
-            overflow-x: hidden !important;
+            overflow-x: auto !important;
             overflow-y: auto !important;
             -webkit-overflow-scrolling: touch;
             overscroll-behavior-y: auto;
-            touch-action: pan-y pinch-zoom;
+            touch-action: pan-x pan-y pinch-zoom;
         }
+        /* Compact Android chrome: logo + My SIMUST; account / lang / logout in ⋮ */
+        html.simust-android .portal-brand .wordmark { display: none !important; }
+        html.simust-android .portal-brand i {
+            font-style: normal; font-size: 0.92rem; font-weight: 800;
+            letter-spacing: 0.04em; color: var(--gold, #d6b34b);
+        }
+        html.simust-android .portal-login-header .portal-prototype,
+        html.simust-android .portal-topbar .portal-prototype { display: none !important; }
+        html.simust-android .mobile-portal-nav { display: none !important; }
+        html.simust-android .android-more-btn {
+            display: inline-flex !important; align-items: center; justify-content: center;
+            width: 40px; height: 40px; border: 0; border-radius: 8px;
+            background: transparent; color: #e8eef8; font-size: 22px; line-height: 1;
+            cursor: pointer;
+        }
+        html.simust-android .portal-topbar-actions {
+            display: none !important; position: absolute; top: calc(100% - 4px); right: 8px;
+            left: auto; z-index: 80; min-width: 210px; padding: 10px; gap: 10px;
+            flex-direction: column; align-items: stretch; flex-wrap: nowrap;
+            background: #0d1a2b; border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 12px; box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+            padding-inline-end: 10px !important;
+        }
+        html.simust-android .portal-topbar-actions.open { display: flex !important; }
+        html.simust-android .portal-topbar { position: relative; }
+        html.simust-android .portal-topbar-actions .logout-btn,
+        html.simust-android .portal-topbar-actions .portal-profile {
+            width: 100%; justify-content: flex-start;
+        }
+        html.simust-android .android-account-name {
+            display: block !important; color: #c5d3e6; font-size: 12px; font-weight: 700;
+            padding: 4px 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.08);
+            margin-bottom: 4px; word-break: break-word;
+        }
+        html.simust-android .portal-topbar-actions .lang-dropdown { width: 100%; }
+        html.simust-android .portal-topbar-actions .lang-dropdown-menu {
+            position: static; display: flex; flex-direction: column; gap: 2px;
+            min-width: 0; box-shadow: none; border: 0; background: transparent; padding: 0;
+        }
+        html.simust-android .player-results-main {
+            grid-template-columns: 1fr 1fr !important;
+        }
+        html.simust-android .player-results-grid {
+            grid-template-columns: 1fr !important;
+        }
+        .android-more-btn { display: none; }
+        .android-account-name { display: none; }
         html.simust-android .portal-login-shell,
         html.simust-android #login-shell {
             min-height: 100%;
@@ -3278,11 +3325,12 @@
         }
         html.simust-android .portal-shell,
         html.simust-android .portal-content {
-            overflow-x: hidden;
+            overflow-x: auto;
             overflow-y: auto;
             -webkit-overflow-scrolling: touch;
             height: auto;
             min-height: 0;
+            touch-action: pan-x pan-y pinch-zoom;
         }
         html.simust-android .auth-container input,
         html.simust-android .auth-container select,
@@ -3767,7 +3815,7 @@
 
         <!-- TOPBAR -->
         <header class="portal-topbar">
-            <a href="/dashboard" class="portal-brand" aria-label="SIMUST home">
+            <a href="/dashboard" class="portal-brand" aria-label="My SIMUST home">
                 <span class="wordmark">SIMUST <span>.</span></span>
                 <i>MY SIMUST</i>
             </a>
@@ -3775,7 +3823,9 @@
                 <b id="dashboard-role-label">PLAYER DASHBOARD</b>
                 <span id="dashboard-sub-label">Connected to your SIMUST data</span>
             </div>
-            <div style="display:flex;align-items:center;gap:14px;padding-inline-end:28px;flex-wrap:wrap;">
+            <button type="button" class="android-more-btn" id="android-more-btn" aria-label="Account menu" title="Account">⋮</button>
+            <div class="portal-topbar-actions" id="portal-topbar-actions" style="display:flex;align-items:center;gap:14px;padding-inline-end:28px;flex-wrap:wrap;">
+                <div class="android-account-name" id="android-account-name"></div>
                 <div class="lang-dropdown" id="dash-lang-switcher">
                     <button type="button" class="lang-dropdown-toggle" aria-haspopup="listbox" aria-expanded="false" title="Language" aria-label="Language">
                         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
@@ -3908,9 +3958,9 @@
                     <div class="portal-section-heading">
                         <div>
                             <p class="portal-kicker" data-i18n="latestTrainingDetails">LATEST TRAINING DETAILS</p>
-                            <h2 id="latest-session-date" data-i18n="mostRecentSession">Most recent session</h2>
+                            <h2 id="latest-session-date">Latest training progress</h2>
                         </div>
-                        <p id="latest-session-sub" data-i18n="latestSessionSub">Summary of your latest test session.</p>
+                        <p id="latest-session-sub" class="latest-session-sub" hidden></p>
                     </div>
                     <div id="results-summary-grid" class="player-results-grid">
                         <!-- populated by JavaScript -->
@@ -5492,6 +5542,38 @@
                 document.getElementById('content-back-btn')
             ];
             var logoutBtn = document.getElementById('logout-btn');
+            var androidMoreBtn = document.getElementById('android-more-btn');
+            var portalTopbarActions = document.getElementById('portal-topbar-actions');
+            var androidAccountName = document.getElementById('android-account-name');
+
+            function updateAndroidAccountChrome(user, view) {
+                if (!androidAccountName) return;
+                if (!user) {
+                    androidAccountName.textContent = '';
+                    return;
+                }
+                var role = String(view || user.role || 'player').toLowerCase();
+                var roleTag = role === 'coach'
+                    ? tt('coachRoleTag', 'COACH')
+                    : (role === 'manager' || role === 'admin'
+                        ? tt('managerRoleTag', 'MANAGER')
+                        : tt('playerRoleTag', 'PLAYER'));
+                var fullName = ((user.name || '') + ' ' + (user.surname || '')).trim();
+                androidAccountName.textContent = roleTag + ' · ' + (fullName || user.username || '');
+            }
+
+            if (androidMoreBtn && portalTopbarActions) {
+                androidMoreBtn.addEventListener('click', function(ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    portalTopbarActions.classList.toggle('open');
+                });
+                document.addEventListener('click', function(ev) {
+                    if (!portalTopbarActions.classList.contains('open')) return;
+                    if (portalTopbarActions.contains(ev.target) || androidMoreBtn.contains(ev.target)) return;
+                    portalTopbarActions.classList.remove('open');
+                });
+            }
 
             // Player dashboard elements
             var playerNameDisplay = document.getElementById('player-name-display');
@@ -5971,6 +6053,7 @@
                         dashboardRoleLabel.textContent = tt('managerDashboard', 'MANAGER DASHBOARD');
                         dashboardSubLabel.textContent = tt('academyOverview', 'Academy overview');
                     }
+                    updateAndroidAccountChrome(user, view);
                 }
             }
 
@@ -6440,15 +6523,13 @@
                         latestDate = isNaN(ld.getTime()) ? 'Live' : ld.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
                     }
                 }
-                latestSessionDate.textContent = useLiveForMetrics
-                    ? ('Live now · ' + sessionLevelLabel(liveSession))
-                    : (sessions.length > 0 ? ('Session on ' + latestDate + ' · ' + sessionLevelLabel(latestSession)) : 'No sessions yet');
-                latestSessionSub.textContent = useLiveForMetrics
-                    ? 'Updating from the training machine. Finished results replace this when the test is saved.'
-                    : (sessions.length > 1 ?
-                    'Comparing with previous session (' + previousDate + ')' :
-                    sessions.length === 1 ? 'Only one session available – no trend arrow shown.' :
-                    'Start training to see improvement.');
+                if (latestSessionDate) {
+                    latestSessionDate.textContent = 'Latest training progress';
+                }
+                if (latestSessionSub) {
+                    latestSessionSub.textContent = '';
+                    latestSessionSub.hidden = true;
+                }
 
                 function getArrow(current, previous, higherIsBetter) {
                     if (previous === undefined || previous === null || current === undefined || current === null)
@@ -6488,8 +6569,11 @@
                         latestDate = fallbackCount > 0
                             ? (fallbackCount + ' saved session' + (fallbackCount === 1 ? '' : 's'))
                             : latestDate;
-                        latestSessionDate.textContent = 'From training history · ' + sessionLevelLabel(latestSession);
-                        latestSessionSub.textContent = 'Full action breakdown will appear after the next synced session.';
+                        if (latestSessionDate) latestSessionDate.textContent = 'Latest training progress';
+                        if (latestSessionSub) {
+                            latestSessionSub.textContent = '';
+                            latestSessionSub.hidden = true;
+                        }
                     }
                 }
 
@@ -6555,10 +6639,17 @@
                     });
 
                     items.push({
-                        label: 'C / L / W / M',
-                        value: correct + ' / ' + late + ' / ' + wrong + ' / ' + miss,
-                        arrow: '',
-                        sub: '',
+                        label: 'C',
+                        value: String(correct),
+                        arrow: getArrow(correct, prev ? prev.correct : null, true),
+                        sub: 'Correct',
+                        highlight: ''
+                    });
+                    items.push({
+                        label: 'W',
+                        value: String(wrong),
+                        arrow: getArrow(wrong, prev ? prev.wrong : null, false),
+                        sub: 'Wrong',
                         highlight: ''
                     });
 

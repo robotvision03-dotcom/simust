@@ -111,7 +111,8 @@ class MainActivity : AppCompatActivity() {
         settings.userAgentString =
             settings.userAgentString + " MySIMUSTAndroid/" + Prefs.APP_VERSION
         webView.isVerticalScrollBarEnabled = true
-        webView.isHorizontalScrollBarEnabled = false
+        // Pinch-zoom must allow panning left/right as well as up/down.
+        webView.isHorizontalScrollBarEnabled = true
         webView.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         webView.isNestedScrollingEnabled = true
         webView.setOnLongClickListener { false }
@@ -294,26 +295,6 @@ class MainActivity : AppCompatActivity() {
                 loadGui()
                 true
             }
-            R.id.action_login -> {
-                Prefs.setStartPath(this, Prefs.PATH_LOGIN)
-                loadGui(Prefs.urlForPath(this, Prefs.PATH_LOGIN))
-                true
-            }
-            R.id.action_dashboard -> {
-                Prefs.setStartPath(this, Prefs.PATH_DASHBOARD)
-                loadGui(Prefs.urlForPath(this, Prefs.PATH_DASHBOARD))
-                true
-            }
-            R.id.action_operator -> {
-                Prefs.setStartPath(this, Prefs.PATH_OPERATOR)
-                loadGui(Prefs.urlForPath(this, Prefs.PATH_OPERATOR))
-                true
-            }
-            R.id.action_register -> {
-                Prefs.setStartPath(this, Prefs.PATH_REGISTER)
-                loadGui(Prefs.urlForPath(this, Prefs.PATH_REGISTER))
-                true
-            }
             R.id.action_settings -> {
                 openSettings()
                 true
@@ -357,7 +338,7 @@ class MainActivity : AppCompatActivity() {
                 if (!s) {
                   s = document.createElement('style');
                   s.id = 'simust-android-scroll-fix';
-                  s.textContent = 'html,body{height:auto!important;min-height:100%;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;}#login-shell,.portal-login-shell,.portal-login-intro,.auth-container,#register-form{height:auto!important;max-height:none!important;overflow:visible!important;min-height:0!important;}';
+                  s.textContent = 'html,body{height:auto!important;min-height:100%;overflow-x:auto!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;touch-action:pan-x pan-y pinch-zoom!important;}#login-shell,.portal-login-shell,.portal-login-intro,.auth-container,#register-form{height:auto!important;max-height:none!important;overflow:visible!important;min-height:0!important;}';
                   document.head.appendChild(s);
                 }
               } catch (e) {}
@@ -368,44 +349,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshSubtitle() {
-        if (!NetworkStatus.isOnline(this)) {
-            runOnUiThread { supportActionBar?.subtitle = getString(R.string.subtitle_no_network) }
-            return
-        }
-        val transport = NetworkStatus.transportLabel(this)
-        Thread {
-            try {
-                val host = Prefs.getPublicHost(this)
-                val ok = pingHost(host + "/login") || pingHost(host + "/")
-                runOnUiThread {
-                    supportActionBar?.subtitle = if (ok) {
-                        getString(R.string.subtitle_online, transport)
-                    } else {
-                        getString(R.string.subtitle_host_unreachable, transport)
-                    }
-                }
-            } catch (_: Exception) {
-                runOnUiThread {
-                    supportActionBar?.subtitle =
-                        getString(R.string.subtitle_host_unreachable, transport)
-                }
-            }
-        }.start()
-    }
-
-    private fun pingHost(url: String): Boolean {
-        return try {
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 4000
-            conn.readTimeout = 4000
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Cache-Control", "no-cache")
-            val code = conn.responseCode
-            conn.disconnect()
-            code in 200..399
-        } catch (_: Exception) {
-            false
-        }
+        // Status is not shown as SIM / Lab text — logo + My SIMUST title only.
+        runOnUiThread { supportActionBar?.subtitle = null }
     }
 
     private fun loadGui(forcedUrl: String? = null) {
@@ -413,6 +358,7 @@ class MainActivity : AppCompatActivity() {
         val url = forcedUrl ?: Prefs.getLaunchUrl(this)
         lastUrl = url
         supportActionBar?.title = getString(R.string.title_main)
+        supportActionBar?.subtitle = null
         applyTextZoom()
         webView.clearCache(true)
         webView.loadUrl(url)
