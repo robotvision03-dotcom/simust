@@ -14,8 +14,22 @@
     return String(sec);
   }
 
+  function assetUrl(src) {
+    var path = String(src || "");
+    if (!path) return path;
+    if (/^https?:\/\//i.test(path)) return path;
+    var origin = "";
+    try {
+      origin = String(window.SIMUST_ASSET_BASE || location.origin || "").replace(/\/$/, "");
+    } catch (e0) {}
+    if (path.charAt(0) === "/" && origin && /^https?:\/\//i.test(origin)) {
+      return origin + path;
+    }
+    return path;
+  }
+
   function img(src, alt) {
-    return { src: src, alt: alt || "" };
+    return { src: assetUrl(src), alt: alt || "" };
   }
 
   var ENTRY_TIMING = [
@@ -72,8 +86,7 @@
       },
       {
         type: "iframe",
-        src: ((typeof location !== "undefined" && location.origin) ? location.origin : "") +
-          "/docs/players-scenarios" + hash,
+        src: assetUrl("/docs/players-scenarios" + hash),
         title: title || "Players formations",
         height: "78vh",
         referrerPolicy: "no-referrer-when-downgrade",

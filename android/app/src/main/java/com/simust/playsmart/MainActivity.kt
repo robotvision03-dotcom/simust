@@ -19,9 +19,12 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.net.HttpURLConnection
+import java.net.URL
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -152,6 +155,34 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 return false
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? {
+                val target = request?.url?.toString() ?: return null
+                if (!target.contains("/static/") && !target.contains("/docs/")) return null
+                return try {
+                    val conn = (URL(target).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 12000
+                        readTimeout = 20000
+                        setRequestProperty("Accept", "*/*")
+                    }
+                    val code = conn.responseCode
+                    if (code !in 200..299) return null
+                    val mime = conn.contentType?.substringBefore(";")?.trim().orEmpty()
+                        .ifBlank { guessMime(target) }
+                    val encoding = if (mime.startsWith("image/") || mime.startsWith("video/")) {
+                        null
+                    } else {
+                        conn.contentEncoding ?: "utf-8"
+                    }
+                    WebResourceResponse(mime, encoding, conn.inputStream)
+                } catch (_: Exception) {
+                    null
+                }
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -341,6 +372,11 @@ class MainActivity : AppCompatActivity() {
               try {
                 document.documentElement.classList.add('simust-android');
                 if (document.body) document.body.classList.add('simust-android');
+                try {
+                  var host = (location.origin && location.origin.indexOf('http') === 0) ? location.origin : '';
+                  if (!host && window.SIMUST_ASSET_BASE) host = String(window.SIMUST_ASSET_BASE);
+                  window.SIMUST_ASSET_BASE = host;
+                } catch (e0) {}
                 var s = document.getElementById('simust-android-scroll-fix');
                 if (!s) {
                   s = document.createElement('style');
@@ -388,7 +424,12 @@ class MainActivity : AppCompatActivity() {
                 Prefs.getPublicHost(this)
             }.trimEnd('/') + "/"
             try {
-                val html = assets.open("operator.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                var html = assets.open("operator.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val origin = baseHost.trimEnd('/')
+                html = html.replace(
+                    "<head>",
+                    "<head><script>window.SIMUST_ASSET_BASE='$origin';</script>",
+                )
                 webView.loadDataWithBaseURL(baseHost, html, "text/html", "UTF-8", url)
                 return
             } catch (_: Exception) {
@@ -396,5 +437,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.loadUrl(url)
+    }
+
+    private fun guessMime(url: String): String {
+        val path = url.substringBefore("?").lowercase()
+        return when {
+            path.endsWith(".png") -> "image/png"
+            path.endsWith(".jpg") || path.endsWith(".jpeg") -> "image/jpeg"
+            path.endsWith(".gif") -> "image/gif"
+            path.endsWith(".webp") -> "image/webp"
+            path.endsWith(".svg") -> "image/svg+xml"
+            path.endsWith(".css") -> "text/css"
+            path.endsWith(".js") -> "application/javascript"
+            path.endsWith(".mp4") -> "video/mp4"
+            path.endsWith(".json") -> "application/json"
+            path.endsWith(".html") || path.contains("/docs/") -> "text/html"
+            else -> "application/octet-stream"
+        }
     }
 }

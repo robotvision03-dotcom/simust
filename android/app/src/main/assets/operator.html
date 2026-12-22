@@ -253,7 +253,7 @@
         .teammate-time-input::-webkit-outer-spin-button,
         .teammate-time-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         .teammate-time-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
-        .toast { position: fixed; bottom: 24px; inset-inline-end: 24px; background: var(--portal-panel); border-inline-start: 4px solid var(--gold); padding: 14px 24px; border-radius: 8px; z-index: 1100; box-shadow: 0 10px 40px rgba(0,0,0,0.6); animation: slideIn 0.3s ease; border: 1px solid var(--line); color: var(--ink); }
+        .toast { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); inset-inline-end: 24px; background: var(--portal-panel); border-inline-start: 4px solid var(--gold); padding: 14px 24px; border-radius: 8px; z-index: 1100; box-shadow: 0 10px 40px rgba(0,0,0,0.6); animation: slideIn 0.3s ease; border: 1px solid var(--line); color: var(--ink); }
         @keyframes slideIn { from { transform: translateX(100%); opacity:0; } to { transform: translateX(0); opacity:1; } }
         .loading-spinner { display: inline-block; width: 28px; height: 28px; border: 3px solid var(--gold); border-radius: 50%; border-top-color: transparent; animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
@@ -855,7 +855,7 @@
             padding-inline: 4px;
         }
         html.simust-android .table-wrap { -webkit-overflow-scrolling: touch; }
-        html.simust-android .toast { inset-inline-end: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 24px); }
+        html.simust-android .toast { inset-inline-end: 12px; top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; max-width: calc(100vw - 24px); }
         @media (orientation: landscape) {
             html.simust-android .simust-body { padding: 8px 12px; }
             html.simust-android .btn-realtime { min-width: 0; width: 100%; max-width: 100%; }
@@ -966,7 +966,7 @@
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.2/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="/static/i18n.js?v=20260916a"></script>
-    <script src="/static/coach_guide.js?v=20261222a"></script>
+    <script src="/static/coach_guide.js?v=20261222b"></script>
 
     <script>
         // Replace all optional chaining (?.) with safe checks to avoid syntax errors
@@ -1565,7 +1565,18 @@
                 return sub ? ("Foundation · " + sub) : "Foundation";
             }
             // Wall / remote badge: always C#.T# (never raw S0.T / S1.T).
-            var component = formatComponentLabel(levelId || (level + "/" + sub), sub);
+            var fullId = (levelId && String(levelId).indexOf("/") !== -1)
+                ? String(levelId)
+                : (level + (sub ? ("/" + sub) : ""));
+            var component = formatComponentLabel(fullId, sub);
+            var setLabel = "";
+            try {
+                var setInfo = (typeof contentSetForLevel === "function")
+                    ? contentSetForLevel(fullId)
+                    : null;
+                if (setInfo && setInfo.label) setLabel = String(setInfo.label);
+            } catch (eSet) {}
+            if (band && setLabel && component) return band + " · " + setLabel + " · " + component;
             if (band && component) return band + " · " + component;
             return band || component || level;
         };
@@ -5812,6 +5823,10 @@
                 A: { level: "", subdirectory: "" },
                 B: { level: "", subdirectory: "" }
             });
+            var playLockedFieldLevelsRef = useRef({
+                A: { level: "", subdirectory: "" },
+                B: { level: "", subdirectory: "" }
+            });
             var instagramLiveState = useState(false);
             var instagramLive = instagramLiveState[0];
             var setInstagramLive = instagramLiveState[1];
@@ -7884,6 +7899,9 @@
                     var levelPatch = {};
                     levelPatch[fid] = { level: level || "", subdirectory: sub || "" };
                     mergeLiveFieldLevels(levelPatch);
+                    var lockedJoin = Object.assign({}, playLockedFieldLevelsRef.current || {});
+                    lockedJoin[fid] = { level: level || "", subdirectory: sub || "" };
+                    playLockedFieldLevelsRef.current = lockedJoin;
                     showToast("Field " + fid + " started. The other field keeps playing.", "success");
                 }).catch(function(e) {
                     var detail = (e.response && e.response.data && e.response.data.detail)
@@ -8135,6 +8153,10 @@
                         : { level: "", subdirectory: "" }
                 };
                 liveFieldLevelsRef.current = startLevels;
+                playLockedFieldLevelsRef.current = {
+                    A: Object.assign({}, startLevels.A),
+                    B: Object.assign({}, startLevels.B)
+                };
                 setLiveFieldLevels(startLevels);
                 pausedFieldsRef.current = { A: false, B: false };
                 setPausedFields({ A: false, B: false });
@@ -9713,7 +9735,7 @@
                     pb.state === "playing" || pb.state === "starting" || pb.state === "loading" ||
                     pb.state === "paused" || pb.state === "level_card" || pb.state === "intro" ||
                     pb.state === "opening" || pb.state === "playing_final" || pb.state === "final" ||
-                    pb.state === "wait_final"
+                    pb.state === "wait_final" || pb.state === "playing_results"
                 ));
                 ["A", "B"].forEach(function(fid) {
                     var slot = src[fid] || {};
@@ -9722,11 +9744,21 @@
                     var prev = (liveFieldLevelsRef.current && liveFieldLevelsRef.current[fid]) || {};
                     var prevLvl = String(prev.level || "").trim();
                     var prevSub = String(prev.subdirectory || "").trim();
+                    var locked = (playLockedFieldLevelsRef.current && playLockedFieldLevelsRef.current[fid]) || {};
+                    var lockLvl = String(locked.level || "").trim();
+                    var lockSub = String(locked.subdirectory || "").trim();
+                    // Play click stamp wins for the whole live session, even if
+                    // status later reports CURRENT DEVELOPMENT LEVEL (World Class C2.T1).
+                    if ((run[fid] || busy) && lockLvl) {
+                        next[fid] = { level: lockLvl, subdirectory: lockSub };
+                        return;
+                    }
                     if (lvl || sub) {
-                        // Keep the level stamped at Play while live. Do not flip the
-                        // badge to CURRENT DEVELOPMENT LEVEL from a mid-session stamp.
-                        if ((run[fid] || busy) && prevLvl && lvl && prevLvl !== lvl) {
-                            next[fid] = { level: prevLvl, subdirectory: prevSub || sub };
+                        if ((run[fid] || busy) && prevLvl) {
+                            next[fid] = {
+                                level: prevLvl,
+                                subdirectory: prevSub || sub
+                            };
                             return;
                         }
                         next[fid] = { level: lvl, subdirectory: sub };
@@ -9746,8 +9778,18 @@
                 });
                 if (fid === "A" || fid === "B") {
                     next[fid] = { level: "", subdirectory: "" };
+                    var lockedClear = Object.assign({}, playLockedFieldLevelsRef.current || {
+                        A: { level: "", subdirectory: "" },
+                        B: { level: "", subdirectory: "" }
+                    });
+                    lockedClear[fid] = { level: "", subdirectory: "" };
+                    playLockedFieldLevelsRef.current = lockedClear;
                 } else {
                     next = { A: { level: "", subdirectory: "" }, B: { level: "", subdirectory: "" } };
+                    playLockedFieldLevelsRef.current = {
+                        A: { level: "", subdirectory: "" },
+                        B: { level: "", subdirectory: "" }
+                    };
                 }
                 liveFieldLevelsRef.current = next;
                 setLiveFieldLevels(next);
@@ -9848,11 +9890,17 @@
                     ? "Starting…"
                     : (fieldRunning ? t("playing") : t("realtimePlay"));
                 var liveSlot = (liveFieldLevels && liveFieldLevels[fid]) || {};
+                var lockSlot = (playLockedFieldLevelsRef.current && playLockedFieldLevelsRef.current[fid]) || {};
+                // Badge = Play stamp for this field. Never CURRENT DEVELOPMENT LEVEL.
+                var playLevelId = String(lockSlot.level || liveSlot.level || level || "").trim();
+                var playSub = String(
+                    lockSlot.subdirectory
+                    || liveSlot.subdirectory
+                    || (isB ? selectedSubdirectoryB : selectedSubdirectory)
+                    || ""
+                ).trim();
                 var liveLabel = fieldRunning
-                    ? formatLiveLevelLabel(
-                        liveSlot.level || level || "",
-                        liveSlot.subdirectory || (isB ? selectedSubdirectoryB : selectedSubdirectory) || ""
-                    )
+                    ? formatLiveLevelLabel(playLevelId, playSub)
                     : "";
                 // Always show the player's real unlock state. Staff password may
                 // still start a locked test, but a new player must not look fully open.

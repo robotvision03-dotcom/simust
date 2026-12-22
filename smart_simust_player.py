@@ -12027,15 +12027,23 @@ class ImageActionCanvas(QtWidgets.QWidget):
             for group in groups:
                 cap = group["cap"]
                 ok, frame = cap.read()
+                frames_shown = int(group.get("frames_shown") or 0)
                 if not ok or frame is None:
-                    # One retry from the start — first OpenCV read after open is
-                    # flaky for large celebration mp4s; loop=False used to drop
-                    # the whole clip and leave Field A/B walls blank.
-                    try:
-                        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                        ok, frame = cap.read()
-                    except Exception:
-                        ok, frame = False, None
+                    # First OpenCV read after open can fail on large coach mp4s.
+                    # After any real frame, EOF must NOT rewind — that looped
+                    # Numbers/C2.T4 finals. Play once, then drop to the logo.
+                    if frames_shown <= 0:
+                        try:
+                            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                            ok, frame = cap.read()
+                        except Exception:
+                            ok, frame = False, None
+                    elif group.get("loop"):
+                        try:
+                            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                            ok, frame = cap.read()
+                        except Exception:
+                            ok, frame = False, None
                 if not ok or frame is None:
                     if group.get("full_band") or group.get("loop") is False:
                         # One-shot coach/clip finished — drop it so the logo
@@ -12060,6 +12068,7 @@ class ImageActionCanvas(QtWidgets.QWidget):
                         continue
                     kept.append(group)
                     continue
+                group["frames_shown"] = frames_shown + 1
                 kept.append(group)
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 h, w = rgb.shape[:2]

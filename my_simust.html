@@ -3252,9 +3252,10 @@
         /* Compact Android chrome: logo + My SIMUST; account / lang / logout in ⋮ */
         html.simust-android .portal-brand .wordmark { display: none !important; }
         html.simust-android .portal-brand i {
-            font-style: normal; font-size: 0.92rem; font-weight: 800;
-            letter-spacing: 0.04em; color: var(--gold, #d6b34b);
+            display: inline !important; font-style: normal; font-size: 0.92rem; font-weight: 800;
+            letter-spacing: 0.04em; color: var(--gold, #d6b34b); border: 0; padding: 0;
         }
+        html.simust-android .portal-brand { min-height: 40px; display: flex; align-items: center; }
         html.simust-android .portal-login-header .portal-prototype,
         html.simust-android .portal-topbar .portal-prototype { display: none !important; }
         html.simust-android .mobile-portal-nav { display: none !important; }
@@ -3262,7 +3263,27 @@
             display: inline-flex !important; align-items: center; justify-content: center;
             width: 40px; height: 40px; border: 0; border-radius: 8px;
             background: transparent; color: #e8eef8; font-size: 22px; line-height: 1;
-            cursor: pointer;
+            cursor: pointer; position: absolute; top: calc(4px + env(safe-area-inset-top, 0px));
+            inset-inline-end: 8px; z-index: 90;
+        }
+        html.simust-android .portal-topbar {
+            display: flex !important; align-items: center; justify-content: flex-start;
+            height: auto !important; min-height: 52px;
+            padding: calc(6px + env(safe-area-inset-top, 0px)) 52px 8px 12px;
+        }
+        html.simust-android .portal-brand { align-self: center; }
+        html.simust-android .trend-chart-wrap,
+        html.simust-android .trend-single-chart {
+            min-height: 280px !important; height: auto;
+        }
+        html.simust-android #trendChartCombined,
+        html.simust-android .trend-single-chart canvas {
+            display: block !important; width: 100% !important;
+            height: 280px !important; max-height: none !important;
+        }
+        html.simust-android .simust-toast {
+            top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+            bottom: auto !important;
         }
         html.simust-android .portal-topbar-actions {
             display: none !important; position: absolute; top: calc(100% - 4px); right: 8px;
@@ -3993,7 +4014,9 @@
                         <p data-i18n="trendNavHint">Each point represents a session. Use the buttons below to navigate.</p>
                     </div>
                     <div class="trend-single-chart">
-                        <canvas id="trendChartCombined" style="max-height:280px;"></canvas>
+                        <div class="trend-chart-wrap" style="position:relative;width:100%;min-height:240px;height:280px;">
+                            <canvas id="trendChartCombined" style="width:100%;height:280px;max-height:280px;display:block;"></canvas>
+                        </div>
                     </div>
                     <div class="trend-pagination">
                         <button id="trend-prev-btn" disabled data-i18n="trendPrev">← Previous</button>
@@ -5674,6 +5697,19 @@
                 }
                 return headers;
             }
+            function apiFetch(url, opts) {
+                opts = opts || {};
+                if (!sessionToken) {
+                    try {
+                        sessionToken = sessionStorage.getItem(SESSION_TOKEN_KEY)
+                            || localStorage.getItem(SESSION_TOKEN_KEY)
+                            || '';
+                    } catch (eTok) {}
+                }
+                var next = Object.assign({ credentials: 'include', cache: 'no-store' }, opts);
+                next.headers = apiHeaders(opts.headers);
+                return fetch(url, next);
+            }
 
             function portalPageFromLocation() {
                 var path = (location.pathname || '').replace(/\/+$/, '') || '/';
@@ -5732,10 +5768,14 @@
             function saveSessionUser(user, token) {
                 try {
                     var slim = sessionSnapshot(user);
-                    if (slim) sessionStorage.setItem(SESSION_KEY, JSON.stringify(slim));
+                    if (slim) {
+                        sessionStorage.setItem(SESSION_KEY, JSON.stringify(slim));
+                        try { localStorage.setItem(SESSION_KEY, JSON.stringify(slim)); } catch (e1) {}
+                    }
                     if (token) {
                         sessionToken = token;
                         sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+                        try { localStorage.setItem(SESSION_TOKEN_KEY, token); } catch (e2) {}
                     }
                 } catch (_) {}
             }
@@ -5813,14 +5853,20 @@
                 try {
                     sessionStorage.removeItem(SESSION_KEY);
                     sessionStorage.removeItem(SESSION_TOKEN_KEY);
+                    try {
+                        localStorage.removeItem(SESSION_KEY);
+                        localStorage.removeItem(SESSION_TOKEN_KEY);
+                    } catch (e3) {}
                 } catch (_) {}
                 sessionToken = '';
             }
 
             function readSessionUser() {
                 try {
-                    sessionToken = sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
-                    var saved = sessionStorage.getItem(SESSION_KEY);
+                    sessionToken = sessionStorage.getItem(SESSION_TOKEN_KEY)
+                        || (function() { try { return localStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch (e4) { return ''; } })();
+                    var saved = sessionStorage.getItem(SESSION_KEY)
+                        || (function() { try { return localStorage.getItem(SESSION_KEY); } catch (e5) { return null; } })();
                     if (!saved) return null;
                     var user = JSON.parse(saved);
                     return (user && user.username) ? user : null;
@@ -6121,7 +6167,7 @@
             // ----- fetch players from backend -----
             async function fetchPlayers() {
                 try {
-                    var resp = await fetch(API_BASE + '/get-players', { headers: apiHeaders() });
+                    var resp = await apiFetch(API_BASE + '/get-players');
                     if (!resp.ok) throw new Error('Failed to fetch players');
                     var data = await resp.json();
                     allPlayers = data.players || [];
@@ -6202,12 +6248,29 @@
                 searchModal.style.display = 'none';
                 var sessions = [];
                 try {
-                    var resp = await fetch(API_BASE + '/get-player-reports/' + player.id, { headers: apiHeaders() });
+                    var resp = await apiFetch(API_BASE + '/get-player-reports/' + encodeURIComponent(player.id));
                     if (!resp.ok) throw new Error('Failed to load player data');
                     var data = await resp.json();
                     sessions = data.sessions || [];
+                    if ((!sessions || !sessions.length) && (parseInt(player.sessionCount, 10) > 0 || parseFloat(player.avgAe || 0) > 0)) {
+                        var retry = await apiFetch(API_BASE + '/get-player-reports/' + encodeURIComponent(player.id));
+                        if (retry.ok) {
+                            var retryData = await retry.json();
+                            sessions = retryData.sessions || sessions;
+                        }
+                    }
                 } catch (e) {
                     console.error('Error loading player sessions:', e);
+                    try {
+                        var retry2 = await apiFetch(API_BASE + '/get-player-reports/' + encodeURIComponent(player.id));
+                        if (retry2.ok) {
+                            var retryData2 = await retry2.json();
+                            sessions = retryData2.sessions || [];
+                        }
+                    } catch (eRetry) {}
+                    if ((!sessions || !sessions.length) && typeof showToast === 'function') {
+                        showToast('Could not load session results. Pull to refresh or sign in again.', 'error');
+                    }
                 }
                 renderEnhancedPlayerDashboard(player, sessions);
                 if (player.progress) {
@@ -6901,6 +6964,12 @@
                 }
 
                 var ctx2 = canvas.getContext('2d');
+                try {
+                    canvas.style.width = '100%';
+                    canvas.style.height = '280px';
+                    canvas.width = Math.max(280, canvas.parentElement ? canvas.parentElement.clientWidth : 320);
+                    canvas.height = 280;
+                } catch (eCanvas) {}
                 trendChartCombined = new Chart(ctx2, {
                     type: 'line',
                     data: {
@@ -7014,6 +7083,10 @@
                         }
                     }
                 });
+                try { trendChartCombined.resize(); } catch (eResize) {}
+                setTimeout(function() {
+                    try { if (trendChartCombined) trendChartCombined.resize(); } catch (eResize2) {}
+                }, 120);
             }
 
             // Pagination event listeners
@@ -7061,9 +7134,9 @@
                 var toast = document.createElement('div');
                 toast.className = 'simust-toast';
                 toast.style.cssText =
-                    'position:fixed;bottom:24px;inset-inline-end:24px;background:#0b192d;border-inline-start:4px solid ' + (type ===
+                    'position:fixed;top:calc(12px + env(safe-area-inset-top, 0px));inset-inline-end:16px;bottom:auto;background:#0b192d;border-inline-start:4px solid ' + (type ===
                         'error' ? '#dc2626' : '#4ade80') +
-                    ';padding:14px 24px;border-radius:14px;z-index:1100;box-shadow:0 10px 40px rgba(0,0,0,0.6);border:1px solid rgba(255,193,7,0.15);color:#f5f8fb;font-size:14px;';
+                    ';padding:14px 24px;border-radius:14px;z-index:1100;box-shadow:0 10px 40px rgba(0,0,0,0.6);border:1px solid rgba(255,193,7,0.15);color:#f5f8fb;font-size:14px;max-width:calc(100vw - 32px);';
                 toast.textContent = msg;
                 document.body.appendChild(toast);
                 if (toastTimer) clearTimeout(toastTimer);
@@ -7226,6 +7299,8 @@
                 try {
                     var resp = await fetch(API_BASE + '/login', {
                         method: 'POST',
+                        credentials: 'include',
+                        cache: 'no-store',
                         headers: apiHeaders(),
                         body: JSON.stringify({ username: username, password: password })
                     });
@@ -7313,7 +7388,7 @@
                     var until = new Date();
                     until.setDate(until.getDate() + 90);
                     var to = ymdLocal(until);
-                    var resResp = await fetch(API_BASE + '/reservations?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), { headers: apiHeaders() });
+                    var resResp = await apiFetch(API_BASE + '/reservations?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
                     if (resResp.ok) {
                         var resData = await resResp.json();
                         var now = new Date();
@@ -7606,7 +7681,7 @@
                     for (var ti = 0; ti < teamPlayers.length; ti++) {
                         var tp = teamPlayers[ti];
                         try {
-                            var tr = await fetch(API_BASE + '/get-player-reports/' + encodeURIComponent(tp.id), { headers: apiHeaders() });
+                            var tr = await apiFetch(API_BASE + '/get-player-reports/' + encodeURIComponent(tp.id));
                             if (!tr.ok) continue;
                             var td = await tr.json();
                             (td.sessions || []).forEach(function(s) {
@@ -8438,7 +8513,7 @@
                 var end = new Date(reservationWeekStart.getFullYear(), reservationWeekStart.getMonth(), reservationWeekStart.getDate() + 6);
                 var to = ymdLocal(end);
                 try {
-                    var resp = await fetch(API_BASE + '/reservations?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), { headers: apiHeaders() });
+                    var resp = await apiFetch(API_BASE + '/reservations?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
                     if (!resp.ok) throw new Error('Failed to load reservations');
                     var data = await resp.json();
                     reservationBookings = data.reservations || [];
@@ -8707,7 +8782,7 @@
                         if (currentUser.role === 'player' && selectedPlayerId) {
                             // Operator lock/unlock must refresh CURRENT DEVELOPMENT LEVEL live.
                             // Renames from remote Manage Players must refresh the greeting too.
-                            var playersResp = await fetch(API_BASE + '/get-players', { headers: apiHeaders() });
+                            var playersResp = await apiFetch(API_BASE + '/get-players');
                             var selfPlayer = null;
                             if (playersResp.ok) {
                                 var playersData = await playersResp.json();
@@ -8728,7 +8803,7 @@
                                     }
                                 }
                             }
-                            var reportResp = await fetch(API_BASE + '/get-player-reports/' + encodeURIComponent(selectedPlayerId), { headers: apiHeaders() });
+                            var reportResp = await apiFetch(API_BASE + '/get-player-reports/' + encodeURIComponent(selectedPlayerId));
                             if (reportResp.ok) {
                                 var reportData = await reportResp.json();
                                 var incoming = reportData.sessions || [];
@@ -8748,7 +8823,7 @@
                         }
                         // Staff: light player-list refresh only. Never re-run loadCoachData/loadManagerData
                         // on a short timer — that redraws charts and freezes phones/tablets.
-                        var resp = await fetch(API_BASE + '/get-players', { headers: apiHeaders() });
+                        var resp = await apiFetch(API_BASE + '/get-players');
                         if (resp.ok) {
                             var data = await resp.json();
                             allPlayers = data.players || [];

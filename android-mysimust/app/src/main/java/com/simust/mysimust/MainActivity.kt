@@ -324,7 +324,7 @@ class MainActivity : AppCompatActivity() {
                 if (!s) {
                   s = document.createElement('style');
                   s.id = 'simust-android-scroll-fix';
-                  s.textContent = 'html,body{height:auto!important;min-height:100%;overflow-x:auto!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;touch-action:pan-x pan-y pinch-zoom!important;}#login-shell,.portal-login-shell,.portal-login-intro,.auth-container,#register-form{height:auto!important;max-height:none!important;overflow:visible!important;min-height:0!important;}';
+                  s.textContent = 'html,body{height:auto!important;min-height:100%;overflow-x:auto!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;touch-action:pan-x pan-y pinch-zoom!important;}#login-shell,.portal-login-shell,.portal-login-intro,.auth-container,#register-form{height:auto!important;max-height:none!important;overflow:visible!important;min-height:0!important;}html.simust-android .android-more-btn{position:absolute!important;top:calc(4px + env(safe-area-inset-top,0px))!important;inset-inline-end:8px!important;z-index:90!important;}html.simust-android .portal-brand i{display:inline!important;}html.simust-android .trend-chart-wrap,html.simust-android .trend-single-chart{min-height:280px!important;}html.simust-android #trendChartCombined,html.simust-android .trend-single-chart canvas{display:block!important;width:100%!important;height:280px!important;max-height:none!important;}html.simust-android .simust-toast{top:calc(10px + env(safe-area-inset-top,0px))!important;bottom:auto!important;}';
                   document.head.appendChild(s);
                 }
               } catch (e) {}

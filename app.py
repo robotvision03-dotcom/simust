@@ -116,8 +116,20 @@ async def guard_lab_only_on_public_host(request: Request, call_next):
         )
     response = await call_next(request)
     if PUBLIC_MODE:
-        for key, value in public_security_headers().items():
+        headers = dict(public_security_headers())
+        path = str(request.url.path or "")
+        ua = str(request.headers.get("user-agent") or "")
+        # Bundled Android operator HTML is loaded with loadDataWithBaseURL, so
+        # the Docs iframe is often not treated as SAMEORIGIN and images vanish.
+        if path.startswith("/docs") or "SIMUSTAndroid" in ua:
+            headers.pop("X-Frame-Options", None)
+            csp = str(headers.get("Content-Security-Policy") or "")
+            if "frame-ancestors" not in csp:
+                headers["Content-Security-Policy"] = (csp + "; frame-ancestors *").strip("; ")
+        for key, value in headers.items():
             response.headers.setdefault(key, value)
+        if path.startswith("/docs") or "SIMUSTAndroid" in ua:
+            response.headers.pop("X-Frame-Options", None)
     return response
 
 os.makedirs("static", exist_ok=True)
@@ -11826,6 +11838,10 @@ async def get_player_reports(player_id: str, request: Request):
                     total = int(entry.get("total_actions") or session_data.get("total_actions") or 0)
                 except (TypeError, ValueError):
                     total = 0
+            if total > 0:
+                session_data["total_actions"] = total
+                if not stats.get("correct") and entry.get("correct") not in (None, ""):
+                    stats["correct"] = entry.get("correct")
             if total > 0 and not float(stats.get("aac") or 0):
                 stats["aac"] = (
                     (int(stats.get("correct") or 0) + int(stats.get("late") or 0))
