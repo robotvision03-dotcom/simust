@@ -6248,9 +6248,9 @@
                         localStorage.setItem("simust_players", JSON.stringify(merged));
                         // Keep empty until the operator searches/selects. Never auto-pick
                         // merged[0] (that was jumping back to a default like "Omid Omid").
-                        // When unlock/level-up changes progress, snap Field A+B level
-                        // UI to CURRENT DEVELOPMENT LEVEL at the same time (one stamp
-                        // for operator + My SIMUST — no S1.T5 vs S2.T2 split).
+                        // Background get-players must NOT snap the level picker to CURRENT
+                        // DEVELOPMENT LEVEL — operator may be on any unlocked sublevel.
+                        // Explicit Unlock/Lock buttons still follow via followCurrent.
                         var applyLoadedProgress = function(pid, updater) {
                             if (!pid) return;
                             var player = merged.find(function(p) { return p.id === pid; });
@@ -6265,13 +6265,9 @@
                                 }
                             }
                             var sig = progressSignature(player.progress);
-                            var prev = progressSigRef.current[pid];
                             progressSigRef.current[pid] = sig;
-                            // Never snap the operator's level picker during live A/B play.
-                            // Only follow current_level when unlock/progress actually changed.
-                            updater(player, {
-                                followCurrent: (!!prev && prev !== sig)
-                            });
+                            // Soft-preserve: keep the operator's selected unlocked level.
+                            updater(player, { followCurrent: false });
                         };
                         applyLoadedProgress(selectedPlayerIdRef.current, updateProgressForPlayer);
                         applyLoadedProgress(selectedPlayerBIdRef.current, updateProgressForPlayerB);
@@ -6305,10 +6301,8 @@
                                 if (!pid) return;
                                 var p2 = updated.find(function(p) { return p.id === pid; });
                                 if (!p2) return;
-                                var sig = progressSignature(p2.progress);
-                                var prev = progressSigRef.current[pid];
-                                progressSigRef.current[pid] = sig;
-                                updater(p2, { followCurrent: !!prev && prev !== sig });
+                                progressSigRef.current[pid] = progressSignature(p2.progress);
+                                updater(p2, { followCurrent: false });
                             };
                             applyLocalProgress(selectedPlayerIdRef.current, updateProgressForPlayer);
                             applyLocalProgress(selectedPlayerBIdRef.current, updateProgressForPlayerB);
@@ -7006,7 +7000,11 @@
             };
 
             // ----- UNLOCK / LOCK LEVEL (FIXED: immediate UI update) -----
-            var applyLocalUnlock = function(playerId, levelId, refreshA, refreshB) {
+            var applyLocalUnlock = function(playerId, levelId, refreshA, refreshB, options) {
+                options = options || {};
+                // keepSelection: Play/join unlocks a sublevel but must not jump the
+                // picker to the highest unlocked CURRENT DEVELOPMENT LEVEL.
+                var keepSelection = !!options.keepSelection;
                 var playlist = null;
                 if (typeof levelId === 'string' && levelId.indexOf('L00-Foundation/') === 0) {
                     playlist = levelId.split('/')[1];
@@ -7070,8 +7068,10 @@
                 if (updatedPlayer) {
                     progressSigRef.current[playerId] = progressSignature(updatedPlayer.progress);
                 }
-                if (updatedPlayer && refreshA) updateProgressForPlayer(updatedPlayer, { followCurrent: true });
-                if (updatedPlayer && refreshB) updateProgressForPlayerB(updatedPlayer, { followCurrent: true });
+                // Unlock buttons follow CURRENT DEVELOPMENT LEVEL; Play/join keepSelection.
+                var follow = !keepSelection;
+                if (updatedPlayer && refreshA) updateProgressForPlayer(updatedPlayer, { followCurrent: follow });
+                if (updatedPlayer && refreshB) updateProgressForPlayerB(updatedPlayer, { followCurrent: follow });
             };
 
             var applyServerProgressToPlayer = function(playerId, progress, refreshA, refreshB) {
@@ -7333,6 +7333,10 @@
                                     null && a.session_duration !== 'N/A' && a.session_duration !== '-') ?
                                     parseFloat(a.session_duration) : null;
                                 var ae = (a.ae !== undefined && a.ae !== null && a.ae !== 'N/A') ? parseFloat(a.ae) : null;
+                                var rawFt = (a.time_of_min !== undefined && a.time_of_min !== null) ? a.time_of_min : a.finishing_time;
+                                var finishTime = (rawFt !== undefined && rawFt !== null && rawFt !== 'N/A' && rawFt !== '-') ?
+                                    parseFloat(rawFt) : null;
+                                if (finishTime !== null && !(isFinite(finishTime) && finishTime > 0)) finishTime = null;
                                 var videoIndex = a.video_index || a.videoIndex;
                                 if (videoIndex === undefined || videoIndex === null) {
                                     var fromIdA = getVideoIndexFromId(a.id);
@@ -7345,6 +7349,8 @@
                                     result: a.result || 'N/A',
                                     winning_screen: a.winning_screen || 'N/A',
                                     session_duration: sessionDur,
+                                    time_of_min: finishTime,
+                                    finishing_time: finishTime,
                                     movement: a.movement || 0,
                                     direction: a.direction || 'NONE',
                                     aep: a.aep || 'N/A',
@@ -7375,6 +7381,10 @@
                                     null && a.session_duration !== 'N/A' && a.session_duration !== '-') ?
                                     parseFloat(a.session_duration) : null;
                                 var ae = (a.ae !== undefined && a.ae !== null && a.ae !== 'N/A') ? parseFloat(a.ae) : null;
+                                var rawFtB = (a.time_of_min !== undefined && a.time_of_min !== null) ? a.time_of_min : a.finishing_time;
+                                var finishTimeB = (rawFtB !== undefined && rawFtB !== null && rawFtB !== 'N/A' && rawFtB !== '-') ?
+                                    parseFloat(rawFtB) : null;
+                                if (finishTimeB !== null && !(isFinite(finishTimeB) && finishTimeB > 0)) finishTimeB = null;
                                 var videoIndex = a.video_index || a.videoIndex || Math.floor(idx / 4) + 1;
                                 return {
                                     id: a.id || a.block_id || '',
@@ -7383,6 +7393,8 @@
                                     result: a.result || 'N/A',
                                     winning_screen: a.winning_screen || 'N/A',
                                     session_duration: sessionDur,
+                                    time_of_min: finishTimeB,
+                                    finishing_time: finishTimeB,
                                     movement: a.movement || 0,
                                     direction: a.direction || 'NONE',
                                     aep: a.aep || 'N/A',
@@ -7663,6 +7675,29 @@
                     return Promise.resolve(null);
                 }
 
+                var resolveAvgFinishingTime = function(report, results) {
+                    var stats = (report && report.statistics) || {};
+                    var fromStats = parseFloat(stats.avg_finishing_time) || parseFloat(stats.aet) || 0;
+                    if (fromStats > 0) return fromStats;
+                    var sum = 0;
+                    var n = 0;
+                    (results || []).forEach(function(r) {
+                        var kind = r && r.result;
+                        if (kind !== 'Correct' && kind !== 'Late' && kind !== 'Miss') return;
+                        var raw = (r.time_of_min != null && r.time_of_min !== '') ? r.time_of_min : r.finishing_time;
+                        var val = null;
+                        if (raw != null && raw !== '-' && raw !== 'N/A' && raw !== '') {
+                            var f = parseFloat(raw);
+                            if (isFinite(f) && f > 0) val = f;
+                        }
+                        if (val == null && kind === 'Miss' && r.session_duration != null) {
+                            var sd = parseFloat(r.session_duration);
+                            if (isFinite(sd) && sd > 0) val = sd;
+                        }
+                        if (val != null) { sum += val; n++; }
+                    });
+                    return n > 0 ? (sum / n) : 0;
+                };
                 var buildSessionData = function(report, results, levelId, subdirectoryId) {
                     var goalsByScreen = {};
                     (results || []).forEach(function(a) {
@@ -7672,6 +7707,7 @@
                         }
                     });
                     var directory = (report && report.directory) || currentDirectory || '';
+                    var avgFt = resolveAvgFinishingTime(report, results);
                     return {
                         level: levelId || 'Unknown',
                         subdirectory: subdirectoryId || '',
@@ -7684,10 +7720,13 @@
                             late: (report.statistics && report.statistics.late) || 0,
                             wrong: (report.statistics && report.statistics.wrong) || 0,
                             miss: (report.statistics && report.statistics.miss) || 0,
-                            avg_ae: (report.statistics && report.statistics.avg_ae) || 0
+                            avg_ae: (report.statistics && report.statistics.avg_ae) || 0,
+                            avg_finishing_time: avgFt
                         },
                         goals_by_screen: goalsByScreen,
                         actions: (results || []).map(function(r) {
+                            var ft = (r.time_of_min != null && r.time_of_min !== '') ? r.time_of_min : r.finishing_time;
+                            if (ft === '-' || ft === 'N/A' || ft === '') ft = null;
                             return {
                                 block_id: r.id || '',
                                 action: r.action || '',
@@ -7695,15 +7734,19 @@
                                 finishing_type: r.result === 'Correct' ? 'CORRECT' : r.result === 'Late' ?
                                     'LATE' : r.result === 'Wrong' ? 'WRONG' : r.result === 'Miss' ?
                                     'MISS' : 'WRONG',
+                                result: r.result || 'N/A',
                                 goal_screen: r.winning_screen || 'N/A',
                                 action_time: r.session_duration !== null ? r.session_duration : null,
+                                session_duration: r.session_duration !== null ? r.session_duration : null,
+                                finishing_time: ft,
+                                time_of_min: ft,
                                 aep: r.aep || '-',
                                 ae: r.ae || 0,
                                 video_index: r.video_index || 0
                             };
                         }),
                         total_actions: (report && report.total_actions) || 0,
-                        avg_finishing_time: (report.statistics && report.statistics.avg_finishing_time) || 0,
+                        avg_finishing_time: avgFt,
                         simulation: !!simulationEnabledRef.current
                     };
                 };
@@ -7805,7 +7848,7 @@
                     if (levelNeedsSubdirectory(level) && sub) {
                         joinUnlockId = level + '/' + sub;
                     }
-                    applyLocalUnlock(person.id, joinUnlockId, !isB, isB);
+                    applyLocalUnlock(person.id, joinUnlockId, !isB, isB, { keepSelection: true });
                     unlockBeforeJoin = axios.post(unlockApiPath(), {
                         player_id: person.id,
                         level_id: level,
@@ -8170,7 +8213,7 @@
                         if (levelNeedsSubdirectory(levelA) && subA) {
                             unlockA = levelA + '/' + subA;
                         }
-                        applyLocalUnlock(playerA.id, unlockA, true, selectedPlayerBId === playerA.id);
+                        applyLocalUnlock(playerA.id, unlockA, true, selectedPlayerBId === playerA.id, { keepSelection: true });
                         unlockJobs.push(axios.post(unlockApiPath(), {
                             player_id: playerA.id,
                             level_id: levelA,
@@ -8182,7 +8225,7 @@
                         if (levelNeedsSubdirectory(levelB) && subB) {
                             unlockB = levelB + '/' + subB;
                         }
-                        applyLocalUnlock(playerB.id, unlockB, selectedPlayerId === playerB.id, true);
+                        applyLocalUnlock(playerB.id, unlockB, selectedPlayerId === playerB.id, true, { keepSelection: true });
                         unlockJobs.push(axios.post(unlockApiPath(), {
                             player_id: playerB.id,
                             level_id: levelB,
@@ -8816,6 +8859,29 @@
                         goalsByScreen[s] = (goalsByScreen[s] || 0) + 1;
                     }
                 });
+                var avgFtStop = (function() {
+                    var stats = (report && report.statistics) || {};
+                    var fromStats = parseFloat(stats.avg_finishing_time) || parseFloat(stats.aet) || 0;
+                    if (fromStats > 0) return fromStats;
+                    var sum = 0;
+                    var n = 0;
+                    (results || []).forEach(function(r) {
+                        var kind = r && r.result;
+                        if (kind !== 'Correct' && kind !== 'Late' && kind !== 'Miss') return;
+                        var raw = (r.time_of_min != null && r.time_of_min !== '') ? r.time_of_min : r.finishing_time;
+                        var val = null;
+                        if (raw != null && raw !== '-' && raw !== 'N/A' && raw !== '') {
+                            var f = parseFloat(raw);
+                            if (isFinite(f) && f > 0) val = f;
+                        }
+                        if (val == null && kind === 'Miss' && r.session_duration != null) {
+                            var sd = parseFloat(r.session_duration);
+                            if (isFinite(sd) && sd > 0) val = sd;
+                        }
+                        if (val != null) { sum += val; n++; }
+                    });
+                    return n > 0 ? (sum / n) : 0;
+                })();
                 var sessionData = {
                     level: levelId || 'Unknown',
                     subdirectory: subId || '',
@@ -8828,10 +8894,13 @@
                         late: (report.statistics && report.statistics.late) || 0,
                         wrong: (report.statistics && report.statistics.wrong) || 0,
                         miss: (report.statistics && report.statistics.miss) || 0,
-                        avg_ae: (report.statistics && report.statistics.avg_ae) || 0
+                        avg_ae: (report.statistics && report.statistics.avg_ae) || 0,
+                        avg_finishing_time: avgFtStop
                     },
                     goals_by_screen: goalsByScreen,
                     actions: (results || []).map(function(r) {
+                        var ft = (r.time_of_min != null && r.time_of_min !== '') ? r.time_of_min : r.finishing_time;
+                        if (ft === '-' || ft === 'N/A' || ft === '') ft = null;
                         return {
                             block_id: r.id || '',
                             action: r.action || '',
@@ -8839,15 +8908,19 @@
                             finishing_type: r.result === 'Correct' ? 'CORRECT' : r.result === 'Late' ?
                                 'LATE' : r.result === 'Wrong' ? 'WRONG' : r.result === 'Miss' ?
                                 'MISS' : 'WRONG',
+                            result: r.result || 'N/A',
                             goal_screen: r.winning_screen || 'N/A',
                             action_time: r.session_duration !== null ? r.session_duration : null,
+                            session_duration: r.session_duration !== null ? r.session_duration : null,
+                            finishing_time: ft,
+                            time_of_min: ft,
                             aep: r.aep || '-',
                             ae: r.ae || 0,
                             video_index: r.video_index || 0
                         };
                     }),
                     total_actions: (report && report.total_actions) || 0,
-                    avg_finishing_time: (report.statistics && report.statistics.avg_finishing_time) || 0,
+                    avg_finishing_time: avgFtStop,
                     simulation: !!simulationEnabledRef.current,
                     stopped_mid_test: true
                 };
@@ -9646,16 +9719,21 @@
                     var slot = src[fid] || {};
                     var lvl = String(slot.level || "").trim();
                     var sub = String(slot.subdirectory || "").trim();
+                    var prev = (liveFieldLevelsRef.current && liveFieldLevelsRef.current[fid]) || {};
+                    var prevLvl = String(prev.level || "").trim();
+                    var prevSub = String(prev.subdirectory || "").trim();
                     if (lvl || sub) {
+                        // Keep the level stamped at Play while live. Do not flip the
+                        // badge to CURRENT DEVELOPMENT LEVEL from a mid-session stamp.
+                        if ((run[fid] || busy) && prevLvl && lvl && prevLvl !== lvl) {
+                            next[fid] = { level: prevLvl, subdirectory: prevSub || sub };
+                            return;
+                        }
                         next[fid] = { level: lvl, subdirectory: sub };
                         return;
                     }
-                    var prev = (liveFieldLevelsRef.current && liveFieldLevelsRef.current[fid]) || {};
-                    if ((run[fid] || busy) && (prev.level || prev.subdirectory)) {
-                        next[fid] = {
-                            level: String(prev.level || "").trim(),
-                            subdirectory: String(prev.subdirectory || "").trim()
-                        };
+                    if ((run[fid] || busy) && (prevLvl || prevSub)) {
+                        next[fid] = { level: prevLvl, subdirectory: prevSub };
                     }
                 });
                 liveFieldLevelsRef.current = next;

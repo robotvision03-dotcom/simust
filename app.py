@@ -1859,6 +1859,8 @@ def propagate_level_status(player_id: str, progress: dict) -> dict:
         logger.exception("Could not write progress.json for %s", player_id)
 
     # Live arena assignment — both halves if this player is booked on either.
+    # While Realtime Play is active, do not rewrite arena slots to CURRENT
+    # DEVELOPMENT LEVEL — operator may be running any unlocked sublevel.
     pf_path = os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json")
     try:
         payload = {}
@@ -1871,12 +1873,18 @@ def propagate_level_status(player_id: str, progress: dict) -> dict:
         touched = False
         active_match = False
         score_fid = ""
+        skip_arena_rewrite = bool(_realtime_session_active or _realtime_is_running())
         for fid in ("A", "B"):
             slot = fields.get(fid) if isinstance(fields.get(fid), dict) else None
             if not slot:
                 continue
             slot_pid = str(slot.get("player_id") or "").strip()
             if slot_pid != player_id:
+                continue
+            active_match = True
+            if not score_fid:
+                score_fid = fid
+            if skip_arena_rewrite:
                 continue
             if (
                 slot.get("level") != level
@@ -1888,16 +1896,18 @@ def propagate_level_status(player_id: str, progress: dict) -> dict:
                 slot["directory"] = directory
                 fields[fid] = slot
                 touched = True
-            active_match = True
-            if not score_fid:
-                score_fid = fid
         booked = str(payload.get("score_field") or "").upper()[:1]
         if booked in ("A", "B"):
             score_fid = booked
         # Unlock into Elite / World Class: expand the live arena to both halves
         # with the empty partner simulated so the next auto-continue / Play uses
         # all 12 screens and both result lanes.
-        if active_match and _combined_level(level) and score_fid in ("A", "B"):
+        if (
+            active_match
+            and not skip_arena_rewrite
+            and _combined_level(level)
+            and score_fid in ("A", "B")
+        ):
             other = "B" if score_fid == "A" else "A"
             src = fields.get(score_fid) if isinstance(fields.get(score_fid), dict) else {}
             partner = {
@@ -1930,7 +1940,7 @@ def propagate_level_status(player_id: str, progress: dict) -> dict:
             if active != list(payload.get("active") or []):
                 payload["active"] = active
                 touched = True
-        if active_match:
+        if active_match and not skip_arena_rewrite:
             if payload.get("level") != level:
                 payload["level"] = level
                 touched = True
@@ -3126,6 +3136,11 @@ realtime_active_player_id = ""
 _realtime_dirs_at_start: set = set()
 _realtime_session_active = False
 _realtime_session_started_at = 0.0
+# Levels chosen at Play / join — status badge must not flip to CURRENT DEVELOPMENT LEVEL.
+_realtime_play_field_levels: dict = {
+    "A": {"level": "", "subdirectory": ""},
+    "B": {"level": "", "subdirectory": ""},
+}
 
 # ============================================================
 # Helper Functions
@@ -3484,6 +3499,7 @@ def kill_arena_python_scripts() -> None:
     write_pause_setting(False)
     purge_lab_display_widgets(reason="system_off")
     _realtime_session_active = False
+    _clear_realtime_play_field_levels()
     write_playback_status("idle", "System off — arena cleared")
     gc.collect()
 
@@ -3775,6 +3791,11 @@ def apply_stop_realtime(data: Optional[dict] = None) -> dict:
     _realtime_session_active = False
     if not data.get("field_only"):
         clear_realtime_owner()
+        _clear_realtime_play_field_levels()
+    elif stop_field in ("A", "B"):
+        cleared = dict(_realtime_play_field_levels or {})
+        cleared[stop_field] = {"level": "", "subdirectory": ""}
+        _set_realtime_play_field_levels(cleared)
     try:
         speed_file = os.path.join(SIMUST_PLAYER_DIRECTORY, "simust_speed.txt")
         if os.path.exists(speed_file):
@@ -4346,13 +4367,86 @@ async def get_levels():
         logger.error(f"Failed to get levels: {e}")
         raise HTTPException(500, f"Failed to get levels: {str(e)}")
         
+def _clear_realtime_play_field_levels() -> None:
+    global _realtime_play_field_levels
+    _realtime_play_field_levels = {
+        "A": {"level": "", "subdirectory": ""},
+        "B": {"level": "", "subdirectory": ""},
+    }
+
+
+def _set_realtime_play_field_levels(levels: Optional[dict]) -> dict:
+    """Remember the operator-selected Play levels for status badges."""
+    global _realtime_play_field_levels
+    out = {
+        "A": {"level": "", "subdirectory": ""},
+        "B": {"level": "", "subdirectory": ""},
+    }
+    src = levels if isinstance(levels, dict) else {}
+    for fid in ("A", "B"):
+        slot = src.get(fid) if isinstance(src.get(fid), dict) else {}
+        out[fid] = {
+            "level": str((slot or {}).get("level") or "").strip(),
+            "subdirectory": str((slot or {}).get("subdirectory") or "").strip(),
+        }
+    _realtime_play_field_levels = out
+    return out
+
+
+def _merge_realtime_play_field_levels(partial: Optional[dict]) -> dict:
+    global _realtime_play_field_levels
+    cur = dict(_realtime_play_field_levels or {})
+    out = {
+        "A": dict(cur.get("A") or {"level": "", "subdirectory": ""}),
+        "B": dict(cur.get("B") or {"level": "", "subdirectory": ""}),
+    }
+    src = partial if isinstance(partial, dict) else {}
+    for fid in ("A", "B"):
+        slot = src.get(fid) if isinstance(src.get(fid), dict) else None
+        if not slot:
+            continue
+        lvl = str(slot.get("level") or "").strip()
+        sub = str(slot.get("subdirectory") or "").strip()
+        if not (lvl or sub):
+            continue
+        out[fid] = {
+            "level": lvl or str((out[fid] or {}).get("level") or "").strip(),
+            "subdirectory": sub,
+        }
+        if lvl:
+            out[fid]["level"] = lvl
+    _realtime_play_field_levels = out
+    return out
+
+
 def _field_levels_snapshot() -> dict:
-    """Per-field level + subdirectory currently stamped for Realtime Play."""
+    """Per-field level + subdirectory currently stamped for Realtime Play.
+
+    While a session is live, prefer the levels chosen at Play/join so unlock /
+    CURRENT DEVELOPMENT LEVEL stamps cannot rewrite the running badge.
+    """
     empty = {
         "A": {"level": "", "subdirectory": ""},
         "B": {"level": "", "subdirectory": ""},
     }
     try:
+        live = bool(_realtime_session_active or _realtime_is_running())
+        play_lvls = _realtime_play_field_levels if isinstance(_realtime_play_field_levels, dict) else {}
+        if live and any(
+            str((play_lvls.get(fid) or {}).get("level") or "").strip()
+            or str((play_lvls.get(fid) or {}).get("subdirectory") or "").strip()
+            for fid in ("A", "B")
+        ):
+            return {
+                "A": {
+                    "level": str((play_lvls.get("A") or {}).get("level") or "").strip(),
+                    "subdirectory": str((play_lvls.get("A") or {}).get("subdirectory") or "").strip(),
+                },
+                "B": {
+                    "level": str((play_lvls.get("B") or {}).get("level") or "").strip(),
+                    "subdirectory": str((play_lvls.get("B") or {}).get("subdirectory") or "").strip(),
+                },
+            }
         path = os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json")
         if not os.path.exists(path):
             return empty
@@ -4791,6 +4885,17 @@ async def start_realtime_playback(req: Request):
                 elif fid in slot_levels and fid not in active_list:
                     slot_levels.pop(fid, None)
             phase_active = active_list or ["A"]
+            # Status badge follows operator Play selection, not CURRENT DEVELOPMENT LEVEL.
+            _set_realtime_play_field_levels({
+                "A": {
+                    "level": str((field_map.get("A") or {}).get("level") or ""),
+                    "subdirectory": str((field_map.get("A") or {}).get("subdirectory") or ""),
+                } if "A" in (phase_active or []) else {"level": "", "subdirectory": ""},
+                "B": {
+                    "level": str((field_map.get("B") or {}).get("level") or ""),
+                    "subdirectory": str((field_map.get("B") or {}).get("subdirectory") or ""),
+                } if "B" in (phase_active or []) else {"level": "", "subdirectory": ""},
+            })
             os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)
             with open(os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json"), "w", encoding="utf-8") as f:
                 json.dump({
@@ -5713,6 +5818,9 @@ async def join_realtime_field(req: Request):
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(tmp_path, join_path)
+    _merge_realtime_play_field_levels({
+        fid: {"level": level_id, "subdirectory": sub},
+    })
     # Mid-session join keeps the live player; revive camera if Start killed it.
     try:
         _ensure_realtime_camera_for_viz()

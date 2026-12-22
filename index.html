@@ -6248,9 +6248,9 @@
                         localStorage.setItem("simust_players", JSON.stringify(merged));
                         // Keep empty until the operator searches/selects. Never auto-pick
                         // merged[0] (that was jumping back to a default like "Omid Omid").
-                        // When unlock/level-up changes progress, snap Field A+B level
-                        // UI to CURRENT DEVELOPMENT LEVEL at the same time (one stamp
-                        // for operator + My SIMUST — no S1.T5 vs S2.T2 split).
+                        // Background get-players must NOT snap the level picker to CURRENT
+                        // DEVELOPMENT LEVEL — operator may be on any unlocked sublevel.
+                        // Explicit Unlock/Lock buttons still follow via followCurrent.
                         var applyLoadedProgress = function(pid, updater) {
                             if (!pid) return;
                             var player = merged.find(function(p) { return p.id === pid; });
@@ -6265,13 +6265,9 @@
                                 }
                             }
                             var sig = progressSignature(player.progress);
-                            var prev = progressSigRef.current[pid];
                             progressSigRef.current[pid] = sig;
-                            // Never snap the operator's level picker during live A/B play.
-                            // Only follow current_level when unlock/progress actually changed.
-                            updater(player, {
-                                followCurrent: (!!prev && prev !== sig)
-                            });
+                            // Soft-preserve: keep the operator's selected unlocked level.
+                            updater(player, { followCurrent: false });
                         };
                         applyLoadedProgress(selectedPlayerIdRef.current, updateProgressForPlayer);
                         applyLoadedProgress(selectedPlayerBIdRef.current, updateProgressForPlayerB);
@@ -6305,10 +6301,8 @@
                                 if (!pid) return;
                                 var p2 = updated.find(function(p) { return p.id === pid; });
                                 if (!p2) return;
-                                var sig = progressSignature(p2.progress);
-                                var prev = progressSigRef.current[pid];
-                                progressSigRef.current[pid] = sig;
-                                updater(p2, { followCurrent: !!prev && prev !== sig });
+                                progressSigRef.current[pid] = progressSignature(p2.progress);
+                                updater(p2, { followCurrent: false });
                             };
                             applyLocalProgress(selectedPlayerIdRef.current, updateProgressForPlayer);
                             applyLocalProgress(selectedPlayerBIdRef.current, updateProgressForPlayerB);
@@ -7006,7 +7000,11 @@
             };
 
             // ----- UNLOCK / LOCK LEVEL (FIXED: immediate UI update) -----
-            var applyLocalUnlock = function(playerId, levelId, refreshA, refreshB) {
+            var applyLocalUnlock = function(playerId, levelId, refreshA, refreshB, options) {
+                options = options || {};
+                // keepSelection: Play/join unlocks a sublevel but must not jump the
+                // picker to the highest unlocked CURRENT DEVELOPMENT LEVEL.
+                var keepSelection = !!options.keepSelection;
                 var playlist = null;
                 if (typeof levelId === 'string' && levelId.indexOf('L00-Foundation/') === 0) {
                     playlist = levelId.split('/')[1];
@@ -7070,8 +7068,10 @@
                 if (updatedPlayer) {
                     progressSigRef.current[playerId] = progressSignature(updatedPlayer.progress);
                 }
-                if (updatedPlayer && refreshA) updateProgressForPlayer(updatedPlayer, { followCurrent: true });
-                if (updatedPlayer && refreshB) updateProgressForPlayerB(updatedPlayer, { followCurrent: true });
+                // Unlock buttons follow CURRENT DEVELOPMENT LEVEL; Play/join keepSelection.
+                var follow = !keepSelection;
+                if (updatedPlayer && refreshA) updateProgressForPlayer(updatedPlayer, { followCurrent: follow });
+                if (updatedPlayer && refreshB) updateProgressForPlayerB(updatedPlayer, { followCurrent: follow });
             };
 
             var applyServerProgressToPlayer = function(playerId, progress, refreshA, refreshB) {
@@ -7848,7 +7848,7 @@
                     if (levelNeedsSubdirectory(level) && sub) {
                         joinUnlockId = level + '/' + sub;
                     }
-                    applyLocalUnlock(person.id, joinUnlockId, !isB, isB);
+                    applyLocalUnlock(person.id, joinUnlockId, !isB, isB, { keepSelection: true });
                     unlockBeforeJoin = axios.post(unlockApiPath(), {
                         player_id: person.id,
                         level_id: level,
@@ -8213,7 +8213,7 @@
                         if (levelNeedsSubdirectory(levelA) && subA) {
                             unlockA = levelA + '/' + subA;
                         }
-                        applyLocalUnlock(playerA.id, unlockA, true, selectedPlayerBId === playerA.id);
+                        applyLocalUnlock(playerA.id, unlockA, true, selectedPlayerBId === playerA.id, { keepSelection: true });
                         unlockJobs.push(axios.post(unlockApiPath(), {
                             player_id: playerA.id,
                             level_id: levelA,
@@ -8225,7 +8225,7 @@
                         if (levelNeedsSubdirectory(levelB) && subB) {
                             unlockB = levelB + '/' + subB;
                         }
-                        applyLocalUnlock(playerB.id, unlockB, selectedPlayerId === playerB.id, true);
+                        applyLocalUnlock(playerB.id, unlockB, selectedPlayerId === playerB.id, true, { keepSelection: true });
                         unlockJobs.push(axios.post(unlockApiPath(), {
                             player_id: playerB.id,
                             level_id: levelB,
@@ -9719,16 +9719,21 @@
                     var slot = src[fid] || {};
                     var lvl = String(slot.level || "").trim();
                     var sub = String(slot.subdirectory || "").trim();
+                    var prev = (liveFieldLevelsRef.current && liveFieldLevelsRef.current[fid]) || {};
+                    var prevLvl = String(prev.level || "").trim();
+                    var prevSub = String(prev.subdirectory || "").trim();
                     if (lvl || sub) {
+                        // Keep the level stamped at Play while live. Do not flip the
+                        // badge to CURRENT DEVELOPMENT LEVEL from a mid-session stamp.
+                        if ((run[fid] || busy) && prevLvl && lvl && prevLvl !== lvl) {
+                            next[fid] = { level: prevLvl, subdirectory: prevSub || sub };
+                            return;
+                        }
                         next[fid] = { level: lvl, subdirectory: sub };
                         return;
                     }
-                    var prev = (liveFieldLevelsRef.current && liveFieldLevelsRef.current[fid]) || {};
-                    if ((run[fid] || busy) && (prev.level || prev.subdirectory)) {
-                        next[fid] = {
-                            level: String(prev.level || "").trim(),
-                            subdirectory: String(prev.subdirectory || "").trim()
-                        };
+                    if ((run[fid] || busy) && (prevLvl || prevSub)) {
+                        next[fid] = { level: prevLvl, subdirectory: prevSub };
                     }
                 });
                 liveFieldLevelsRef.current = next;
