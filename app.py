@@ -6377,6 +6377,110 @@ def _display_screen_name(field_id: str, raw) -> str:
     return _ARENA_NAME_BY_HW[fid].get(digits, text)
 
 
+def _parse_positive_seconds(raw) -> Optional[float]:
+    """Parse a finishing/session time; treat '-', 'N/A', blanks as missing."""
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return None
+        return val if val > 0 else None
+    text = str(raw).strip().rstrip("sS")
+    if not text or text in ("-", "—", "N/A", "n/a", "None", "null"):
+        return None
+    try:
+        val = float(text)
+    except (TypeError, ValueError):
+        return None
+    return val if val > 0 else None
+
+
+def _avg_finishing_time_from_actions(actions) -> float:
+    """Mean goal-entry time over Correct/Late/Miss (Wrong excluded). Same as lab AET."""
+    if not isinstance(actions, list) or not actions:
+        return 0.0
+    goal_times = []
+    for row in actions:
+        if not isinstance(row, dict):
+            continue
+        result = str(
+            row.get("result")
+            or row.get("Result")
+            or row.get("finishing_type")
+            or ""
+        ).strip()
+        result_l = result.lower()
+        if result_l in ("correct", "c"):
+            kind = "Correct"
+        elif result_l in ("late", "l"):
+            kind = "Late"
+        elif result_l in ("miss", "missed", "m"):
+            kind = "Miss"
+        elif result_l in ("wrong", "w"):
+            continue
+        else:
+            # finishing_type enums from operator save
+            ft = result.upper()
+            if ft == "CORRECT":
+                kind = "Correct"
+            elif ft == "LATE":
+                kind = "Late"
+            elif ft == "MISS":
+                kind = "Miss"
+            else:
+                continue
+        tm = (
+            row.get("time_of_min")
+            if row.get("time_of_min") not in (None, "")
+            else row.get("finishing_time")
+        )
+        if tm in (None, ""):
+            tm = row.get("execution_time") or row.get("time")
+        sd = row.get("session_duration")
+        if sd in (None, ""):
+            sd = row.get("action_time")
+        val = _parse_positive_seconds(tm)
+        sd_val = _parse_positive_seconds(sd)
+        if val is None and kind == "Miss" and sd_val is not None:
+            val = sd_val
+        if val is not None and sd_val is not None and val > sd_val:
+            val = sd_val
+        if val is not None:
+            goal_times.append(val)
+    if not goal_times:
+        return 0.0
+    return sum(goal_times) / len(goal_times)
+
+
+def _avg_finishing_time_from_results_dir(directory: str) -> float:
+    """Recompute AET from a session folder's results.json when the saved board omitted times."""
+    if not directory or not os.path.isdir(directory):
+        return 0.0
+    path = os.path.join(directory, "results.json")
+    if not os.path.isfile(path):
+        return 0.0
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            rows = json.load(f)
+    except Exception:
+        return 0.0
+    if not isinstance(rows, list):
+        return 0.0
+    mapped = []
+    for entry in rows:
+        if not isinstance(entry, dict):
+            continue
+        mapped.append({
+            "result": entry.get("result", "N/A"),
+            "finishing_time": entry.get("finishing_time", "-"),
+            "time_of_min": entry.get("finishing_time", "-"),
+            "session_duration": entry.get("session_duration", "-"),
+        })
+    return _avg_finishing_time_from_actions(mapped)
+
+
 def _format_realtime_field_report(folder: str) -> Optional[dict]:
     results_json_path = os.path.join(folder, "results.json")
     if not os.path.exists(results_json_path):
@@ -11267,14 +11371,37 @@ async def save_session_to_player(req: Request):
         if directory and os.path.exists(directory):
             total_distance = compute_total_distance_from_recognition(directory)
 
-        avg_finishing_time = session_data.get("avg_finishing_time", 0)
+        statistics = session_data.get("statistics") or {}
+        if not isinstance(statistics, dict):
+            statistics = {}
 
-        statistics = session_data.get("statistics", {})
+        # Prefer explicit seconds; lab boards often stamp mean goal-entry as "aet".
+        # Never overwrite a good statistics value with a missing top-level 0.
+        avg_finishing_time = 0.0
+        for candidate in (
+            session_data.get("avg_finishing_time"),
+            session_data.get("aet"),
+            statistics.get("avg_finishing_time"),
+            statistics.get("aet"),
+        ):
+            try:
+                val = float(candidate) if candidate not in (None, "", "-") else 0.0
+            except (TypeError, ValueError):
+                val = 0.0
+            if val > 0:
+                avg_finishing_time = val
+                break
+
+        actions = session_data.get("actions", []) or []
+        if avg_finishing_time <= 0:
+            avg_finishing_time = _avg_finishing_time_from_actions(actions)
+        if avg_finishing_time <= 0 and directory:
+            avg_finishing_time = _avg_finishing_time_from_results_dir(directory)
+
         statistics["avg_finishing_time"] = avg_finishing_time
         statistics["total_distance"] = total_distance
 
         # Compute AEP Left/Right from actions
-        actions = session_data.get("actions", [])
         left_count = 0
         right_count = 0
         for action in actions:
@@ -11349,6 +11476,7 @@ async def save_session_to_player(req: Request):
             "wrong": statistics.get("wrong", 0),
             "miss": statistics.get("miss", 0),
             "avg_ae": round(float(statistics.get("avg_ae") or 0), 2),
+            "avg_finishing_time": round(float(avg_finishing_time or 0), 3),
             "file": f"{session_id}.json",
             "final_results": not bool(session_data.get("stopped_mid_test")),
             "stopped_mid_test": bool(session_data.get("stopped_mid_test")),
@@ -11555,12 +11683,25 @@ async def get_player_reports(player_id: str, request: Request):
                         "avg_finishing_time", "total_distance", "aet"):
                 if stats.get(key) in (None, "", 0, 0.0) and entry.get(key) not in (None, ""):
                     stats[key] = entry.get(key)
-            # Prefer avg_finishing_time; fall back to lab "aet" seconds.
+            # Prefer avg_finishing_time; fall back to lab "aet", then action times,
+            # then the session folder's results.json (covers older operator saves).
             if stats.get("avg_finishing_time") in (None, "", 0, 0.0):
                 try:
                     aet_fallback = float(stats.get("aet") or entry.get("aet") or 0)
                 except (TypeError, ValueError):
                     aet_fallback = 0.0
+                if aet_fallback <= 0:
+                    aet_fallback = _avg_finishing_time_from_actions(
+                        session_data.get("actions") or []
+                    )
+                if aet_fallback <= 0:
+                    directory = ""
+                    sess = session_data.get("session")
+                    if isinstance(sess, dict):
+                        directory = sess.get("directory") or ""
+                    if not directory:
+                        directory = session_data.get("directory") or ""
+                    aet_fallback = _avg_finishing_time_from_results_dir(directory)
                 if aet_fallback > 0:
                     stats["avg_finishing_time"] = aet_fallback
             try:

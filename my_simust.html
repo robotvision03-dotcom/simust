@@ -6323,14 +6323,37 @@
                 var total = correct + late + wrong + miss;
                 if (total <= 0) total = actions.length || 0;
                 // Lab / wall boards often store mean goal-entry as "aet".
+                // AET = mean finishing time over Correct/Late/Miss only (Wrong excluded).
                 var avgFinishingTime = parseFloat(stats.avg_finishing_time) || parseFloat(stats.aet) || 0;
                 if (avgFinishingTime <= 0 && actions.length > 0) {
                     var sumFt = 0;
                     var ftN = 0;
                     actions.forEach(function(a) {
-                        var ft = parseFloat((a && (
-                            a.finishing_time || a.execution_time || a.time_of_min || a.time
-                        )) || 0);
+                        if (!a) return;
+                        var ftEnum = String(a.finishing_type || '').toUpperCase();
+                        var kind = String(a.result || a.Result || '').trim().toLowerCase();
+                        if (!kind && ftEnum) kind = ftEnum.toLowerCase();
+                        var isClm = (
+                            kind === 'correct' || kind === 'late' || kind === 'miss' || kind === 'missed'
+                            || kind === 'c' || kind === 'l' || kind === 'm'
+                            || ftEnum === 'CORRECT' || ftEnum === 'LATE' || ftEnum === 'MISS'
+                        );
+                        if (!isClm) return;
+                        var rawFt = a.finishing_time;
+                        if (rawFt == null || rawFt === '' || rawFt === '-' || rawFt === '—' || rawFt === 'N/A') {
+                            rawFt = a.time_of_min;
+                        }
+                        if (rawFt == null || rawFt === '' || rawFt === '-' || rawFt === '—' || rawFt === 'N/A') {
+                            rawFt = a.execution_time != null ? a.execution_time : a.time;
+                        }
+                        var ft = parseFloat(String(rawFt == null ? '' : rawFt).replace(/s$/i, ''));
+                        if (!(ft > 0)) {
+                            var isMiss = kind === 'miss' || kind === 'missed' || kind === 'm' || ftEnum === 'MISS';
+                            if (isMiss) {
+                                var sdRaw = a.session_duration != null ? a.session_duration : a.action_time;
+                                ft = parseFloat(String(sdRaw == null ? '' : sdRaw).replace(/s$/i, ''));
+                            }
+                        }
                         if (ft > 0) { sumFt += ft; ftN++; }
                     });
                     if (ftN > 0) avgFinishingTime = sumFt / ftN;
@@ -6642,17 +6665,10 @@
                     });
 
                     items.push({
-                        label: 'C',
-                        value: String(correct),
+                        label: 'C / W',
+                        value: String(correct) + ' / ' + String(wrong),
                         arrow: getArrow(correct, prev ? prev.correct : null, true),
-                        sub: 'Correct',
-                        highlight: ''
-                    });
-                    items.push({
-                        label: 'W',
-                        value: String(wrong),
-                        arrow: getArrow(wrong, prev ? prev.wrong : null, false),
-                        sub: 'Wrong',
+                        sub: 'Correct / Wrong',
                         highlight: ''
                     });
 
