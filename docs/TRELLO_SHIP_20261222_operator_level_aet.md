@@ -2,10 +2,15 @@
 
 Board: https://trello.com/b/DFPaujG8/simust-project-management
 
+**Cards created 22 Dec 2026**
+- Done: https://trello.com/c/Jr4whFbT
+- Verify on lab (Siamak): https://trello.com/c/oiUFs1Is
+
 **Highlight labels:** `Done` (green) · `Verify` (orange) · `Siamak` (yellow)  
 Product owner named on cards: **Siamak**
 
-Period covered: **since last email to Siamak (21 Dec 2026)** → **22 Dec 2026**
+Period covered: **since last email to Siamak (21 Dec 2026)** → **22 Dec 2026**  
+Git tip: `b61341e` on `origin/main`
 
 ## Done (merged to `main`)
 

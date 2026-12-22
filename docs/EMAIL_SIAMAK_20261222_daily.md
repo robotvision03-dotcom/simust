@@ -1,6 +1,6 @@
 # Email draft — daily activities to Siamak (22 Dec 2026)
 
-**Status:** SENDING 22 Dec 2026  
+**Status:** SENT 22 Dec 2026 — From robotvision03@gmail.com → siamak@voetballab.com (Cc zaghros@gmail.com)  
 **From:** robotvision03@gmail.com  
 **To:** siamak@voetballab.com  
 **Cc:** zaghros@gmail.com  
@@ -40,12 +40,14 @@ Daily report for SIMUST covering work **since the last email (21 December 2026)*
 
 ## Trello
 Board: https://trello.com/b/DFPaujG8/simust-project-management  
+Done: https://trello.com/c/Jr4whFbT  
+Verify: https://trello.com/c/oiUFs1Is  
 Ship notes: `docs/TRELLO_SHIP_20261222_operator_level_aet.md`
 
 ## Git / apps
-- Branch: `main`
+- Branch: `main` @ `b61341e`
 - Operator APK: `android/SIMUST-2.43-debug.apk`
-- Code backup zip in the simust folder (same day)
+- Code backup: `simust_code_backup_20261222.zip`
 
 Best regards,  
 Omid Moradtala  

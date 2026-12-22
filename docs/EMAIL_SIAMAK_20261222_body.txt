@@ -30,11 +30,13 @@ READY FOR YOUR REVIEW
 
 TRELLO
 Board: https://trello.com/b/DFPaujG8/simust-project-management
+Done: https://trello.com/c/Jr4whFbT
+Verify: https://trello.com/c/oiUFs1Is
 
 GIT / APPS
-- Branch: main
+- Branch: main @ b61341e
 - Operator APK: android/SIMUST-2.43-debug.apk
-- Code backup zip in the simust folder (same day)
+- Code backup: simust_code_backup_20261222.zip
 
 Best regards,
 Omid Moradtala
