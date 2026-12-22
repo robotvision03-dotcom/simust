@@ -2020,13 +2020,20 @@ def _append_performance_trend_session(
             )
             if "/" in subdirectory:
                 subdirectory = subdirectory.split("/", 1)[1]
+        aet_in = (statistics or {}).get("avg_finishing_time")
+        if aet_in in (None, "", 0, 0.0):
+            aet_in = (statistics or {}).get("aet")
+        try:
+            aet_in = float(aet_in or 0.0)
+        except (TypeError, ValueError):
+            aet_in = 0.0
         stats = {
             "correct": int((statistics or {}).get("correct") or 0),
             "late": int((statistics or {}).get("late") or 0),
             "wrong": int((statistics or {}).get("wrong") or 0),
             "miss": int((statistics or {}).get("miss") or 0),
             "avg_ae": float((statistics or {}).get("avg_ae") or 0.0),
-            "avg_finishing_time": float((statistics or {}).get("avg_finishing_time") or 0.0),
+            "avg_finishing_time": aet_in,
             "total_distance": float((statistics or {}).get("total_distance") or 0.0),
             "aac": float((statistics or {}).get("aac") or 0.0),
         }
@@ -2276,10 +2283,18 @@ def apply_final_results_progress(
         )
         if not player_id or not level or player_id not in users:
             continue
+        # Lab boards stamp mean goal-entry as "aet"; My SIMUST reads avg_finishing_time.
+        aet_sec = metrics.get("avg_finishing_time")
+        if aet_sec in (None, "", 0, 0.0):
+            aet_sec = metrics.get("aet")
+        try:
+            aet_sec = float(aet_sec or 0.0)
+        except (TypeError, ValueError):
+            aet_sec = 0.0
         statistics = {
             "aac": float(metrics.get("aac") or 0.0),
             "avg_ae": float(metrics.get("avg_ae") or 0.0),
-            "avg_finishing_time": float(metrics.get("avg_finishing_time") or 0.0),
+            "avg_finishing_time": aet_sec,
             "total_distance": float(metrics.get("total_distance") or 0.0),
             "correct": metrics.get("correct", 0),
             "late": metrics.get("late", 0),
@@ -11537,9 +11552,17 @@ async def get_player_reports(player_id: str, request: Request):
                 stats = {}
                 session_data["statistics"] = stats
             for key in ("correct", "late", "wrong", "miss", "avg_ae", "aac",
-                        "avg_finishing_time", "total_distance"):
+                        "avg_finishing_time", "total_distance", "aet"):
                 if stats.get(key) in (None, "", 0, 0.0) and entry.get(key) not in (None, ""):
                     stats[key] = entry.get(key)
+            # Prefer avg_finishing_time; fall back to lab "aet" seconds.
+            if stats.get("avg_finishing_time") in (None, "", 0, 0.0):
+                try:
+                    aet_fallback = float(stats.get("aet") or entry.get("aet") or 0)
+                except (TypeError, ValueError):
+                    aet_fallback = 0.0
+                if aet_fallback > 0:
+                    stats["avg_finishing_time"] = aet_fallback
             try:
                 total = (
                     int(stats.get("correct") or 0)
@@ -13502,8 +13525,17 @@ async def register(req: Request):
         )
 
     users = load_users()
+    reserved = {"simust", "admin", "administrator", "root", "system"}
+    if username.lower() in reserved:
+        raise HTTPException(
+            400,
+            f"Username “{username}” is reserved. Choose another username.",
+        )
     if username in users or find_username(users, username):
-        raise HTTPException(400, "Unable to create this account")
+        raise HTTPException(
+            400,
+            f"Username “{username}” is already taken. Choose another username.",
+        )
 
     # pbkdf2 on the public host; legacy MD5 hashes are upgraded on next sign-in
     hashed = hash_password(password)

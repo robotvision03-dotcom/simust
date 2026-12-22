@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -285,22 +284,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.main_menu, menu)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_reload -> {
-                loadGui()
-                true
-            }
-            R.id.action_settings -> {
-                openSettings()
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
-        }
+        // No native ⋮ — account / language / logout live in the in-page menu.
+        // Settings remain reachable from the error panel.
+        return false
     }
 
     private fun openSettings() {

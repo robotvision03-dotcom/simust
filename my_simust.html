@@ -6322,12 +6322,15 @@
                 }
                 var total = correct + late + wrong + miss;
                 if (total <= 0) total = actions.length || 0;
-                var avgFinishingTime = parseFloat(stats.avg_finishing_time) || 0;
+                // Lab / wall boards often store mean goal-entry as "aet".
+                var avgFinishingTime = parseFloat(stats.avg_finishing_time) || parseFloat(stats.aet) || 0;
                 if (avgFinishingTime <= 0 && actions.length > 0) {
                     var sumFt = 0;
                     var ftN = 0;
                     actions.forEach(function(a) {
-                        var ft = parseFloat((a && (a.finishing_time || a.execution_time || a.time)) || 0);
+                        var ft = parseFloat((a && (
+                            a.finishing_time || a.execution_time || a.time_of_min || a.time
+                        )) || 0);
                         if (ft > 0) { sumFt += ft; ftN++; }
                     });
                     if (ftN > 0) avgFinishingTime = sumFt / ftN;
@@ -7144,7 +7147,8 @@
                             guardian_email: needsGuardian ? guardianEmail : ''
                         })
                     });
-                    var data = await resp.json();
+                    var data = {};
+                    try { data = await resp.json(); } catch (_parse) { data = {}; }
                     if (resp.ok) {
                         registerSuccess.textContent = t('registerSuccess');
                         registerError.textContent = '';
@@ -7170,11 +7174,23 @@
                             showPortalAuth('login');
                         }, 1200);
                     } else {
-                        registerError.textContent = data.detail || t('registerFailed');
+                        var detail = data.detail;
+                        if (Array.isArray(detail)) {
+                            detail = detail.map(function(row) {
+                                if (typeof row === 'string') return row;
+                                if (row && row.msg) return row.msg;
+                                return '';
+                            }).filter(Boolean).join(' ');
+                        } else if (detail && typeof detail === 'object') {
+                            detail = detail.msg || detail.message || JSON.stringify(detail);
+                        }
+                        registerError.textContent = detail || t('registerFailed') ||
+                            ('Could not create account (HTTP ' + resp.status + ').');
                         registerSuccess.textContent = '';
                     }
                 } catch (e) {
-                    registerError.textContent = t('networkError');
+                    registerError.textContent = t('networkError') ||
+                        'Network error — check internet and try again.';
                     registerSuccess.textContent = '';
                     console.error(e);
                 }
