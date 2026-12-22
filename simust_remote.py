@@ -478,6 +478,8 @@ def claim_realtime_lock(actor: str, client: str = "", device_id: str = "") -> Di
                     f"Realtime Play is controlled by {who}. "
                     "Wait until that app presses Stop."
                 )
+            # Stale lock after Stop / force-close — take over cleanly.
+            status.pop("operator_lock", None)
         status["operator_lock"] = {
             "kind": "realtime",
             "actor": actor,
@@ -602,7 +604,8 @@ def manual_lock_blocks(actor: str, action: str, device_id: str = "") -> Optional
 
 def get_status() -> Dict[str, Any]:
     with _LOCK:
-        status = dict((_load().get("status") or {}))
+        state = _load()
+        status = dict(state.get("status") or {})
     if status.get("lab_online") is False or _status_is_stale(status):
         if status.get("lab_online") is not False or _playback_looks_live(status.get("playback-status")):
             mark_offline()
@@ -612,4 +615,20 @@ def get_status() -> Dict[str, Any]:
         if _playback_looks_live(status.get("playback-status")):
             status["playback-status"] = _idle_playback()
         status.pop("operator_lock", None)
+        return status
+    # Ghost ownership after Stop / closed app: if nothing is live, free the next phone.
+    lock = status.get("operator_lock") if isinstance(status.get("operator_lock"), dict) else {}
+    if lock.get("kind") == "realtime" and not _playback_is_live(status):
+        with _LOCK:
+            state = _load()
+            cur = dict(state.get("status") or {})
+            cur_lock = cur.get("operator_lock") if isinstance(cur.get("operator_lock"), dict) else {}
+            if cur_lock.get("kind") == "realtime" and not _playback_is_live(cur):
+                cur.pop("operator_lock", None)
+                cur["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                state["status"] = cur
+                _save(state)
+                status = cur
+            else:
+                status = cur
     return status

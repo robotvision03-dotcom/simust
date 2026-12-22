@@ -178,6 +178,43 @@ class RemoteQueueTests(unittest.TestCase):
         claimed = simust_remote.claim_realtime_lock("coach", device_id="phone-b")
         self.assertEqual(claimed["device_id"], "phone-b")
 
+    def test_stale_realtime_lock_clears_when_idle(self):
+        """Second phone must not see a ghost lock after the first Stop / close."""
+        simust_remote.set_status({
+            "playback-status": {"state": "playing", "processes_alive": True, "session_active": True}
+        })
+        simust_remote.claim_realtime_lock("simust", device_id="phone-a")
+        simust_remote.set_status({
+            "playback-status": {"state": "idle", "processes_alive": False, "session_active": False},
+            "operator_lock": {
+                "kind": "realtime",
+                "actor": "simust",
+                "device_id": "phone-a",
+            },
+        })
+        # Force-write a leftover lock while idle (simulates closed app before push).
+        with simust_remote._LOCK:
+            state = simust_remote._load()
+            status = dict(state.get("status") or {})
+            status["operator_lock"] = {
+                "kind": "realtime",
+                "actor": "simust",
+                "device_id": "phone-a",
+            }
+            status["playback-status"] = {
+                "state": "idle",
+                "processes_alive": False,
+                "session_active": False,
+            }
+            status["lab_online"] = True
+            status["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            state["status"] = status
+            simust_remote._save(state)
+        status = simust_remote.get_status()
+        self.assertFalse(status.get("operator_lock"))
+        claimed = simust_remote.claim_realtime_lock("simust", device_id="phone-b")
+        self.assertEqual(claimed["device_id"], "phone-b")
+
 
 if __name__ == "__main__":
     unittest.main()

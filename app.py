@@ -13114,6 +13114,27 @@ def _run_queued_operator_command(command: dict) -> None:
             result = apply_stop_realtime(payload)
             if (result or {}).get("status") == "ignored":
                 logger.warning("Remote stop-realtime returned ignored: %s", (result or {}).get("message"))
+            # Full Stop frees ownership so a second phone can Play (not field-only).
+            if not bool(payload.get("field_only")):
+                try:
+                    simust_remote.release_realtime_lock(force=True)
+                except Exception:
+                    pass
+                try:
+                    simust_push.push_lab_status({
+                        "lab_online": True,
+                        "operator_lock": None,
+                        "playback-status": {
+                            "state": "idle",
+                            "processes_alive": False,
+                            "session_active": False,
+                        },
+                        "last_remote_action": "stop-realtime",
+                        "last_remote_error": "",
+                        "last_remote_ok_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    })
+                except Exception:
+                    pass
         elif action.startswith("homography-"):
             suffix = action[len("homography-"):]
             _lab_local_request("POST", f"/homography/{suffix}", payload)

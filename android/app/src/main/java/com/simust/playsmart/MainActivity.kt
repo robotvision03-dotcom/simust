@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -288,22 +287,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.main_menu, menu)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_reload -> {
-                loadGui()
-                true
-            }
-            R.id.action_settings -> {
-                openSettings()
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
-        }
+        // No overflow (⋮). Reload/settings stay available from the error panel.
+        return false
     }
 
     private fun openSettings() {
@@ -376,63 +361,13 @@ class MainActivity : AppCompatActivity() {
             Prefs.MODE_LAB -> getString(R.string.title_lab)
             else -> getString(R.string.title_operator)
         }
-        if (Prefs.getMode(this) == Prefs.MODE_LAB) {
-            supportActionBar?.subtitle = getString(R.string.subtitle_lab_lan)
-        }
+        // Status is the blinks on the operator page (slow=online, fast=running).
+        // No "Lab online/offline" or "SIM / mobile data" subtitle text.
+        supportActionBar?.subtitle = null
     }
 
     private fun refreshLabSubtitle() {
-        if (Prefs.getMode(this) == Prefs.MODE_LAB) {
-            runOnUiThread { supportActionBar?.subtitle = getString(R.string.subtitle_lab_lan) }
-            return
-        }
-        if (!NetworkStatus.isOnline(this)) {
-            runOnUiThread { supportActionBar?.subtitle = getString(R.string.subtitle_no_network) }
-            return
-        }
-        val transport = NetworkStatus.transportLabel(this)
-        Thread {
-            try {
-                // Prefer lightweight public /lab-link so an expired WebView login
-                // cannot make the native toolbar say Lab offline.
-                val host = Prefs.getPublicHost(this)
-                val online = readLabOnline(host + "/lab-link")
-                    ?: readLabOnline(host + "/app-config")
-                    ?: false
-                runOnUiThread {
-                    supportActionBar?.subtitle = getString(
-                        if (online) R.string.subtitle_lab_online_net else R.string.subtitle_lab_offline_net,
-                        transport,
-                    )
-                }
-            } catch (_: Exception) {
-                runOnUiThread {
-                    supportActionBar?.subtitle = getString(R.string.subtitle_host_unreachable, transport)
-                }
-            }
-        }.start()
-    }
-
-    private fun readLabOnline(url: String): Boolean? {
-        return try {
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 4000
-            conn.readTimeout = 4000
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Cache-Control", "no-cache")
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            conn.disconnect()
-            if (code !in 200..299) return null
-            when {
-                text.contains("\"lab_online\": true") || text.contains("\"lab_online\":true") -> true
-                text.contains("\"lab_online\": false") || text.contains("\"lab_online\":false") -> false
-                else -> null
-            }
-        } catch (_: Exception) {
-            null
-        }
+        runOnUiThread { supportActionBar?.subtitle = null }
     }
 
     private fun loadGui() {
@@ -442,8 +377,24 @@ class MainActivity : AppCompatActivity() {
         titleForMode()
         applyTextZoom()
         invalidateOptionsMenu()
-        // Always drop stale operator HTML so remote Play/Stop fixes land on tablets.
         webView.clearCache(true)
+        // Operator/Lab UI ships inside the APK so phone installs are not stuck on
+        // stale VPS HTML. APIs still hit the configured host via base URL.
+        val mode = Prefs.getMode(this)
+        if (mode == Prefs.MODE_OPERATOR || mode == Prefs.MODE_LAB) {
+            val baseHost = if (mode == Prefs.MODE_LAB) {
+                Prefs.getLabHost(this)
+            } else {
+                Prefs.getPublicHost(this)
+            }.trimEnd('/') + "/"
+            try {
+                val html = assets.open("operator.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                webView.loadDataWithBaseURL(baseHost, html, "text/html", "UTF-8", url)
+                return
+            } catch (_: Exception) {
+                // Fall through to network load if the bundled page is missing.
+            }
+        }
         webView.loadUrl(url)
     }
 }

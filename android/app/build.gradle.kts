@@ -10,8 +10,8 @@ android {
         applicationId = "com.simust.playsmart"
         minSdk = 24
         targetSdk = 36
-        versionCode = 40
-        versionName = "2.38"
+        versionCode = 43
+        versionName = "2.41"
     }
 
     buildTypes {
@@ -35,6 +35,18 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
+}
+
+// Keep the bundled operator page in sync with repo index.html on every build.
+tasks.register<Copy>("syncOperatorHtml") {
+    from(rootProject.projectDir.parentFile.resolve("index.html"))
+    into(layout.projectDirectory.dir("src/main/assets"))
+    rename { "operator.html" }
+    onlyIf { rootProject.projectDir.parentFile.resolve("index.html").isFile }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("syncOperatorHtml")
 }
 
 afterEvaluate {

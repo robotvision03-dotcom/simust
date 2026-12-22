@@ -109,6 +109,17 @@
         .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
         .btn-realtime { background: linear-gradient(105deg, #2ecc71, #1ea55a); color: #07111f; }
         .btn-realtime:disabled { background: #1a2d4a; color: #8fa0b6; }
+        .btn-realtime.is-arming {
+            background: linear-gradient(105deg, #f0c14b, #d4a017);
+            color: #1a1200;
+            opacity: 1 !important;
+            pointer-events: none;
+            animation: simust-arming-pulse 1.1s ease-in-out infinite;
+        }
+        @keyframes simust-arming-pulse {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.12); }
+        }
         .btn-danger { background: var(--red); color: white; }
         .btn-pause { background: linear-gradient(105deg, #f59e0b, #d97706); color: #07111f; }
         .btn-insta { background: linear-gradient(105deg, #f56040, #833ab4); color: white; }
@@ -131,6 +142,21 @@
         .cabinet-switch input:checked + .slider { background: #2ecc71; }
         .cabinet-switch.is-saver input:checked + .slider { background: #276ce5; }
         .cabinet-switch.is-off { opacity: 0.55; }
+        .cab-chip { display: none; }
+        html.simust-android .cab-chip {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-height: 28px; padding: 4px 10px; border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.18); background: #1a2738;
+            color: #c5d3e6; font-size: 11px; font-weight: 800; letter-spacing: 0.02em;
+            cursor: pointer; user-select: none; white-space: nowrap;
+        }
+        .cab-chip.on { background: rgba(46, 204, 113, 0.22); border-color: rgba(46, 204, 113, 0.65); color: #e8fff2; }
+        .cab-chip.on.is-saver { background: rgba(39, 108, 229, 0.28); border-color: rgba(39, 108, 229, 0.7); }
+        .cab-chip.on.is-mode { background: rgba(212, 175, 55, 0.22); border-color: rgba(212, 175, 55, 0.7); color: #fff4d0; }
+        .cab-chip.on.is-viz { background: rgba(56, 189, 248, 0.22); border-color: rgba(56, 189, 248, 0.7); color: #e0f7ff; }
+        .cab-chip.on.is-insta { background: rgba(225, 48, 108, 0.28); border-color: rgba(225, 48, 108, 0.75); color: #ffe4ef; }
+        .cab-chip:disabled { opacity: 0.45; cursor: default; }
+        .cab-chip.pending { opacity: 0.7; }
         .live-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-inline-end: 8px; animation: pulse 1.5s infinite; }
         .live-dot.active { background: var(--green); }
         .live-dot.paused { background: #f59e0b; }
@@ -605,24 +631,45 @@
         html.simust-android *, html.simust-android *::before, html.simust-android *::after { box-sizing: border-box; }
         html.simust-android .simust-card { min-height: 100dvh; width: 100%; max-width: 100vw; border-radius: 0; overflow-x: hidden; }
         html.simust-android .simust-body { min-height: 0; padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px)); overflow-x: hidden; max-width: 100%; width: 100%; }
-        html.simust-android .simust-header { padding: 10px 12px; gap: 8px; flex-wrap: wrap; width: 100%; max-width: 100%; }
-        html.simust-android .simust-header .header-brand { min-width: 0; flex: 1 1 auto; }
-        html.simust-android .header-cabinet-switches { flex-wrap: wrap; width: 100%; max-width: 100%; justify-content: flex-start; gap: 8px; }
-        html.simust-android .simust-tabs { -webkit-overflow-scrolling: touch; scrollbar-width: thin; width: 100%; max-width: 100%; }
+        html.simust-android {
+            scroll-snap-type: y proximity;
+            scroll-padding-top: 56px;
+        }
+        html.simust-android .simust-header {
+            padding: 6px 8px; gap: 6px; flex-wrap: wrap; width: 100%; max-width: 100%;
+            scroll-snap-align: none;
+            position: sticky; top: 0; z-index: 50;
+            background: #050e1a;
+        }
+        html.simust-android .simust-header .header-brand { min-width: 0; flex: 0 0 auto; }
+        html.simust-android .simust-header h1 { display: none !important; }
+        html.simust-android .simust-header .field-note { display: none !important; }
+        html.simust-android .header-cabinet-switches {
+            flex-wrap: nowrap; width: 100%; max-width: 100%;
+            justify-content: flex-start; gap: 5px; overflow-x: auto;
+            -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+        }
+        html.simust-android .header-cabinet-switches .cabinet-switch { display: none !important; }
+        html.simust-android .header-cabinet-switches .cab-chip { flex: 0 0 auto; }
+        html.simust-android .simust-tabs { display: none !important; }
+        .main-viz-row { display: none !important; }
+        html.simust-android .main-insta-bar { display: none !important; }
+        html.simust-android .toggle-switch { width: 44px; height: 24px; }
+        html.simust-android .slider::before { height: 18px; width: 18px; }
+        html.simust-android input:checked + .slider::before { transform: translateX(20px); }
+        html.simust-android .sim-row-live { gap: 8px; margin-bottom: 8px; }
+        html.simust-android .sim-row-live .text-white { font-size: 12px; }
         html.simust-android .btn-primary, html.simust-android .btn-realtime, html.simust-android .btn-unlock, html.simust-android .login-btn, html.simust-android .btn-logout, html.simust-android .btn-results, html.simust-android .btn-danger, html.simust-android .btn-pause, html.simust-android .btn-resume { min-height: 48px; padding: 12px 20px; font-size: 16px; }
         html.simust-android .btn-realtime { min-height: 56px; min-width: 0; width: 100%; max-width: 100%; font-size: 17px; }
         html.simust-android .tab-button { min-height: 48px; padding: 12px 18px; font-size: 14px; }
         html.simust-android .search-input, html.simust-android .login-input, html.simust-android .modal-box .form-group input { min-height: 48px; font-size: 16px; max-width: 100%; }
         html.simust-android .player-card { min-height: 56px; padding: 14px 16px; max-width: 100%; }
-        html.simust-android .toggle-switch { width: 64px; height: 32px; }
-        html.simust-android .slider::before { height: 26px; width: 26px; }
-        html.simust-android input:checked + .slider::before { transform: translateX(32px); }
-        html.simust-android .lab-link-banner { font-size: 13px; padding: 10px 16px; }
-        /* Stack Field A / Field B on phones; side-by-side only on wide tablets. */
+        html.simust-android .lab-link-banner { font-size: 12px; padding: 8px 12px; }
+        /* One field per snap page on phones; side-by-side only on wide tablets. */
         html.simust-android .field-regions {
             display: grid;
             grid-template-columns: 1fr !important;
-            gap: 12px;
+            gap: 0;
             width: 100%;
             max-width: 100%;
             min-width: 0;
@@ -630,6 +677,12 @@
         @media (min-width: 900px) {
             html.simust-android .field-regions {
                 grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+                gap: 12px;
+            }
+            html.simust-android .field-region {
+                min-height: 0;
+                scroll-snap-align: none;
+                scroll-snap-stop: normal;
             }
         }
         html.simust-android .field-region {
@@ -637,6 +690,10 @@
             max-width: 100%;
             min-width: 0;
             padding: 12px;
+            min-height: calc(100dvh - 72px);
+            scroll-snap-align: start;
+            scroll-snap-stop: normal;
+            box-sizing: border-box;
         }
         html.simust-android .field-region .panel,
         html.simust-android .field-region .transport-bar,
@@ -806,19 +863,20 @@
         }
         .lab-link-banner { display: none; }
         .lab-online-dot {
-            width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+            width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
             background: #8fa0b6; box-shadow: 0 0 0 0 rgba(143,160,182,0.4);
         }
         .lab-online-dot.online {
             background: #2ecc71;
-            animation: lab-blink-slow 2.4s ease-in-out infinite;
+            animation: lab-blink-slow 1.8s ease-in-out infinite;
             box-shadow: 0 0 8px rgba(46,204,113,0.65);
         }
         .lab-online-dot.online.playing {
-            animation: lab-blink-fast 0.45s ease-in-out infinite;
-            box-shadow: 0 0 12px rgba(46,204,113,0.9);
+            background: #f1c40f;
+            animation: lab-blink-fast 0.35s ease-in-out infinite;
+            box-shadow: 0 0 14px rgba(241,196,15,0.95);
         }
-        .lab-online-dot.offline { background: #e74c3c; animation: none; }
+        .lab-online-dot.offline { background: #e74c3c; animation: none; opacity: 0.85; }
         .lab-online-dot.unknown { background: #8fa0b6; animation: none; }
         @keyframes lab-blink-slow {
             0%, 100% { opacity: 1; transform: scale(1); }
@@ -924,6 +982,60 @@
                 if (params.get('app') === 'android' || /SIMUSTAndroid/i.test(navigator.userAgent || '')) {
                     document.documentElement.classList.add('simust-android');
                     if (document.body) document.body.classList.add('simust-android');
+                    // Small flick switches Field A ↔ Field B (no full-page drag needed).
+                    (function installFieldFlickSnap() {
+                        var startY = 0;
+                        var startScroll = 0;
+                        var snapping = false;
+                        var threshold = 36;
+                        var fields = function() {
+                            return Array.prototype.slice.call(
+                                document.querySelectorAll('.field-region')
+                            );
+                        };
+                        var snapTo = function(el) {
+                            if (!el || snapping) return;
+                            snapping = true;
+                            try {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            } catch (e2) {
+                                el.scrollIntoView(true);
+                            }
+                            setTimeout(function() { snapping = false; }, 420);
+                        };
+                        var nearest = function(dir) {
+                            var list = fields();
+                            if (list.length < 2) return null;
+                            var y = window.scrollY || document.documentElement.scrollTop || 0;
+                            var best = list[0];
+                            var bestDist = Infinity;
+                            for (var i = 0; i < list.length; i++) {
+                                var top = list[i].getBoundingClientRect().top + y;
+                                var dist = Math.abs(top - y);
+                                if (dist < bestDist) {
+                                    bestDist = dist;
+                                    best = list[i];
+                                }
+                            }
+                            var idx = list.indexOf(best);
+                            if (dir > 0 && idx < list.length - 1) return list[idx + 1];
+                            if (dir < 0 && idx > 0) return list[idx - 1];
+                            return best;
+                        };
+                        document.addEventListener('touchstart', function(ev) {
+                            if (!ev.touches || !ev.touches.length) return;
+                            startY = ev.touches[0].clientY;
+                            startScroll = window.scrollY || document.documentElement.scrollTop || 0;
+                        }, { passive: true });
+                        document.addEventListener('touchend', function(ev) {
+                            if (snapping) return;
+                            var endY = (ev.changedTouches && ev.changedTouches[0])
+                                ? ev.changedTouches[0].clientY : startY;
+                            var dy = startY - endY;
+                            if (Math.abs(dy) < threshold) return;
+                            snapTo(nearest(dy > 0 ? 1 : -1));
+                        }, { passive: true });
+                    })();
                 }
                 // Unique install id — Manual lock follows this Android/web app instance.
                 var fromQuery = (params.get('device') || '').trim();
@@ -7363,6 +7475,7 @@
             };
 
             var otherAppOwnsRealtime = function() {
+                // Only trust a live lock (idle/stale locks are cleared in sync + VPS get_status).
                 var lock = realtimeLockRef.current;
                 if (!lock || lock.kind !== 'realtime') return false;
                 var mine = String(window.SIMUST_DEVICE_ID || '').trim();
@@ -7401,7 +7514,12 @@
                     }
                 }
                 var lock = blob.operator_lock || pb.realtime_owner || null;
-                if (lock && (lock.kind === 'realtime' || lock.device_id || lock.actor)) {
+                var pbLive = !!(pb && (pb.processes_alive || pb.session_active
+                    || ['playing', 'paused', 'loading', 'starting', 'opening', 'intro',
+                        'level_up', 'level_card', 'wait_per_video', 'per_video_results',
+                        'playing_results', 'playing_final', 'final', 'wait_final'
+                       ].indexOf(String(pb.state || '').toLowerCase()) >= 0));
+                if (lock && (lock.kind === 'realtime' || lock.device_id || lock.actor) && pbLive) {
                     var nextLock = {
                         kind: 'realtime',
                         actor: String(lock.actor || ''),
@@ -7409,7 +7527,9 @@
                         client: String(lock.client || '')
                     };
                     setRealtimeLock(nextLock);
-                } else if (blob && Object.prototype.hasOwnProperty.call(blob, 'operator_lock') && !blob.operator_lock) {
+                } else if ((blob && Object.prototype.hasOwnProperty.call(blob, 'operator_lock') && !blob.operator_lock)
+                        || (lock && lock.kind === 'realtime' && !pbLive)
+                        || (!lock && !pbLive)) {
                     setRealtimeLock(null);
                 }
             };
@@ -7905,6 +8025,7 @@
 
                 setError("");
                 realtimeStartInFlightRef.current = true;
+                setPlayArming(true);
                 realtimeRunningRef.current = true;
                 setRealtimeRunning(true);
                 var together = (combinedA && !playerB) || (combinedB && !playerA);
@@ -8046,6 +8167,7 @@
                 return axios.post("/start-realtime-playback", payload);
                 }).then(function() {
                     realtimeStartInFlightRef.current = false;
+                    setPlayArming(false);
                     var dualMsg;
                     if ((combinedA && !playerB) || (combinedB && !playerA)) {
                         var lead = origin === "B" ? playerB : playerA;
@@ -8204,6 +8326,9 @@
                     };
 
                     var failLabStart = function(msg) {
+                        realtimeStartInFlightRef.current = false;
+                        setPlayArming(false);
+                        remotePlayPendingRef.current = false;
                         realtimeRunningRef.current = false;
                         setRealtimeRunning(false);
                         sessionSavedRef.current = true;
@@ -8515,6 +8640,7 @@
                     realtimeMonitorInterval.current = setTimeout(checkStatus, 800);
                 }).catch(function(e) {
                     realtimeStartInFlightRef.current = false;
+                    setPlayArming(false);
                     var detail = (e.response && e.response.data && e.response.data.detail)
                         ? e.response.data.detail
                         : (e.message || "Failed to start");
@@ -9610,7 +9736,9 @@
                 var ready = fieldPlayReady(fid);
                 var fieldRunning = fieldActuallyPlaying(fid);
                 var stopEnabled = fieldStopEnabled(fid);
-                var playLabel = fieldRunning ? t("playing") : t("realtimePlay");
+                var playLabel = playArming
+                    ? "Starting…"
+                    : (fieldRunning ? t("playing") : t("realtimePlay"));
                 var liveSlot = (liveFieldLevels && liveFieldLevels[fid]) || {};
                 var liveLabel = fieldRunning
                     ? formatLiveLevelLabel(
@@ -9744,20 +9872,8 @@
                                 onChange: function(e) { toggleSimulationField(fid, e.target.checked); }
                             }),
                             React.createElement('span', { className: "slider" })
-                        ),
-                        (fieldRunning && liveLabel) ?
-                        React.createElement('span', {
-                            className: "live-level-badge",
-                            title: "This level / sublevel is running on Field " + fid
-                        }, "RUNNING · " + liveLabel) : null
-                    ) :
-                    ((fieldRunning && liveLabel) ?
-                    React.createElement('div', { className: "sim-row-live" },
-                        React.createElement('span', {
-                            className: "live-level-badge",
-                            title: "This level / sublevel is running on Field " + fid
-                        }, "RUNNING · " + liveLabel)
-                    ) : null),
+                        )
+                    ) : null,
                     !fieldRunning && (fieldActuallyPlaying(isB ? "A" : "B")) && !combined ?
                     React.createElement('p', { className: "field-note" },
                         "Other field is live — Realtime Play here joins beside it."
@@ -9765,9 +9881,10 @@
                     React.createElement('div', { className: "transport-bar" },
                         React.createElement('button', {
                             onClick: function() { startRealtimePlayback(fid); },
-                            disabled: !ready || fieldRunning,
+                            disabled: !ready || fieldRunning || playArming,
                             className: "btn-primary btn-realtime px-6 py-2 font-bold" +
-                                ((!ready || fieldRunning) ? ' opacity-50' : '')
+                                (playArming ? ' is-arming' : '') +
+                                ((!ready || fieldRunning) && !playArming ? ' opacity-50' : '')
                         }, playLabel),
                         React.createElement('button', {
                             onClick: function() { togglePauseField(fid); },
@@ -9822,13 +9939,24 @@
                                     } }, t('logout'))
                             )
                         ),
-                        window.SIMUST_PUBLIC ? React.createElement('span', {
-                            className: 'lab-online-dot ' + (labOnline === true ? 'online' : labOnline === false ? 'offline' : 'unknown')
-                                + (labOnline === true && realtimeRunning ? ' playing' : ''),
-                            title: labOnline === true
-                                ? (realtimeRunning ? 'Realtime Play running' : 'Online')
-                                : (labOnline === false ? 'Offline' : 'Connecting…')
-                        }) : null,
+                        React.createElement('span', {
+                            className: 'lab-online-dot ' + (
+                                (window.SIMUST_PUBLIC ? labOnline === true : true)
+                                    ? 'online'
+                                    : (labOnline === false ? 'offline' : 'unknown')
+                            ) + (
+                                ((window.SIMUST_PUBLIC ? labOnline === true : true)
+                                    && (realtimeRunning || playArming))
+                                    ? ' playing'
+                                    : ''
+                            ),
+                            title: (window.SIMUST_PUBLIC ? labOnline === true : true)
+                                ? ((realtimeRunning || playArming) ? 'Test running' : 'Online')
+                                : (labOnline === false ? 'Offline' : 'Connecting…'),
+                            'aria-label': (window.SIMUST_PUBLIC ? labOnline === true : true)
+                                ? ((realtimeRunning || playArming) ? 'Test running' : 'Online')
+                                : 'Offline'
+                        }),
                         React.createElement('h1', { className: "text-3xl font-black" },
                             React.createElement('span', { className: "gold-accent" }, "SIMUST"),
                             React.createElement('span', { className: "text-white" }, " PLAY IT SMART")
@@ -9839,6 +9967,45 @@
                             : null
                     ),
                     React.createElement('div', { className: "header-cabinet-switches" },
+                        React.createElement('button', {
+                            type: 'button',
+                            className: 'cab-chip' + (systemOn ? ' on' : ''),
+                            title: 'System on/off',
+                            onClick: toggleSystemOn
+                        }, 'System'),
+                        isOperatorStaff ?
+                        React.createElement('button', {
+                            type: 'button',
+                            className: 'cab-chip is-mode' + (simulatorScoreMode === 2 ? ' on' : ''),
+                            title: 'Sim Mode 1: cannot unlock. Mode 2: always unlock.',
+                            onClick: function() {
+                                applySimulatorScoreMode(simulatorScoreMode === 2 ? 1 : 2, true);
+                            }
+                        }, 'Mode ' + (simulatorScoreMode === 1 ? '1' : '2')) : null,
+                        isOperatorStaff ?
+                        React.createElement('button', {
+                            type: 'button',
+                            className: 'cab-chip is-viz' + (visualizationEnabled ? ' on' : ''),
+                            title: 'Camera visualization',
+                            onClick: function() { toggleVisualization(!visualizationEnabled); }
+                        }, 'Viz') : null,
+                        React.createElement('button', {
+                            type: 'button',
+                            className: 'cab-chip is-saver' + ((screensaverOn && systemOn) ? ' on' : ''),
+                            title: 'Screen saver',
+                            disabled: !systemOn,
+                            onClick: toggleScreensaverOn
+                        }, 'Saver'),
+                        React.createElement('button', {
+                            type: 'button',
+                            className: 'cab-chip is-insta' +
+                                (instagramPending ? ' pending' : '') +
+                                (instagramLive ? ' on' : ''),
+                            title: 'Instagram live — Field A camera 1',
+                            disabled: !realtimeRunning || instagramPending,
+                            onClick: toggleInstagramLive
+                        }, instagramPending ? 'Insta…' : (instagramLive ? 'Insta ON' : 'Insta')),
+                        // Legacy toggle markup kept for non-Android / older CSS paths.
                         React.createElement('label', {
                             className: "cabinet-switch" + (systemOn ? "" : " is-off"),
                             title: "System on/off. When off, nothing runs on the arena."
@@ -9849,21 +10016,6 @@
                                     type: "checkbox",
                                     checked: !!systemOn,
                                     onChange: toggleSystemOn
-                                }),
-                                React.createElement('span', { className: "slider" })
-                            )
-                        ),
-                        React.createElement('label', {
-                            className: "cabinet-switch is-saver" + (systemOn ? "" : " is-off"),
-                            title: "Loop screen saver on idle fields while System is on."
-                        },
-                            React.createElement('span', null, "Screen saver"),
-                            React.createElement('span', { className: "toggle-switch" },
-                                React.createElement('input', {
-                                    type: "checkbox",
-                                    checked: !!screensaverOn && !!systemOn,
-                                    disabled: !systemOn,
-                                    onChange: toggleScreensaverOn
                                 }),
                                 React.createElement('span', { className: "slider" })
                             )
@@ -9884,11 +10036,41 @@
                                 }),
                                 React.createElement('span', { className: "slider" })
                             )
-                        ) : null
+                        ) : null,
+                        isOperatorStaff ?
+                        React.createElement('label', {
+                            className: "cabinet-switch",
+                            title: "Camera visualization"
+                        },
+                            React.createElement('span', null, "Viz"),
+                            React.createElement('span', { className: "toggle-switch" },
+                                React.createElement('input', {
+                                    type: "checkbox",
+                                    checked: !!visualizationEnabled,
+                                    onChange: function(e) { toggleVisualization(e.target.checked); }
+                                }),
+                                React.createElement('span', { className: "slider" })
+                            )
+                        ) : null,
+                        React.createElement('label', {
+                            className: "cabinet-switch is-saver" + (systemOn ? "" : " is-off"),
+                            title: "Loop screen saver on idle fields while System is on."
+                        },
+                            React.createElement('span', null, "Screen saver"),
+                            React.createElement('span', { className: "toggle-switch" },
+                                React.createElement('input', {
+                                    type: "checkbox",
+                                    checked: !!screensaverOn && !!systemOn,
+                                    disabled: !systemOn,
+                                    onChange: toggleScreensaverOn
+                                }),
+                                React.createElement('span', { className: "slider" })
+                            )
+                        )
                     )
                 ),
 
-                // TABS
+                // TABS (hidden on Android — use the hamburger menu)
                 React.createElement('div', { className: "simust-tabs" },
                     React.createElement('button', {
                         onClick: function() { setActiveTab('main'); },
@@ -10071,7 +10253,7 @@
                     React.createElement(React.Fragment, null,
                         null,
                         isOperatorStaff ?
-                        React.createElement('div', { className: "flex items-center gap-4 mb-4 flex-wrap" },
+                        React.createElement('div', { className: "flex items-center gap-4 mb-4 flex-wrap main-viz-row" },
                             React.createElement('span', { className: "text-white font-bold" },
                                 t("visualization")),
                             React.createElement('label', { className: "toggle-switch" },
@@ -10087,7 +10269,7 @@
                             renderFieldRegion("A"),
                             renderFieldRegion("B")
                         ),
-                        React.createElement('div', { className: "transport-bar", style: { position: "static" } },
+                        React.createElement('div', { className: "transport-bar main-insta-bar", style: { position: "static" } },
                             React.createElement('button', {
                                 onClick: toggleInstagramLive,
                                 disabled: !realtimeRunning || instagramPending,
