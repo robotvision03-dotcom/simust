@@ -4263,7 +4263,7 @@
     <!-- ============================================================
     Chart.js CDN
     ============================================================ -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="/static/chart.umd.min.js?v=4.4.0"></script>
     <script src="/static/i18n.js?v=20260915c"></script>
     <script>
       // Async-load large advice map so login/dashboard open without blocking on ~500KB JS.
@@ -5117,36 +5117,61 @@
                 return levelId.split('/')[0];
             }
 
-            // Display only: S0.T2 → C1.T2 (internal ids stay S*). Matches operator.
+            // Display only: S0.T2 / A-T2 → C1.T2 / C2.T2. Never show A-T* or raw S*.
+            function normalizeThemeSeries(themeRaw) {
+                var theme = String(themeRaw || '')
+                    .replace(/^(Foundation|Entry|Activated|High Performance|Elite|World[- ]?Class)\s*[·,\-:]?\s*/i, '')
+                    .trim();
+                if (!theme) return null;
+                var m;
+                m = theme.match(/^C(\d+)\.T(\d+)$/i);
+                if (m) return { component: parseInt(m[1], 10), test: m[2], done: true };
+                m = theme.match(/^S(\d+)[.-]?T(\d+)$/i);
+                if (m) return { series: parseInt(m[1], 10), test: m[2] };
+                m = theme.match(/^A2[.-]?T(\d+)$/i);
+                if (m) return { series: 3, test: m[1] };
+                m = theme.match(/^A1[.-]?T(\d+)$/i);
+                if (m) return { series: 2, test: m[1] };
+                m = theme.match(/^A0[.-]?T(\d+)$/i);
+                if (m) return { series: 0, test: m[1] };
+                m = theme.match(/^A[.-]?T(\d+)$/i);
+                if (m) return { series: 1, test: m[1] };
+                return null;
+            }
             function formatComponentLabel(levelId, themeOrDisplay) {
                 var id = String(levelId || '');
                 var theme = String(themeOrDisplay || '');
                 if (!theme && id.indexOf('/') >= 0) {
                     theme = id.split('/').slice(1).join('/') || '';
                 }
-                theme = String(theme)
-                    .replace(/^(Foundation|Entry|Activated|High Performance|Elite|World[- ]?Class)\s*[·,\-:]?\s*/i, '')
-                    .trim();
-                var match = theme.match(/S(\d+)\.T(\d+)/i);
-                if (!match) return theme || '';
-                var series = parseInt(match[1], 10);
-                var testNum = match[2];
-                var component = series + 1; // Entry→WC: S0=C1, S1=C2, …
                 if (/L00-Foundation|Foundation/i.test(id) && !/L0[1-5]-/i.test(id)) {
-                    return theme; // Foundation playlists stay SF-*
+                    var plain = String(theme || '').replace(/^(Foundation)\s*[·,\-:]?\s*/i, '').trim();
+                    return plain || theme || '';
                 }
-                return 'C' + component + '.T' + testNum;
+                var fromId = null;
+                if (id.indexOf('/') >= 0) {
+                    fromId = normalizeThemeSeries((id.split('/').slice(1).join('/') || '').split('/')[0]);
+                }
+                var parsed = normalizeThemeSeries(theme) || fromId || normalizeThemeSeries(id);
+                if (!parsed) return theme || '';
+                if (parsed.done) return 'C' + parsed.component + '.T' + parsed.test;
+                return 'C' + (parsed.series + 1) + '.T' + parsed.test;
             }
 
-            /** Rewrite any leftover S#.T# tokens in user-visible strings. */
+            /** Rewrite leftover S#.T# / A-T# tokens in user-visible strings. */
             function rewriteStoCDisplay(text, levelIdHint) {
                 var hint = String(levelIdHint || text || '');
-                return String(text || '').replace(/\bS(\d+)\.T(\d+)\b/gi, function(_m, s, t) {
+                var out = String(text || '');
+                out = out.replace(/\bA2[.-]?T(\d+)\b/gi, function(_m, t) { return 'C4.T' + t; });
+                out = out.replace(/\bA1[.-]?T(\d+)\b/gi, function(_m, t) { return 'C3.T' + t; });
+                out = out.replace(/\bA[.-]?T(\d+)\b/gi, function(_m, t) { return 'C2.T' + t; });
+                out = out.replace(/\bS(\d+)\.T(\d+)\b/gi, function(_m, s, t) {
                     if (/Foundation|SF-\d/i.test(hint) && !/L0[1-5]-|Entry|Activated|High|Elite|World/i.test(hint)) {
                         return _m;
                     }
                     return 'C' + (parseInt(s, 10) + 1) + '.T' + t;
                 });
+                return out;
             }
 
             function getMainLevelIndex(levelId) {
@@ -6729,17 +6754,32 @@
                     return day + ' ' + hh + ':' + mm + '\n' + levelLine;
                 });
 
-                var aeData = pageData.map(function(s) { return s.statistics && s.statistics.avg_ae || 0; });
-                var aetData = pageData.map(function(s) { return s.statistics && s.statistics.avg_finishing_time || 0; });
-                var bdpData = pageData.map(function(s) { return s.statistics && s.statistics.total_distance || 0; });
-                var aacData = pageData.map(function(s) {
-                    var stats = s.statistics || {};
-                    var total = (stats.correct || 0) + (stats.late || 0) + (stats.wrong || 0) + (stats.miss || 0);
-                    return total > 0 ? ((stats.correct || 0) + (stats.late || 0)) / total * 100 : 0;
+                var aeData = pageData.map(function(s) {
+                    var m = computeSessionMetrics(s);
+                    return m.avgAe || 0;
                 });
-
+                var aetData = pageData.map(function(s) {
+                    var m = computeSessionMetrics(s);
+                    return m.avgFinishingTime || 0;
+                });
+                var bdpData = pageData.map(function(s) {
+                    var m = computeSessionMetrics(s);
+                    return m.totalDistance || 0;
+                });
+                var aacData = pageData.map(function(s) {
+                    var m = computeSessionMetrics(s);
+                    return m.aac || 0;
+                });
                 var canvas = document.getElementById('trendChartCombined');
                 if (!canvas) return;
+                if (typeof Chart === 'undefined') {
+                    var ctxMissing = canvas.getContext('2d');
+                    ctxMissing.clearRect(0, 0, canvas.width, canvas.height);
+                    ctxMissing.fillStyle = '#8fa0b6';
+                    ctxMissing.font = '14px sans-serif';
+                    ctxMissing.fillText('Chart library not loaded — check network / reload.', 12, 28);
+                    return;
+                }
                 if (trendChartCombined) {
                     trendChartCombined.destroy();
                     trendChartCombined = null;

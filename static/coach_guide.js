@@ -72,9 +72,11 @@
       },
       {
         type: "iframe",
-        src: "/docs/players-scenarios" + hash,
+        src: ((typeof location !== "undefined" && location.origin) ? location.origin : "") +
+          "/docs/players-scenarios" + hash,
         title: title || "Players formations",
         height: "78vh",
+        referrerPolicy: "no-referrer-when-downgrade",
       },
       {
         type: "callout",
@@ -82,7 +84,8 @@
         html:
           '<strong>Full page.</strong> <a href="/docs/players-scenarios' +
           hash +
-          '" target="_blank" rel="noopener">Open Players scenarios documentation</a> in a new tab.',
+          '" target="_blank" rel="noopener">Open Players scenarios documentation</a> in a new tab. ' +
+          "If images are blank on the phone, the lab/VPS is missing <code>/static/Players-Images</code> — deploy that folder.",
       },
     ];
   }
@@ -1306,6 +1309,9 @@
           className: "coach-guide-iframe",
           src: b.src,
           title: b.title || "Documentation",
+          loading: "lazy",
+          referrerPolicy: b.referrerPolicy || "no-referrer-when-downgrade",
+          allow: "fullscreen",
           style: {
             width: "100%",
             height: b.height || "78vh",

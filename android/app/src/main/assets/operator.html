@@ -966,7 +966,7 @@
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.2/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="/static/i18n.js?v=20260916a"></script>
-    <script src="/static/coach_guide.js?v=20261213a"></script>
+    <script src="/static/coach_guide.js?v=20261222a"></script>
 
     <script>
         // Replace all optional chaining (?.) with safe checks to avoid syntax errors
@@ -1450,21 +1450,50 @@
             return 0;
         };
 
-        // Operator display: Session → Component (S→C).
+        // Operator display: Session → Component (S→C). Never show A-T* or raw S*.
         // Entry / Activated / High Performance / Elite / World Class: S0→C1, S1→C2, …
+        // Legacy folders: A-T#=S1, A1.T#=S2, A2.T#=S3.
+        var normalizeThemeSeries = function(themeRaw) {
+            var theme = String(themeRaw || '').trim();
+            theme = theme.replace(/^(Foundation|Entry|Activated|High Performance|Elite|World[- ]?Class)\s*[·,\-:]?\s*/i, '').trim();
+            if (!theme) return null;
+            if (/^C(\d+)\.T(\d+)$/i.test(theme)) {
+                var cm = theme.match(/^C(\d+)\.T(\d+)$/i);
+                return { component: parseInt(cm[1], 10), test: cm[2], done: true };
+            }
+            var m;
+            m = theme.match(/^S(\d+)[.-]?T(\d+)$/i);
+            if (m) return { series: parseInt(m[1], 10), test: m[2] };
+            m = theme.match(/^A2[.-]?T(\d+)$/i);
+            if (m) return { series: 3, test: m[1] };
+            m = theme.match(/^A1[.-]?T(\d+)$/i);
+            if (m) return { series: 2, test: m[1] };
+            m = theme.match(/^A0[.-]?T(\d+)$/i);
+            if (m) return { series: 0, test: m[1] };
+            m = theme.match(/^A[.-]?T(\d+)$/i);
+            if (m) return { series: 1, test: m[1] };
+            return null;
+        };
         var formatComponentLabel = function(levelId, themeOrDisplay) {
             var id = String(levelId || '');
             var theme = String(themeOrDisplay || '');
             if (!theme && id.indexOf('/') >= 0) {
-                theme = id.split('/')[1] || '';
+                theme = id.split('/').slice(1).join('/') || '';
             }
-            theme = theme.replace(/^(Foundation|Entry|Activated|High Performance|Elite|World Class)\s+/i, '').trim();
-            var match = theme.match(/^S(\d+)\.T(\d+)$/i);
-            if (!match) return theme || id;
-            var series = parseInt(match[1], 10);
-            var testNum = match[2];
+            // Prefer S# token from the full level id when theme is a legacy folder name.
+            var fromId = null;
+            var idTheme = '';
+            if (id.indexOf('/') >= 0) {
+                idTheme = id.split('/').slice(1).join('/') || '';
+                fromId = normalizeThemeSeries(idTheme.split('/')[0] || idTheme);
+            }
+            var parsed = normalizeThemeSeries(theme) || fromId || normalizeThemeSeries(id);
+            if (!parsed) return theme || idTheme || id;
+            if (parsed.done) return 'C' + parsed.component + '.T' + parsed.test;
+            var series = parsed.series;
+            var testNum = parsed.test;
             var component = series;
-            if (/L01-Entry|L02-Activated|L03-HighPerformance|L04-Elite|L05-WorldClass/i.test(id)) {
+            if (/L01-Entry|L02-Activated|L03-HighPerformance|L04-Elite|L05-WorldClass/i.test(id + ' ' + theme)) {
                 component = series + 1;
             }
             return 'C' + component + '.T' + testNum;
@@ -8659,7 +8688,7 @@
             };
 
             var setInstagramOff = function() {
-                if (!instagramLive && !instagramPendingRef.current) return;
+                // Always queue stop — do not skip when UI already flipped off.
                 instagramPendingRef.current = false;
                 setInstagramPending(false);
                 setInstagramLive(false);
@@ -8668,16 +8697,17 @@
 
             var toggleInstagramLive = function() {
                 if (!realtimeRunningRef.current && !realtimeRunning) return;
-                if (instagramPendingRef.current) return;
                 var next = !instagramLive;
+                // Allow Stop even while go-live is still pending; only block a second Start.
+                if (next && instagramPendingRef.current) return;
                 if (next) {
                     // Keep the button lit while go-live runs (can take many seconds).
                     instagramPendingRef.current = true;
                     setInstagramPending(true);
                     setInstagramLive(true);
                 } else {
-                    instagramPendingRef.current = false;
-                    setInstagramPending(false);
+                    instagramPendingRef.current = true;
+                    setInstagramPending(true);
                     setInstagramLive(false);
                 }
                 axios.post("/instagram-live", { on: next }).then(function(res) {
@@ -10002,9 +10032,11 @@
                                 (instagramPending ? ' pending' : '') +
                                 (instagramLive ? ' on' : ''),
                             title: 'Instagram live — Field A camera 1',
-                            disabled: !realtimeRunning || instagramPending,
+                            disabled: !realtimeRunning || (instagramPending && !instagramLive),
                             onClick: toggleInstagramLive
-                        }, instagramPending ? 'Insta…' : (instagramLive ? 'Insta ON' : 'Insta')),
+                        }, instagramPending
+                            ? (instagramLive ? 'Insta…' : 'Stopping…')
+                            : (instagramLive ? 'Insta ON' : 'Insta')),
                         // Legacy toggle markup kept for non-Android / older CSS paths.
                         React.createElement('label', {
                             className: "cabinet-switch" + (systemOn ? "" : " is-off"),
@@ -10272,13 +10304,15 @@
                         React.createElement('div', { className: "transport-bar main-insta-bar", style: { position: "static" } },
                             React.createElement('button', {
                                 onClick: toggleInstagramLive,
-                                disabled: !realtimeRunning || instagramPending,
+                                disabled: !realtimeRunning || (instagramPending && !instagramLive),
                                 title: "Go live on Instagram with Field A camera 1",
                                 className: "btn-primary px-6 py-2 font-bold" +
                                     (instagramPending ? " btn-insta-pending"
                                         : (instagramLive ? " btn-insta-on" : " btn-insta")) +
                                     (!realtimeRunning ? " opacity-50" : "")
-                            }, instagramPending ? "Insta…" : (instagramLive ? "Insta ON" : "Insta"))
+                            }, instagramPending
+                                ? (instagramLive ? "Insta…" : "Stopping…")
+                                : (instagramLive ? "Insta ON" : "Insta"))
                         ),
                         savingSession ?
                         React.createElement('div', { className: "mb-4 p-2 bg-blue-600/20 rounded-xl text-center" },

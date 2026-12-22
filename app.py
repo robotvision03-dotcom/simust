@@ -2004,6 +2004,22 @@ def _append_performance_trend_session(
         player_dir = os.path.join(PLAYER_REPORTS_DIR, player_id)
         os.makedirs(player_dir, exist_ok=True)
         session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3] + "_final"
+        # Store canonical S#.T# (never legacy A-T#) so portals format to C#.T#.
+        level = simust_progress.normalize_level_id(str(level or "").strip()) or str(level or "").strip()
+        subdirectory = str(subdirectory or "").strip()
+        if subdirectory and "/" not in subdirectory:
+            subdirectory = (
+                simust_progress.normalize_level_id(f"{level.split('/')[0]}/{subdirectory}")
+                .split("/")[-1]
+                if level
+                else subdirectory
+            )
+        elif subdirectory:
+            subdirectory = simust_progress.normalize_level_id(
+                subdirectory if "/" in subdirectory else f"{level}/{subdirectory}"
+            )
+            if "/" in subdirectory:
+                subdirectory = subdirectory.split("/", 1)[1]
         stats = {
             "correct": int((statistics or {}).get("correct") or 0),
             "late": int((statistics or {}).get("late") or 0),
@@ -4153,18 +4169,39 @@ def _foundation_subdirs_for_operator():
 
 
 def format_operator_component_label(level_id: str) -> str:
-    """Operator display: Session → Component (S→C). Keep internal ids as S*.
+    """Operator display: Session → Component (S→C). Never show A-T* or raw S*.
 
     Entry / Activated / HP / Elite / World Class: S0→C1, S1→C2, …
+    Legacy folders: A-T#=S1, A1.T#=S2, A2.T#=S3.
     """
-    cid = simust_progress.normalize_level_id(level_id)
+    raw = str(level_id or "").strip()
+    cid = simust_progress.normalize_level_id(raw)
+    # Bare theme tokens (e.g. session.subdirectory = "A-T5") still convert.
+    if "/" not in str(cid or ""):
+        probe = f"L02-Activated/{cid or raw}"
+        cid = simust_progress.normalize_level_id(probe)
+        if "/" in cid:
+            theme = cid.split("/", 1)[1]
+            match = re.match(r"^S(\d+)\.T(\d+)$", str(theme), re.I)
+            if match:
+                return f"C{int(match.group(1)) + 1}.T{match.group(2)}"
+        already = re.match(r"^C(\d+)\.T(\d+)$", str(raw), re.I)
+        if already:
+            return f"C{already.group(1)}.T{already.group(2)}"
+        return str(raw or "")
     parts = str(cid or "").split("/")
-    if len(parts) < 2:
-        return str(cid or level_id or "")
     main, theme = parts[0], parts[1]
     match = re.match(r"^S(\d+)\.T(\d+)$", str(theme), re.I)
     if not match:
-        return theme
+        # Last chance: normalize theme alone then map.
+        alone = simust_progress.normalize_level_id(f"{main}/{theme}")
+        alone_theme = alone.split("/")[1] if "/" in alone else theme
+        match = re.match(r"^S(\d+)\.T(\d+)$", str(alone_theme), re.I)
+        if not match:
+            c_match = re.match(r"^C(\d+)\.T(\d+)$", str(theme), re.I)
+            if c_match:
+                return f"C{c_match.group(1)}.T{c_match.group(2)}"
+            return theme
     series = int(match.group(1))
     test_num = match.group(2)
     if main in (
