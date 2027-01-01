@@ -28,6 +28,7 @@ def rewrite_elders_html(html: str) -> str:
     text = str(html or "")
     replacements = (
         ('href="/settings"', 'href="/elders/settings"'),
+        ('href="/game1"', 'href="/game1"'),
         ('href="/"', 'href="/elders/"'),
         ('fetch("/', 'fetch("/elders/'),
         ('post("/', 'post("/elders/'),

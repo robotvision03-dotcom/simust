@@ -79,7 +79,7 @@
 <body>
     <header>
         <div class="brand">Game 1 · Car</div>
-        <a class="back" href="/play">PLAY</a>
+        <a class="back" id="back-link" href="/elders/">Elders</a>
     </header>
     <main>
         <canvas id="game" width="720" height="640"></canvas>
@@ -98,6 +98,7 @@
                 <p id="pose-status">Starting camera and pose estimation…</p>
             </div>
             <div class="pose-wrap">
+                <img id="elders-frame" alt="Elders pose stream" style="display:none;width:100%;height:100%;object-fit:cover;" />
                 <video id="cam" playsinline muted></video>
                 <canvas id="pose-overlay"></canvas>
             </div>
@@ -308,10 +309,66 @@
         document.getElementById('restart-btn').onclick = resetGame;
         resetGame();
         requestAnimationFrame(loop);
-        startMediaPipe().catch(function(err) {
-            setStatus('Camera or pose could not start: ' + (err && err.message ? err.message : err));
-            startBackendFallback().catch(function(err2) {
-                setStatus('Could not start pose estimation: ' + (err2 && err2.message ? err2.message : err2));
+        function cocoPoint(raw) {
+            if (!raw || raw.length < 2) return null;
+            if (raw.length >= 3 && Number(raw[2]) < 0.25) return null;
+            return { x: Number(raw[0]), y: Number(raw[1]) };
+        }
+        function steerFromArms(arms) {
+            if (!arms) return 'straight';
+            var ls = cocoPoint(arms.left_shoulder);
+            var rs = cocoPoint(arms.right_shoulder);
+            var lw = cocoPoint(arms.left_wrist);
+            var rw = cocoPoint(arms.right_wrist);
+            var lh = cocoPoint(arms.left_hip);
+            var rh = cocoPoint(arms.right_hip);
+            if (!ls || !rs || !lw || !rw) {
+                poseReady = false;
+                return 'straight';
+            }
+            poseReady = true;
+            var shY = (ls.y + rs.y) * 0.5;
+            var torso = (lh && rh) ? Math.max(8, Math.abs(((lh.y + rh.y) * 0.5) - shY)) : 80;
+            var leftDown = (lw.y - ls.y) / torso;
+            var rightUp = (rs.y - rw.y) / torso;
+            var leftBelowRight = (lw.y - rw.y) / torso;
+            if (rightUp >= 0.06 && leftBelowRight >= 0.10) return 'right';
+            if (leftDown >= 0.22 && leftBelowRight >= 0.10) return 'left';
+            return 'straight';
+        }
+        async function startEldersPose() {
+            var probe = await fetch('/elders/status', { cache: 'no-store' });
+            if (!probe.ok) throw new Error('Elders status unavailable');
+            var frame = document.getElementById('elders-frame');
+            var videoEl = document.getElementById('cam');
+            if (videoEl) videoEl.style.display = 'none';
+            if (frame) frame.style.display = 'block';
+            setStatus('Using Elders pose estimation. Lower left arm for left, raise right arm for right.');
+            async function tick() {
+                try {
+                    var res = await fetch('/elders/status', { cache: 'no-store' });
+                    var data = await res.json();
+                    var screens = data.screens || {};
+                    var arms = null;
+                    ['5', '2'].forEach(function(sid) {
+                        if (!arms && screens[sid] && screens[sid].person && screens[sid].arms) arms = screens[sid].arms;
+                    });
+                    setSteer(steerFromArms(arms));
+                    setStatus(arms ? ('Elders pose · ' + (steer || 'straight')) : 'Stand in the Elders camera view so both arms are visible.');
+                    if (frame) frame.src = '/elders/frame.jpg?t=' + Date.now();
+                } catch (err) {
+                    setStatus('Waiting for the Elders pose stream.');
+                }
+                setTimeout(tick, 180);
+            }
+            tick();
+        }
+        startEldersPose().catch(function() {
+            startMediaPipe().catch(function(err) {
+                setStatus('Camera or pose could not start: ' + (err && err.message ? err.message : err));
+                startBackendFallback().catch(function(err2) {
+                    setStatus('Could not start pose estimation: ' + (err2 && err2.message ? err2.message : err2));
+                });
             });
         });
     </script>

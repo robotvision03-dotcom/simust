@@ -26,6 +26,11 @@ class EldersRemoteGoTests(unittest.TestCase):
         self.assertIn("This project is empty for now.", text)
         self.assertNotIn("if (kind === 'go')", text)
         self.assertIn("Opening the Elders project.", text)
+        elders_app = os.path.join(os.path.dirname(ROOT), "elders", "app.py")
+        with open(elders_app, encoding="utf-8") as fh:
+            elders_text = fh.read()
+        self.assertIn('id="game1Btn"', elders_text)
+        self.assertIn("Game 1", elders_text)
         self.assertIn("Opening the Elders profile page.", text)
         self.assertIn("kind === 'play'", text)
         self.assertIn("'/play'", text)
@@ -34,6 +39,7 @@ class EldersRemoteGoTests(unittest.TestCase):
     def test_rewrite_keeps_elders_calls_on_this_host(self):
         html = (
             '<a class="btn" href="/settings">Settings</a>'
+            '<a class="btn" id="game1Btn" href="/game1">Game 1</a>'
             '<a class="btn ghost" href="/">Back to live</a>'
             'const data=await (await fetch("/status")).json();'
             'await post("/start", {mode:feedMode});'
@@ -42,6 +48,8 @@ class EldersRemoteGoTests(unittest.TestCase):
         )
         out = simust_elders_proxy.rewrite_elders_html(html)
         self.assertIn('href="/elders/settings"', out)
+        self.assertIn('href="/game1"', out)
+        self.assertIn("Game 1", out)
         self.assertIn('href="/elders/"', out)
         self.assertIn('fetch("/elders/status")', out)
         self.assertIn('post("/elders/start"', out)
