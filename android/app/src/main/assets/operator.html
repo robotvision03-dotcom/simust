@@ -222,6 +222,12 @@
         .level-sub-lock, .level-sub-unlock { flex: 0 0 auto; min-width: 76px; margin: 8px 8px 8px 0; border-radius: 6px; border: none; font-weight: 800; cursor: pointer; padding: 8px 10px; }
         .level-sub-unlock { background: #2ecc71; color: #07111f; }
         .level-sub-lock { background: #1a2d4a; color: #ead48f; }
+        .level-lock-switch { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+        .level-lock-switch button { flex: 1 1 90px; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: #07111f; color: #dbe7f5; font-weight: 800; cursor: pointer; padding: 8px 10px; }
+        .level-lock-switch button.active { background: #0b1c34; color: #7ca8f8; border-color: #7ca8f8; }
+        .level-lock-switch button.lock-all.active { color: #ead48f; border-color: #ead48f; }
+        .level-lock-switch button.unlock-all.active { color: #86efac; border-color: #4ade80; }
+        .level-lock-note { margin: -4px 0 10px; color: #9fb0c3; font-size: 12px; line-height: 1.35; }
         .player-card { background: var(--portal-panel); border-radius: 8px; border: 1px solid var(--line); padding: 12px 18px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: 0.2s; }
         .player-card:hover { border-color: var(--gold); background: #10243f; }
         .player-card.active { border-color: var(--gold); background: #10243f; }
@@ -1004,7 +1010,7 @@
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.2/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="/static/i18n.js?v=20260916a"></script>
-    <script src="/static/coach_guide.js?v=20270101d"></script>
+    <script src="/static/coach_guide.js?v=20270101e"></script>
 
     <script>
         // Replace all optional chaining (?.) with safe checks to avoid syntax errors
@@ -2671,6 +2677,8 @@
             var selectedSubdirectory = props.selectedSubdirectory || '';
             var onSubdirectoryChange = props.onSubdirectoryChange || function() {};
             var canManageLevels = !!props.canManageLevels;
+            var onLevelLockMode = props.onLevelLockMode || function() {};
+            var levelLockMode = String(props.levelLockMode || 'current');
             var sessionCredits = props.sessionCredits || 0;
             var eligibleLevels = props.eligibleLevels || [];
             var t = props.t || function(k) { return k; };
@@ -3036,6 +3044,29 @@
                 ),
                 allLevels && allLevels.length > 0 && selectedPlayer &&
                 React.createElement('div', { className: "mt-4" },
+                    canManageLevels ?
+                    React.createElement('div', { className: "level-lock-switch", role: "group", "aria-label": "Level lock mode" },
+                        [
+                            { id: 'current', label: 'Current', cls: '' },
+                            { id: 'lock_all', label: 'Lock all', cls: 'lock-all' },
+                            { id: 'unlock_all', label: 'Unlock all', cls: 'unlock-all' }
+                        ].map(function(item) {
+                            return React.createElement('button', {
+                                key: item.id,
+                                type: "button",
+                                className: (item.cls + (levelLockMode === item.id ? " active" : "")).trim(),
+                                onClick: function() { onLevelLockMode(item.id); }
+                            }, item.label);
+                        })
+                    ) : null,
+                    canManageLevels ?
+                    React.createElement('div', { className: "level-lock-note" },
+                        levelLockMode === 'lock_all'
+                            ? "All tests are locked. You can still unlock one test by hand."
+                            : (levelLockMode === 'unlock_all'
+                                ? "All tests are unlocked. You can still lock one test by hand."
+                                : "Current mode keeps the tests this player has already unlocked, and the rest stay locked.")
+                    ) : null,
                     React.createElement('label', { className: "block text-xs text-gray-400 mb-2" },
                         t("trainingLevel")),
                     React.createElement('div', { className: "level-main-row" },
@@ -6504,7 +6535,8 @@
                     (progress.unlocked_playlists || []).join(","),
                     (progress.completed_levels || []).join(","),
                     (progress.manually_locked_levels || []).join(","),
-                    (progress.manually_locked_playlists || []).join(",")
+                    (progress.manually_locked_playlists || []).join(","),
+                    progress.level_lock_mode || "current"
                 ].join("|");
             };
 
@@ -7353,6 +7385,38 @@
                     console.error(e);
                     showToast("Lock error: " + (e.response ? e.response.data.detail : e.message), 'error');
                     delete progressHoldUntilRef.current[selectedPlayerId];
+                    loadPlayers();
+                });
+            };
+
+            var levelLockModePath = function() {
+                return window.SIMUST_PUBLIC ? "/staff-level-lock-mode" : "/level-lock-mode";
+            };
+
+            var handleLevelLockMode = function(playerId, mode, refreshA, refreshB) {
+                if (!playerId) { showToast("Select a player first", 'error'); return; }
+                if (!isAdmin && role !== 'coach' && role !== 'manager') {
+                    showToast("Only a coach or admin can change level locks", 'error');
+                    return;
+                }
+                progressHoldUntilRef.current[playerId] = Date.now() + 8000;
+                axios.post(levelLockModePath(), { player_id: playerId, mode: mode }).then(function(res) {
+                    var st = (res.data && res.data.status) || '';
+                    if (st === "success" || st === "info" || st === "queued") {
+                        showToast((res.data && res.data.message) || "Level lock mode updated", 'success');
+                        if (res.data && res.data.progress) {
+                            applyServerProgressToPlayer(playerId, res.data.progress, refreshA, refreshB);
+                        } else {
+                            loadPlayers();
+                        }
+                    } else {
+                        showToast((res.data && res.data.message) || "Level lock mode failed", 'error');
+                        delete progressHoldUntilRef.current[playerId];
+                        loadPlayers();
+                    }
+                }).catch(function(e) {
+                    showToast("Level lock mode error: " + (e.response ? e.response.data.detail : e.message), 'error');
+                    delete progressHoldUntilRef.current[playerId];
                     loadPlayers();
                 });
             };
@@ -10069,6 +10133,10 @@
                         onUnlockLevel: handleUnlockLevelB,
                         onLockLevel: handleLockLevelB,
                         canManageLevels: isAdmin || isCoach,
+                        levelLockMode: ((getSelectedPlayerB() || {}).progress || {}).level_lock_mode || "current",
+                        onLevelLockMode: function(mode) {
+                            handleLevelLockMode(selectedPlayerBId, mode, selectedPlayerId === selectedPlayerBId, true);
+                        },
                         onLevelChange: function(next) {
                             setSelectedLevelB(next);
                             setSelectedSubdirectoryB("");
@@ -10115,6 +10183,10 @@
                         onUnlockLevel: handleUnlockLevel,
                         onLockLevel: handleLockLevel,
                         canManageLevels: isAdmin || isCoach,
+                        levelLockMode: ((getSelectedPlayer() || {}).progress || {}).level_lock_mode || "current",
+                        onLevelLockMode: function(mode) {
+                            handleLevelLockMode(selectedPlayerId, mode, true, selectedPlayerBId === selectedPlayerId);
+                        },
                         onLevelChange: function(next) {
                             setSelectedLevel(next);
                             setSelectedSubdirectory("");

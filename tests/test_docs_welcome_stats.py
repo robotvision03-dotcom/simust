@@ -26,6 +26,19 @@ class DocsWelcomeStatsTests(unittest.TestCase):
         self.assertEqual(20 + 50 + 75 + 100 + 125 + 125, 495)
         self.assertEqual(200 + 500 + 750 + 1000 + 1400 + 1875, 5725)
 
+    def test_docs_use_content_labels_not_series_s(self):
+        with open(os.path.join(ROOT, "static", "coach_guide.js"), encoding="utf-8") as fh:
+            guide = fh.read()
+        self.assertNotRegex(guide, r"\bS[0-4]\b")
+        self.assertIn("Players 2 C1 · Players C2 · Numbers C3 · Divergent C4 · Sum C5", guide)
+        with open(os.path.join(ROOT, "docs", "players_scenarios.html"), encoding="utf-8", errors="replace") as fh:
+            html = fh.read()
+        self.assertNotIn("/ S0", html)
+        self.assertNotIn("/ S1", html)
+        self.assertNotIn("/ S4", html)
+        self.assertIn("Elite Players 1 (C1)", html)
+        self.assertIn("World Class Players 2 (C1)", html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ ALLOWED_ACTIONS = {
     "lab-upsert-player",
     "unlock-level",
     "lock-level",
+    "level-lock-mode",
     "homography-capture",
     "homography-compute",
     "homography-save",

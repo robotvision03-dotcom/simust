@@ -428,6 +428,69 @@ class FinishBallsTests(unittest.TestCase):
         self.assertNotAlmostEqual(done["avg_ae"], early["avg_ae"])
         self.assertLess(done["aet"], 30.0)
 
+    def test_timeout_fillers_do_not_hide_an_all_correct_finish(self):
+        from app import summarize_results_section_metrics
+
+        rows = []
+        for i in range(1, 11):
+            rows.append({
+                "id": f"S{i}",
+                "action": "PASS",
+                "result": "Correct",
+                "finish_balls": True,
+                "actions_in_set": 10,
+                "balls_budget_sec": 30.0,
+                "balls_clock_sec": 20.0,
+                "video_index": 1,
+            })
+        for i in range(1, 11):
+            rows.append({
+                "id": f"T1a{i}",
+                "action": "PASS",
+                "result": "Wrong",
+                "finish_balls": True,
+                "actions_in_set": 10,
+                "balls_budget_sec": 30.0,
+                "balls_clock_sec": 30.0,
+                "video_index": 1,
+            })
+        rows.append({
+            "id": "S48",
+            "action": "PASS",
+            "result": "Wrong",
+            "finish_balls": True,
+            "actions_in_set": 10,
+            "balls_budget_sec": 30.0,
+            "balls_clock_sec": 30.0,
+            "video_index": 1,
+        })
+        board = summarize_results_section_metrics(rows)
+        self.assertEqual(board["correct"], 10)
+        self.assertEqual(board["wrong"], 0)
+        self.assertAlmostEqual(board["aac"], 100.0)
+        self.assertAlmostEqual(board["aet"], 20.0)
+
+    def test_no_correct_finish_scores_every_ring_zero(self):
+        from app import summarize_results_section_metrics
+
+        rows = [{
+            "id": f"T1a{i}",
+            "action": "PASS",
+            "result": "Wrong",
+            "finish_balls": True,
+            "actions_in_set": 10,
+            "balls_budget_sec": 30.0,
+            "balls_clock_sec": 30.0,
+            "video_index": 1,
+            "total_distance": 15,
+        } for i in range(1, 11)]
+        board = summarize_results_section_metrics(rows)
+        self.assertEqual(board["correct"], 0)
+        self.assertEqual(board["aac"], 0.0)
+        self.assertEqual(board["avg_ae"], 0.0)
+        self.assertEqual(board["aet"], 0.0)
+        self.assertEqual(board["total_distance"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

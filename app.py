@@ -1537,6 +1537,7 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
     before = simust_play_events.progress_snapshot(progress)
     force_pass = bool(statistics.get("force_pass"))
     ok, play_reason = simust_progress.can_play(progress, level_played, subdirectory)
+    score_lock_mode = simust_progress.begin_score_on_real_progress(progress)
     if not ok:
         # Admin test / Mode 2 can finish a set that was not yet marked open.
         # Still record the final and allow a pass to unlock the next set.
@@ -1554,6 +1555,8 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
                 force_pass=force_pass,
                 before=before,
             )
+            simust_progress.finish_score_on_real_progress(progress, score_lock_mode, ALL_LEVELS)
+            users[player_id]["progress"] = progress
             return False
         if simust_progress.is_manually_locked(
             progress, level_played, subdirectory or ""
@@ -1667,6 +1670,7 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
     # Always stamp CURRENT DEVELOPMENT LEVEL to the furthest unlocked set
     # (pass unlocks next; fail keeps the same set for the next attempt / booking).
     simust_progress.sync_current_development_level(progress, ALL_LEVELS)
+    simust_progress.finish_score_on_real_progress(progress, score_lock_mode, ALL_LEVELS)
     users[player_id]["progress"] = progress
     after = simust_play_events.progress_snapshot(progress)
     simust_play_events.emit(
@@ -4940,6 +4944,24 @@ def playback_status_snapshot() -> dict:
             status = {"state": "unknown", "message": "Could not read status"}
     paused = read_pause_setting()
     status["paused"] = paused
+    # A booked continue can keep the player while the camera has already died.
+    # Bring the goal camera back so the next ball can still be scored.
+    try:
+        state = str(status.get("state") or "").strip().lower()
+        try:
+            session_age = time.time() - float(_realtime_session_started_at or 0)
+        except (TypeError, ValueError):
+            session_age = 0.0
+        if (
+            state in {"playing", "loading", "starting", "intro", "opening", "level_card"}
+            and session_age >= 8.0
+            and smart_player_is_running()
+            and not _camera_process_alive()
+            and not _python_pids_matching("simust_realtime.py")
+        ):
+            _ensure_realtime_camera_for_viz()
+    except Exception:
+        logger.exception("Could not restore the goal camera during live play")
     alive = _realtime_is_running()
     status["processes_alive"] = alive
     status["session_active"] = bool(_realtime_session_active)
@@ -6731,6 +6753,48 @@ def _ensure_realtime_camera_for_viz() -> bool:
         return False
 
 
+def _camera_process_alive() -> bool:
+    try:
+        return realtime_camera_process is not None and realtime_camera_process.poll() is None
+    except Exception:
+        return False
+
+
+def _restart_realtime_camera_for_continue() -> bool:
+    """Booked continue keeps the player, but the next set needs a live camera
+    and a new recording folder so earlier Correct rows are not mixed in."""
+    global realtime_camera_process
+    if not smart_player_is_running():
+        return False
+    try:
+        if _camera_process_alive():
+            stop_realtime_camera_process(1.2)
+    except Exception:
+        logger.exception("Could not stop the previous camera before continue")
+    try:
+        live_path = os.path.join(SIMUST_PLAYER_DIRECTORY, "live_action_result.json")
+        with open(live_path, "w", encoding="utf-8") as handle:
+            json.dump({"fields": {}}, handle)
+    except Exception:
+        logger.exception("Could not clear the previous live goal result")
+    try:
+        stop_save = os.path.join(SIMUST_PLAYER_DIRECTORY, "stop_save.txt")
+        if os.path.isfile(stop_save):
+            os.remove(stop_save)
+    except Exception:
+        pass
+    return _ensure_realtime_camera_for_viz()
+
+
+@app.post("/relaunch-realtime-camera")
+async def relaunch_realtime_camera():
+    """Continue the booked set with a fresh camera and recording folder."""
+    ok = await asyncio.to_thread(_restart_realtime_camera_for_continue)
+    if not ok:
+        return {"status": "error", "message": "Camera did not restart"}
+    return {"status": "success", "message": "Camera restarted for the next set"}
+
+
 @app.post("/set-visualization")
 async def set_visualization(req: Request):
     try:
@@ -7108,6 +7172,7 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
         )
         if float(metrics.get("total_distance") or 0.0) != travel:
             metrics = apply_calibrated_section_ae(metrics, rows)
+        metrics = zero_board_without_correct(metrics)
         boards.append(metrics)
         time_used = _section_time_used_percent(metrics)
         action_count = int(metrics.get("total_actions") or len(rows) or 10)
@@ -9459,6 +9524,9 @@ def apply_simulator_mode1_travel(metrics, session_folder=None, video_index=None,
     metrics["total_distance"] = float(travel)
     metrics["distance_m_display"] = distance_m_display(travel)
     metrics["mode1_sim"] = True
+    if int(metrics.get("correct") or 0) <= 0:
+        metrics["total_distance"] = 0.0
+        metrics["distance_m_display"] = 0
     return metrics
 
 
@@ -9554,6 +9622,12 @@ def save_section_metrics_entry(session_folder: str, video_index: int, metrics: d
         logger.warning("Could not save section metrics for video %s: %s", video_index, exc)
 
 
+def _is_timeout_filler_id(row) -> bool:
+    """True for leftover Wrong ids written when the shared clock expired."""
+    rid = str((row or {}).get("id") or "").strip()
+    return bool(re.match(r"^T\d+a(?:\d+|missing_\d+)$", rid, flags=re.I))
+
+
 def _is_finish_balls_timeout_filler(row) -> bool:
     """Unplayed leftover stamped Wrong when the shared clock expired (T1a3, …)."""
     result = str((row or {}).get("result") or (row or {}).get("Result") or "").strip().lower()
@@ -9606,13 +9680,18 @@ def _infer_expected_actions(results_list) -> int:
                 expected = max(expected, int(match.group(1)))
             except (TypeError, ValueError):
                 pass
+    played = [
+        row for row in rows
+        if not _is_timeout_filler_id(row)
+    ]
     if expected <= 0:
-        return len(rows)
+        return len(played)
     combined_stamp = any(bool(row.get("combined_field")) for row in rows)
     if combined_stamp and not _rows_look_combined_field(rows):
         # One field of a combined test — partner rows are scored after merge.
-        return len(rows)
-    return max(expected, len(rows))
+        return len(played)
+    # Playlist length wins over a later extra stamp on the same test.
+    return expected
 
 
 def _synthetic_missing_wrongs(results_list, expected: int):
@@ -9666,6 +9745,10 @@ def _rows_for_accuracy(results_list, mode=None):
             mode = 1
     if expected > len(playable):
         return list(playable) + _synthetic_missing_wrongs(playable, expected)
+    # A later continue can append another Wrong onto the same test. Keep the
+    # playlist length so those extra stamps cannot reopen a finished clock.
+    if expected > 0 and len(playable) > expected and not _rows_look_combined_field(playable):
+        return list(playable)[:expected]
     return playable
 
 
@@ -9676,7 +9759,10 @@ def _finish_balls_playable(results_list, mode=None):
     is not forced to used=budget. Real play (sim OFF) always counts every stamp —
     leftover T1aN Wrongs are real misses and must pull AAC below 100%.
     """
-    rows = list(results_list or [])
+    rows = [
+        row for row in (results_list or [])
+        if not _is_timeout_filler_id(row)
+    ]
     if mode is None:
         try:
             mode = int(read_simulator_score_mode())
@@ -9896,6 +9982,28 @@ def _section_time_used_percent(metrics) -> float:
         return 100.0
 
 
+def zero_board_without_correct(metrics):
+    """A test with no Correct finish scores 0 on every ring."""
+    metrics = dict(metrics or {})
+    try:
+        correct = int(metrics.get("correct") or 0)
+    except (TypeError, ValueError):
+        correct = 0
+    if correct > 0:
+        return metrics
+    budget = metrics.get("aet_session_display") or "0.00s"
+    metrics["aac"] = 0.0
+    metrics["avg_ae"] = 0.0
+    metrics["ae_display"] = "0%"
+    metrics["total_distance"] = 0.0
+    metrics["distance_m_display"] = 0
+    metrics["aet"] = 0.0
+    metrics["aet_display"] = "0.00s"
+    metrics["aet_percent"] = 0.0
+    metrics["aet_session_display"] = budget
+    return metrics
+
+
 def apply_calibrated_section_ae(metrics, results_list):
     """Per-video AE is the average of the calibrated action scores."""
     metrics = dict(metrics or {})
@@ -10060,7 +10168,7 @@ def summarize_results_section_metrics(results_list, level_id: str = ""):
         "finish_balls": bool(clock),
         **pref,
     }
-    return apply_calibrated_section_ae(metrics, results_list)
+    return zero_board_without_correct(apply_calibrated_section_ae(metrics, results_list))
 
 
 def _combine_section_metrics(section_metrics):
@@ -10474,6 +10582,7 @@ def prepare_field_section_metrics(
         )
         metrics["distance_m_display"] = distance_m_display(metrics.get("total_distance"))
         metrics = apply_calibrated_section_ae(metrics, results_rows)
+        metrics = zero_board_without_correct(metrics)
     lid = str(level_id or "").strip()
     if lid and not level_supports_ap_fap(lid):
         metrics = clear_ap_fac_metrics(metrics)
@@ -10540,6 +10649,7 @@ def generate_results_video_from_results(results_list, output_path, duration_seco
                 metrics = apply_simulator_mode1_travel(
                     metrics, session_folder=session_folder, video_index=video_index
                 )
+                metrics = zero_board_without_correct(metrics)
 
         total_distance = float(metrics["total_distance"] or 0.0)
         if metrics.get("distance_m_display") is not None:
@@ -10557,6 +10667,7 @@ def generate_results_video_from_results(results_list, output_path, duration_seco
         else:
             metrics["total_distance"] = total_distance
             metrics = apply_calibrated_section_ae(metrics, results_list)
+            metrics = zero_board_without_correct(metrics)
 
         correct = metrics["correct"]
         late = metrics["late"]
@@ -11379,6 +11490,7 @@ def field_video_rows_complete(rows, video_index) -> bool:
     if not video_rows:
         return False
     expected = _infer_expected_actions(video_rows)
+    played_rows = [row for row in video_rows if not _is_timeout_filler_id(row)]
     stamped = 0
     for row in video_rows:
         try:
@@ -11391,8 +11503,8 @@ def field_video_rows_complete(rows, video_index) -> bool:
     combined_half = any(bool(row.get("combined_field")) for row in video_rows) and not _rows_look_combined_field(video_rows)
     if combined_half:
         return True
-    need = max(int(expected or 0), stamped, len(video_rows))
-    return len(video_rows) >= need
+    need = max(int(expected or 0), stamped, len(played_rows))
+    return len(played_rows) >= need
 
 
 def _session_results_paths(session_folder, fields=None) -> list:
@@ -12655,6 +12767,7 @@ def _progress_payload(progress: dict) -> dict:
         "eligible_levels": list(synced.get("eligible_levels") or []),
         "manually_locked_levels": list(synced.get("manually_locked_levels") or []),
         "manually_locked_playlists": list(synced.get("manually_locked_playlists") or []),
+        "level_lock_mode": simust_progress.level_lock_mode_of(raw),
     }
 
 
@@ -12678,6 +12791,10 @@ def _apply_player_level_unlock(player_id: str, level_id: str, subdirectory: str 
         raise HTTPException(404, "Player not found")
 
     progress = simust_progress.ensure_progress(users[player_id])
+    if level_id == simust_progress.FOUNDATION_LEVEL and subdirectory:
+        simust_progress.note_level_lock_override(progress, playlist=subdirectory, locked=False)
+    else:
+        simust_progress.note_level_lock_override(progress, level_id=level_id, locked=False)
     unlocked = list(progress.get("unlocked_levels") or [])
     unlocked_norm = {simust_progress.normalize_level_id(x) for x in unlocked}
     playlists = list(progress.get("unlocked_playlists") or [])
@@ -12831,6 +12948,10 @@ async def lock_level(req: Request):
             raise HTTPException(404, "Player not found")
 
         progress = simust_progress.ensure_progress(users[player_id])
+        if level_id == simust_progress.FOUNDATION_LEVEL and subdirectory:
+            simust_progress.note_level_lock_override(progress, playlist=subdirectory, locked=True)
+        else:
+            simust_progress.note_level_lock_override(progress, level_id=level_id, locked=True)
 
         if level_id == simust_progress.FOUNDATION_LEVEL and subdirectory:
             if subdirectory not in simust_progress.FOUNDATION_ALL_PLAYLISTS:
@@ -12892,6 +13013,81 @@ async def lock_level(req: Request):
     except Exception as e:
         logger.error(f"Lock level error: {e}")
         raise HTTPException(500, f"Failed to lock level: {str(e)}")
+
+
+def _apply_player_level_lock_mode(player_id: str, mode: str) -> dict:
+    player_id = str(player_id or "").strip()
+    mode = simust_progress.normalize_level_lock_mode(mode)
+    if not player_id:
+        raise HTTPException(400, "Missing player_id")
+    users = load_users()
+    if player_id not in users:
+        raise HTTPException(404, "Player not found")
+    progress = simust_progress.ensure_progress(users[player_id])
+    simust_progress.apply_level_lock_mode(progress, mode, ALL_LEVELS)
+    simust_progress.sync_current_development_level(progress, ALL_LEVELS)
+    if simust_progress.level_lock_mode_of(progress) != "current":
+        simust_progress.apply_level_lock_mode(
+            progress, simust_progress.level_lock_mode_of(progress), ALL_LEVELS
+        )
+    users[player_id]["progress"] = progress
+    propagate_level_status(player_id, progress)
+    save_users(users)
+    labels = {
+        "current": "Current unlock state restored",
+        "lock_all": "All tests locked",
+        "unlock_all": "All tests unlocked",
+    }
+    return {
+        "status": "success",
+        "message": f"{labels.get(mode, mode)} for player {player_id}",
+        "progress": _progress_payload(progress),
+        "player_id": player_id,
+        "mode": mode,
+    }
+
+
+@app.post("/level-lock-mode")
+async def level_lock_mode(req: Request):
+    try:
+        data = await req.json()
+        return _apply_player_level_lock_mode(data.get("player_id"), data.get("mode"))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Level lock mode error: {e}")
+        raise HTTPException(500, f"Failed to set level lock mode: {str(e)}")
+
+
+@app.post("/staff-level-lock-mode")
+async def staff_level_lock_mode(req: Request):
+    """Remote/Android staff: set lock mode on this host and queue the same change for the lab."""
+    try:
+        data = await req.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON")
+    users_preview = load_users()
+    viewer = current_user(req, users_preview, required=PUBLIC_MODE)
+    role = str((viewer or {}).get("role") or "").strip().lower()
+    if PUBLIC_MODE and role not in RESERVATION_STAFF_ROLES:
+        raise HTTPException(403, "Only coach, manager, or admin can change level locks")
+    result = _apply_player_level_lock_mode(data.get("player_id"), data.get("mode"))
+    queued = None
+    if PUBLIC_MODE:
+        try:
+            item = simust_remote.enqueue(
+                "level-lock-mode",
+                {
+                    "player_id": result.get("player_id"),
+                    "mode": result.get("mode"),
+                },
+                (viewer or {}).get("username") or "",
+            )
+            queued = item.get("id")
+        except Exception as exc:
+            logger.warning("Could not queue lab level lock mode for %s: %s", result.get("player_id"), exc)
+    result["queued"] = queued
+    return result
 
 # ============================================================
 # Manual Stitching Endpoint (unchanged)
@@ -13050,6 +13246,11 @@ async def get_players(request: Request):
             progress = simust_progress.ensure_progress(user_data)
             before_level = progress.get("current_level")
             progress = simust_progress.sync_current_development_level(progress, ALL_LEVELS)
+            if simust_progress.level_lock_mode_of(progress) != "current":
+                simust_progress.apply_level_lock_mode(
+                    progress, simust_progress.level_lock_mode_of(progress), ALL_LEVELS
+                )
+                progress = simust_progress.sync_current_development_level(progress, ALL_LEVELS)
             if progress.get("current_level") != before_level:
                 user_data["progress"] = progress
                 users[username] = user_data
@@ -13723,6 +13924,7 @@ REMOTE_STAFF_ONLY_ACTIONS = {
     "lab-upsert-player",
     "unlock-level",
     "lock-level",
+    "level-lock-mode",
     "stop-realtime",
     "pause-realtime",
     "join-realtime-field",
@@ -13850,7 +14052,7 @@ async def remote_command(request: Request):
                 raise HTTPException(401, "Password is not correct")
         payload["admin_test"] = True
         payload["_host_admin_ok"] = True
-    if action in ("unlock-level", "lock-level") and role in RESERVATION_STAFF_ROLES:
+    if action in ("unlock-level", "lock-level", "level-lock-mode") and role in RESERVATION_STAFF_ROLES:
         payload["_remote_role"] = role
     if action in REMOTE_STAFF_ONLY_ACTIONS and role not in RESERVATION_STAFF_ROLES:
         raise HTTPException(403, "Only coach, manager, or admin can run lab operator commands")

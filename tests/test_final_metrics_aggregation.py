@@ -42,9 +42,10 @@ class FinalMetricsAggregationTests(unittest.TestCase):
             {"result": "Wrong", "finishing_time": "0.20", "session_duration": "2.00", "ae": 10},
         ]
         m = simust_app.summarize_results_section_metrics(rows)
-        self.assertIsNone(m["aet"])
-        self.assertEqual(m["aet_display"], "-")
-        self.assertIsNone(m["aet_session_display"])
+        self.assertEqual(m["aet"], 0.0)
+        self.assertEqual(m["aet_display"], "0.00s")
+        self.assertEqual(m["avg_ae"], 0.0)
+        self.assertEqual(m["aac"], 0.0)
         self.assertEqual(m["aet_percent"], 0.0)
 
     def test_final_uses_saved_section_rings(self):

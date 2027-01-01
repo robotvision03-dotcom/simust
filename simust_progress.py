@@ -103,6 +103,11 @@ def ensure_progress(user: Dict[str, Any]) -> Dict[str, Any]:
     progress.setdefault("eligible_levels", [])
     progress.setdefault("manually_locked_levels", [])
     progress.setdefault("manually_locked_playlists", [])
+    progress.setdefault("level_lock_mode", "current")
+    progress.setdefault("level_lock_hold_levels", [])
+    progress.setdefault("level_lock_hold_playlists", [])
+    progress.setdefault("level_lock_open_levels", [])
+    progress.setdefault("level_lock_open_playlists", [])
     progress.setdefault("session_credits", 0)
     progress.setdefault("challenge_results", {})
     progress.setdefault("granted_reservation_ids", [])
@@ -211,6 +216,213 @@ def apply_manual_locks(progress: Dict[str, Any]) -> Dict[str, Any]:
             playlists.insert(0, "SF-30N")
             progress["unlocked_playlists"] = playlists
     return progress
+
+
+LEVEL_LOCK_MODES = ("current", "lock_all", "unlock_all")
+_LEVEL_LOCK_SNAPSHOT_KEYS = (
+    "current_level",
+    "current_playlist",
+    "unlocked_levels",
+    "unlocked_playlists",
+    "completed_levels",
+    "passed_playlists",
+    "eligible_levels",
+    "manually_locked_levels",
+    "manually_locked_playlists",
+)
+
+
+def normalize_level_lock_mode(mode: Any) -> str:
+    text = str(mode or "current").strip().lower().replace("-", "_").replace(" ", "_")
+    aliases = {
+        "lock": "lock_all",
+        "locked": "lock_all",
+        "unlock": "unlock_all",
+        "unlocked": "unlock_all",
+        "keep": "current",
+        "normal": "current",
+    }
+    text = aliases.get(text, text)
+    return text if text in LEVEL_LOCK_MODES else "current"
+
+
+def level_lock_mode_of(progress: Optional[Dict[str, Any]]) -> str:
+    return normalize_level_lock_mode((progress or {}).get("level_lock_mode"))
+
+
+def _copy_progress_value(value: Any) -> Any:
+    if isinstance(value, list):
+        return list(value)
+    return value
+
+
+def snapshot_level_lock_state(progress: Dict[str, Any]) -> Dict[str, Any]:
+    snap = {}
+    for key in _LEVEL_LOCK_SNAPSHOT_KEYS:
+        snap[key] = _copy_progress_value((progress or {}).get(key))
+    return snap
+
+
+def restore_level_lock_snapshot(progress: Dict[str, Any]) -> Dict[str, Any]:
+    snap = (progress or {}).get("level_lock_snapshot")
+    if not isinstance(snap, dict) or not snap:
+        return progress
+    for key in _LEVEL_LOCK_SNAPSHOT_KEYS:
+        if key in snap:
+            progress[key] = _copy_progress_value(snap.get(key))
+    return progress
+
+
+def _level_lock_holds(progress: Dict[str, Any]) -> Tuple[List[str], List[str], List[str], List[str]]:
+    hold_levels = _migrate_level_list(progress.get("level_lock_hold_levels") or [])
+    open_levels = _migrate_level_list(progress.get("level_lock_open_levels") or [])
+    hold_playlists = [
+        str(name).strip()
+        for name in (progress.get("level_lock_hold_playlists") or [])
+        if str(name).strip()
+    ]
+    open_playlists = [
+        str(name).strip()
+        for name in (progress.get("level_lock_open_playlists") or [])
+        if str(name).strip()
+    ]
+    return hold_levels, hold_playlists, open_levels, open_playlists
+
+
+def apply_level_lock_mode(
+    progress: Dict[str, Any],
+    mode: str,
+    all_levels: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Switch Current / Lock all / Unlock all without losing the test unlock state."""
+    progress = progress or {}
+    want = normalize_level_lock_mode(mode)
+    have = level_lock_mode_of(progress)
+    if want != have:
+        progress["level_lock_hold_levels"] = []
+        progress["level_lock_hold_playlists"] = []
+        progress["level_lock_open_levels"] = []
+        progress["level_lock_open_playlists"] = []
+    if want == "current":
+        restore_level_lock_snapshot(progress)
+        progress["level_lock_mode"] = "current"
+        progress.pop("level_lock_snapshot", None)
+        apply_manual_locks(progress)
+        return progress
+    if have == "current" or not isinstance(progress.get("level_lock_snapshot"), dict):
+        progress["level_lock_snapshot"] = snapshot_level_lock_state(progress)
+    else:
+        restore_level_lock_snapshot(progress)
+    progress["level_lock_mode"] = want
+    if all_levels:
+        progress["level_lock_series"] = [
+            normalize_level_id(item)
+            for item in all_levels
+            if normalize_level_id(item)
+        ]
+    hold_levels, hold_playlists, open_levels, open_playlists = _level_lock_holds(progress)
+    series = []
+    for item in list(all_levels or progress.get("level_lock_series") or []) + list((progress.get("level_lock_snapshot") or {}).get("unlocked_levels") or []) + list(progress.get("manually_locked_levels") or []) + list(progress.get("unlocked_levels") or []):
+        nid = normalize_level_id(item)
+        if nid and nid != FOUNDATION_LEVEL and nid not in series:
+            series.append(nid)
+    if want == "lock_all":
+        progress["manually_locked_levels"] = [lvl for lvl in series if lvl not in open_levels]
+        progress["manually_locked_playlists"] = [
+            name for name in FOUNDATION_ALL_PLAYLISTS if name not in open_playlists
+        ]
+        progress["unlocked_levels"] = [FOUNDATION_LEVEL] + [
+            lvl for lvl in open_levels if lvl != FOUNDATION_LEVEL
+        ]
+        progress["unlocked_playlists"] = list(open_playlists)
+        progress["eligible_levels"] = [
+            lvl for lvl in (progress.get("eligible_levels") or []) if lvl in open_levels
+        ]
+    else:
+        progress["manually_locked_levels"] = list(hold_levels)
+        progress["manually_locked_playlists"] = list(hold_playlists)
+        levels = [FOUNDATION_LEVEL]
+        for lvl in series:
+            if lvl not in levels:
+                levels.append(lvl)
+        progress["unlocked_levels"] = levels
+        progress["unlocked_playlists"] = list(FOUNDATION_ALL_PLAYLISTS)
+    apply_manual_locks(progress)
+    return progress
+
+
+def note_level_lock_override(
+    progress: Dict[str, Any],
+    *,
+    level_id: str = "",
+    playlist: str = "",
+    locked: bool,
+) -> None:
+    """Keep a manual lock or unlock while Unlock all or Lock all is active."""
+    mode = level_lock_mode_of(progress)
+    if mode == "current":
+        return
+    nid = normalize_level_id(str(level_id or "").strip())
+    name = str(playlist or "").strip()
+    if mode == "unlock_all":
+        if name:
+            holds = [
+                item
+                for item in (progress.get("level_lock_hold_playlists") or [])
+                if str(item).strip() != name
+            ]
+            if locked:
+                holds.append(name)
+            progress["level_lock_hold_playlists"] = holds
+        elif nid and nid != FOUNDATION_LEVEL:
+            holds = [
+                item
+                for item in _migrate_level_list(progress.get("level_lock_hold_levels") or [])
+                if item != nid
+            ]
+            if locked:
+                holds.append(nid)
+            progress["level_lock_hold_levels"] = holds
+        return
+    if name:
+        opens = [
+            item
+            for item in (progress.get("level_lock_open_playlists") or [])
+            if str(item).strip() != name
+        ]
+        if not locked:
+            opens.append(name)
+        progress["level_lock_open_playlists"] = opens
+    elif nid and nid != FOUNDATION_LEVEL:
+        opens = [
+            item
+            for item in _migrate_level_list(progress.get("level_lock_open_levels") or [])
+            if item != nid
+        ]
+        if not locked:
+            opens.append(nid)
+        progress["level_lock_open_levels"] = opens
+
+
+def begin_score_on_real_progress(progress: Dict[str, Any]) -> str:
+    """Score unlocks against the saved current state, not the bulk lock view."""
+    mode = level_lock_mode_of(progress)
+    if mode != "current":
+        restore_level_lock_snapshot(progress)
+    return mode
+
+
+def finish_score_on_real_progress(
+    progress: Dict[str, Any],
+    mode: str,
+    all_levels: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    mode = normalize_level_lock_mode(mode)
+    if mode == "current":
+        progress["level_lock_mode"] = "current"
+        return progress
+    progress["level_lock_snapshot"] = snapshot_level_lock_state(progress)
+    return apply_level_lock_mode(progress, mode, all_levels)
 
 
 def is_manually_locked(progress: Dict[str, Any], level_id: str = "", playlist: str = "") -> bool:
@@ -751,6 +963,21 @@ def merge_progress(local_progress: Optional[Dict[str, Any]], remote_progress: Op
             and str(name).strip() not in local_locked_playlists
         )
     ]
+    for key in (
+        "level_lock_mode",
+        "level_lock_snapshot",
+        "level_lock_hold_levels",
+        "level_lock_hold_playlists",
+        "level_lock_open_levels",
+        "level_lock_open_playlists",
+    ):
+        if key in (local_progress or {}):
+            dst[key] = _copy_progress_value((local_progress or {}).get(key))
+        elif key in src:
+            dst[key] = _copy_progress_value(src.get(key))
+    if level_lock_mode_of(dst) != "current":
+        stored = list(dst.get("level_lock_series") or [])
+        apply_level_lock_mode(dst, level_lock_mode_of(dst), stored or None)
     apply_manual_locks(dst)
     # Prefer lab current when locks removed a remote "highest" set.
     if src.get("current_level") and not is_manually_locked(dst, str(src.get("current_level") or "")):
@@ -813,6 +1040,18 @@ def apply_lab_progress(
     results = dict(dst.get("challenge_results") or {})
     results.update(src.get("challenge_results") or {})
     dst["challenge_results"] = results
+    for key in (
+        "level_lock_mode",
+        "level_lock_snapshot",
+        "level_lock_hold_levels",
+        "level_lock_hold_playlists",
+        "level_lock_open_levels",
+        "level_lock_open_playlists",
+    ):
+        if key in src:
+            dst[key] = _copy_progress_value(src.get(key))
+    if level_lock_mode_of(dst) != "current":
+        apply_level_lock_mode(dst, level_lock_mode_of(dst), all_levels or [])
     # Always recompute CURRENT DEVELOPMENT LEVEL from the open sets.
     return sync_current_development_level(dst, all_levels or [])
 

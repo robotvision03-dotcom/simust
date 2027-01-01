@@ -302,7 +302,7 @@ where builders use unseeded random.</p>
 
     # --- Elite Players 1 ---
     parts.append(
-        '<div class="section" id="elite1"><h2>Elite Players 1 (C1 / S0)</h2>'
+        '<div class="section" id="elite1"><h2>Elite Players 1 (C1)</h2>'
         "<p>Dual-field pack from <code>static/Players-Images</code> "
         "(Teammate-PL-*-02-B / AP Teammate-PL / Crossball L-R from T3 / "
         "SIMUST-ASking-Ball). Lit count grows with sub-level (3→4→6 per field). "
@@ -322,7 +322,7 @@ where builders use unseeded random.</p>
 
     # --- Elite Players 2 (scripted; seats identical across series) ---
     parts.append(
-        '<div class="section" id="elite2"><h2>Elite Players 2 (C5 / S4)</h2>'
+        '<div class="section" id="elite2"><h2>Elite Players 2 (C5)</h2>'
         "<p>Stills from <code>static/players/Elite/players2</code>. "
         "Tests 2–5 rotate actions 1–7 clockwise on A1…A6→B1…B6; "
         "actions 8–9 fixed (posts on Field B). Seat plans are identical for "
@@ -345,9 +345,9 @@ where builders use unseeded random.</p>
     parts.append(render_playlist(pl_e2, embed=True))
     parts.append("</div>")
 
-    # --- World Class Players 2 (C1 / S0) ---
+    # --- World Class Players 2 (C1) ---
     parts.append(
-        '<div class="section" id="wc2"><h2>World Class Players 2 (C1 / S0) — videos</h2>'
+        '<div class="section" id="wc2"><h2>World Class Players 2 (C1) — videos</h2>'
         "<p>New tactical pack: <strong>10 actions × 3s On ≈ 30s</strong> per test. "
         "Media from <code>static/Players-Videos</code>. "
         "Shoot only to Teammate-Asking (folder 02), Cross L/R (folder 03), or "
@@ -377,9 +377,9 @@ where builders use unseeded random.</p>
         parts.append("</div>")
     parts.append("</div>")
 
-    # --- World Class Players (C2 / S1) ---
+    # --- World Class Players (C2) ---
     parts.append(
-        '<div class="section" id="wc"><h2>World Class Players (C2 / S1) — videos</h2>'
+        '<div class="section" id="wc"><h2>World Class Players (C2) — videos</h2>'
         "<p><strong>15 actions × 3s On ≈ 45s</strong> per test. Media from "
         "<code>static/Players-Videos</code>. Center goals = Teammate-AskingForBall "
         "(folder 02). Cross L/R = folder 03. Posts stay stills. "

@@ -29,7 +29,7 @@ object Prefs {
     const val MIN_TEXT_ZOOM = 80
     const val MAX_TEXT_ZOOM = 180
     // Keep in sync with app/build.gradle.kts versionName.
-    const val APP_VERSION = "2.46"
+    const val APP_VERSION = "2.47"
 
     /** Stable per-install id so Manual lock follows this Android app instance. */
     fun getOrCreateDeviceId(context: Context): String {

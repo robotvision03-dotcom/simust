@@ -439,21 +439,20 @@
       kicker: "Overview",
       title: "Level map",
       lead:
-        "Use this page as a menu of everything athletes can unlock. Operator folders may say S0.T1 while the wall shows C1.T1 — that is normal.",
+        "Use this page as a menu of everything athletes can unlock. Contents are labeled C1, C2, and so on. The wall shows the same C label, for example C1.T1.",
       blocks: [
         {
           type: "table",
-          headers: ["Band", "Components (wall)", "Internal ids", "Fields"],
+          headers: ["Band", "Contents", "Fields"],
           rows: [
-            ["Foundation", "SF-30N → SF-180N", "L00 playlists", "Usually one field"],
-            ["Entry", "Players C1 · Numbers C2", "S0 · S1", "A and/or B"],
-            ["Activated", "Players C1 · Numbers C2 · Divergent C3", "S0 · S1 · S2", "A and/or B"],
-            ["High Performance", "Players C1 · Numbers C2 · Divergent C3 · Sum C4", "S0–S3", "A and/or B"],
-            ["Elite", "Players C1 · Numbers C2 · Divergent C3 · Sum C4", "S0–S3", "Combined 12 screens"],
+            ["Foundation", "SF-30N → SF-180N", "Usually one field"],
+            ["Entry", "Players C1 · Numbers C2", "A and/or B"],
+            ["Activated", "Players C1 · Numbers C2 · Divergent C3", "A and/or B"],
+            ["High Performance", "Players C1 · Numbers C2 · Divergent C3 · Sum C4", "A and/or B"],
+            ["Elite", "Players 1 C1 · Numbers C2 · Divergent C3 · Sum C4 · Players 2 C5", "Combined 12 screens"],
             [
               "World Class",
-              "Players C1 · Numbers C2 · Divergent C3 · Sum C4",
-              "S0–S3",
+              "Players 2 C1 · Players C2 · Numbers C3 · Divergent C4 · Sum C5",
               "Combined 12 screens",
             ],
           ],
@@ -462,7 +461,7 @@
           type: "callout",
           kind: "tip",
           html:
-            "<strong>Label rule.</strong> Entry → Elite / World Class Players shift internal S0 to wall <em>C1</em> (add one). WC Numbers keeps internal S1 as wall <em>C1</em>.",
+            "<strong>Label rule.</strong> Contents are C1, C2, C3, and later numbers. A wall label such as <em>C1.T1</em> is Content 1, test set 1.",
         },
         {
           type: "h2",
@@ -534,7 +533,7 @@
       blocks: [
         {
           type: "h2",
-          text: "Players — wall C1 (internal S0)",
+          text: "Players — C1",
         },
         {
           type: "p",
@@ -594,7 +593,7 @@
         },
         {
           type: "h2",
-          text: "Numbers — wall C2 (internal S1)",
+          text: "Numbers — C2",
         },
         {
           type: "p",
@@ -1016,7 +1015,7 @@
         {
           type: "p",
           text:
-            "Odd-one-out on the combined field with symbols / shapes on later tests. Same Elite On timing (S2 floor ~2.6 s).",
+            "Odd-one-out on the combined field with symbols / shapes on later tests. Same Elite On timing (C3 floor ~2.6 s).",
         },
         {
           type: "h2",
@@ -1040,7 +1039,7 @@
       blocks: [
         {
           type: "h2",
-          text: "Players — C1 (internal S0) · videos",
+          text: "Players 2 — C1 · videos",
         },
         {
           type: "p",
@@ -1074,7 +1073,7 @@
         .concat([
         {
           type: "h2",
-          text: "Numbers — C2 (internal S1)",
+          text: "Numbers — C3",
         },
         {
           type: "p",
@@ -1083,7 +1082,7 @@
         },
         {
           type: "h2",
-          text: "Divergent — C3 (internal S2)",
+          text: "Divergent — C4",
         },
         {
           type: "p",
@@ -1092,7 +1091,7 @@
         },
         {
           type: "h2",
-          text: "Sum — C4 (internal S3)",
+          text: "Sum — C5",
         },
         {
           type: "p",
@@ -1103,17 +1102,18 @@
           type: "table",
           headers: ["Component", "Wall label", "Coach one-liner"],
           rows: [
-            ["Players", "C1.T1–T5", "Scripted video seats; asking / cross / posts / traps."],
-            ["Numbers", "C2.T1–T5", "Lowest of 12; colours change every action."],
-            ["Divergent", "C3.T1–T5", "Find the odd screen in motion camouflage."],
-            ["Sum", "C4.T1–T5", "Remember 51–99 reference; kick a summing pair."],
+            ["Players 2", "C1.T1–T5", "Scripted video seats; asking / cross / posts / traps."],
+            ["Players", "C2.T1–T5", "Second Players video pack."],
+            ["Numbers", "C3.T1–T5", "Lowest of 12; colours change every action."],
+            ["Divergent", "C4.T1–T5", "Find the odd screen in motion camouflage."],
+            ["Sum", "C5.T1–T5", "Remember 51–99 reference; kick a summing pair."],
           ],
         },
         {
           type: "callout",
           kind: "",
           html:
-            "<strong>End of path.</strong> World Class Sum C4.T5 is currently the final unlock in the development ladder.",
+            "<strong>End of path.</strong> World Class Sum C5.T5 is the final unlock in the development ladder.",
         },
       ]),
     };

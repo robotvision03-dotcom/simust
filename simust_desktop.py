@@ -20,6 +20,7 @@ from typing import Optional
 
 PORT = int(os.environ.get("SIMUST_PORT", "8000"))
 HOST_URL = f"http://127.0.0.1:{PORT}"
+OPERATOR_URL = os.environ.get("SIMUST_OPERATOR_URL", "https://my.simust.com/operator")
 DEFAULT_HOME = r"C:\Users\siama\Documents\simust"
 DEFAULT_PYTHON = r"C:\Users\siama\AppData\Local\Programs\Python\Python311\python.exe"
 DEFAULT_PLAYER_DIR = r"C:\Users\siama\Documents\simust_player"
@@ -471,7 +472,7 @@ def run_ui() -> None:
         root.after(0, lambda: set_status(message))
 
     def open_operator() -> None:
-        webbrowser.open(HOST_URL + "/operator")
+        webbrowser.open(OPERATOR_URL)
 
     def stop_and_close() -> None:
         status.set("Stopping SIMUST and background widgets…")

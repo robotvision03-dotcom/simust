@@ -67,6 +67,7 @@ LAB_ONLY_PREFIXES = (
     "/lab-upsert-player",
     "/unlock-level",
     "/lock-level",
+    "/level-lock-mode",
     "/stitch",
     "/open-directory",
     "/create-pdf-report",

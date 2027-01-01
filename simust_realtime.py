@@ -7353,7 +7353,19 @@ class SimustRealtimeCamera:
                     same_action = bool(same_test and same_step and same_screens)
                     # Manual coach / multi-goal: expanding or shrinking the lit
                     # set must keep already-drawn cylinders (no clear → reappear).
-                    if (finish_balls or manual_coach) and new_screens and not same_screens:
+                    # A new finish-balls action can reuse or shrink the previous
+                    # goal set. That is the next ball, not a soft cylinder update.
+                    new_finish_step = bool(
+                        finish_balls
+                        and not manual_coach
+                        and not (same_test and same_step)
+                    )
+                    if (
+                        (finish_balls or manual_coach)
+                        and new_screens
+                        and not same_screens
+                        and not new_finish_step
+                    ):
                         old_set = set(old_screens)
                         new_set = set(new_screens)
 

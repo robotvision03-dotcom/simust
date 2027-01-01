@@ -15309,6 +15309,14 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             return
         folders.sort(key=lambda d: os.path.getctime(os.path.join(root, d)), reverse=True)
         newest = os.path.join(root, folders[0])
+        saved_by_video = {}
+        for fid_u in ("A", "B"):
+            path = os.path.join(newest, f"field_{fid_u}", "results.json")
+            try:
+                with open(path, "r", encoding="utf-8") as handle:
+                    saved_by_video[fid_u] = json.load(handle) or []
+            except Exception:
+                saved_by_video[fid_u] = []
         for item in missed:
             test_num = int(item.get("test_num") or 1)
             action_in_set = int(item.get("action_in_set") or 1)
@@ -15321,6 +15329,18 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 fid_u = str(fid).upper()[:1]
                 folder = os.path.join(newest, f"field_{fid_u}")
                 if not os.path.isdir(folder):
+                    continue
+                try:
+                    actions_total_guard = int(item.get("actions_in_set") or 0)
+                except (TypeError, ValueError):
+                    actions_total_guard = 0
+                saved_rows = [
+                    row for row in (saved_by_video.get(fid_u) or [])
+                    if isinstance(row, dict)
+                    and int(row.get("video_index") or 0) == int(test_num)
+                    and not str(row.get("id") or "").upper().startswith("T")
+                ]
+                if actions_total_guard > 0 and len(saved_rows) >= actions_total_guard:
                     continue
                 try:
                     actions_total = int(
@@ -23843,6 +23863,21 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         self.is_first_video = True
         self.playlist_finished = False
         self._status_completed = False
+        self._realtime_stopped = False
+        try:
+            if HAS_REQUESTS:
+                requests.post("http://127.0.0.1:8000/relaunch-realtime-camera", timeout=8)
+            else:
+                import urllib.request
+                req = urllib.request.Request(
+                    "http://127.0.0.1:8000/relaunch-realtime-camera",
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    resp.read()
+            logger.info("Continue restarted the goal camera for the next set")
+        except Exception:
+            logger.exception("Continue could not restart the goal camera")
         self._begin_level_intro(0)
         # Operator Pause/Stop must light for the continued set immediately.
         self._publish_field_controls()
