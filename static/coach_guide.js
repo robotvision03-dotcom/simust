@@ -104,6 +104,7 @@
     { id: "players-formations", label: "All Players formations" },
     { group: "Coach tools" },
     { id: "unlock", label: "Unlock & level-up" },
+    { id: "results", label: "Computing results" },
     { id: "timing", label: "Timing tables" },
     { id: "actions-times", label: "Actions and test times" },
     { id: "ap-fac", label: "Action Preference & First Action Preference (Players)" },
@@ -376,7 +377,7 @@
           type: "callout",
           kind: "",
           html:
-            "<strong>Scoring tip.</strong> Accuracy (ACC) is Correct vs attempts. Action Efficiency (AE) also cares about early arrivals. Unlock after Entry uses AE ≥ 70% (Foundation uses 65%).",
+            "<strong>Scoring tip.</strong> Each test has its own board. The final board is the average of those test boards. Open Computing results for ACC, used time, AE, and movement.",
         },
       ],
     };
@@ -1129,6 +1130,243 @@
     };
   }
 
+  function pageResults() {
+    return {
+      kicker: "Scoring",
+      title: "Computing results",
+      lead:
+        "Every test writes a per-video board. After the last test, the final board averages those boards. Level-up uses the final AE only.",
+      blocks: [
+        {
+          type: "h2",
+          text: "Per-video board",
+        },
+        {
+          type: "p",
+          text:
+            "A video is one test inside a set. The wall shows that test’s rings for about 4 seconds. The same numbers are saved as the per-video board.",
+        },
+        {
+          type: "table",
+          headers: ["Screen", "Ring", "What it shows"],
+          rows: [
+            ["A1 / B1", "Execution time", "Used time / test clock, for example 9.00s / 30.00s"],
+            ["A2 / B2", "Accuracy (ACC)", "Correct finishes divided by the actions in the test"],
+            ["A3 / B3", "Action Preference", "Right / Left share on dual-goal Players actions. Other Components show the band logo."],
+            ["A4 / B4", "First Action Preference", "Side of the first Correct dual-goal finish. Other Components show the band logo."],
+            ["A5 / B5", "Action Efficiency (AE)", "Average of the action scores in that test"],
+            ["A6 / B6", "Displacement", "Whole metres travelled in that test"],
+          ],
+        },
+        {
+          type: "p",
+          text:
+            "Action Preference and First Action Preference appear on Entry, Activated, High Performance, and Elite Players C1. World Class, Numbers, Divergent, Sum, and Elite Players 2 keep the logo on screens 3 and 4.",
+        },
+        {
+          type: "h2",
+          text: "Correct, Wrong, and accuracy",
+        },
+        {
+          type: "p",
+          text:
+            "A live finish is Correct or Wrong. An action still unfinished when the test clock ends is Wrong. Missing actions are also Wrong, so accuracy always uses the full action count of the test.",
+        },
+        {
+          type: "callout",
+          kind: "",
+          html:
+            "<strong>Accuracy.</strong> ACC = Correct finishes ÷ actions in the test × 100. Ten Correct finishes in a 10-action test is 100%. Nine Correct and one Wrong is 90%.",
+        },
+        {
+          type: "p",
+          text:
+            "If a test has no Correct finish, every ring on that board is 0: accuracy, AE, displacement, and displayed time.",
+        },
+        {
+          type: "h2",
+          text: "Execution time",
+        },
+        {
+          type: "p",
+          text:
+            "The test clock is the shared budget for every action in that test. If every action is Correct, used time is the clock of the last Correct finish. If any action is Wrong, used time is the full test clock.",
+        },
+        {
+          type: "p",
+          text:
+            "On Sum tests, the reference number is shown first. That display, and the short blank after it, stay outside the answer clock. The execution clock starts when the answer screens appear. Each goal finish records that answer time.",
+        },
+        {
+          type: "table",
+          headers: ["Sum band", "Reference", "Answer clock"],
+          rows: [
+            ["High Performance Sum C4, T1–T2", "4 s", "100 s"],
+            ["High Performance Sum C4, T3–T5", "3 s", "100 s"],
+            ["Elite Sum C4", "3 s", "120 s"],
+            ["World Class Sum C5", "3 s", "150 s"],
+          ],
+        },
+        {
+          type: "h2",
+          text: "Action Efficiency",
+        },
+        {
+          type: "p",
+          text:
+            "Each action gets a score from 0 to 100. The per-video AE is the average of those action scores. Four parts make the action score:",
+        },
+        {
+          type: "table",
+          headers: ["Part", "Weight", "How it is scored"],
+          rows: [
+            ["Priority", "40%", "Priority ÷ 90 × 100"],
+            ["Accuracy of that action", "30%", "Correct = 100. Wrong = 0."],
+            ["Time", "20%", "30% of the clock used, or less, scores 100. 100% used scores 0. Linear between."],
+            ["Movement", "10%", "Best and worst metre bands below. Linear between."],
+          ],
+        },
+        {
+          type: "p",
+          text:
+            "The time part uses the test’s used-time percentage, so every action in the same test shares the same time score. The movement part also uses the whole test’s metres.",
+        },
+        {
+          type: "h3",
+          text: "Priority",
+        },
+        {
+          type: "p",
+          text:
+            "Priority matters when one test contains at least two action types. A test whose actions are all one type uses priority 10 for every action.",
+        },
+        {
+          type: "table",
+          headers: ["Action in a mixed test", "Priority"],
+          rows: [
+            ["GOAL", "90"],
+            ["TARGET on 9L, 6L, 9R, or 6R", "85"],
+            ["PASS", "70"],
+            ["TARGET on another screen", "50"],
+            ["PRESS", "30"],
+            ["Every action the same type, for example all PASS or all GOAL", "10"],
+          ],
+        },
+        {
+          type: "h3",
+          text: "Movement bands",
+        },
+        {
+          type: "table",
+          headers: ["Actions in the test", "Score 100 at or below", "Score 0 at or above"],
+          rows: [
+            ["10", "5.0 m", "20.0 m"],
+            ["12", "6.0 m", "24.0 m"],
+            ["15", "7.5 m", "30.0 m"],
+          ],
+        },
+        {
+          type: "p",
+          text:
+            "The 10-action band is 5 m for 100 and 20 m for 0. Longer tests scale both ends by action count ÷ 10. Displacement on the ring is the whole-metre value of the metres used in this score.",
+        },
+        {
+          type: "h2",
+          text: "Worked per-video example",
+        },
+        {
+          type: "p",
+          text:
+            "Ten PASS actions, every finish Correct, last finish at 9.00 s of a 30.00 s clock, 8 m travelled. All actions are PASS, so priority is 10.",
+        },
+        {
+          type: "table",
+          headers: ["Item", "Value"],
+          rows: [
+            ["ACC", "10 ÷ 10 × 100 = 100%"],
+            ["Used time", "9.00 s / 30.00 s. Time used = 30%, so the time score is 100."],
+            ["Priority score", "10 ÷ 90 × 100 = 11.11"],
+            ["Movement score", "8 m sits between 5 m and 20 m: (20 − 8) ÷ 15 × 100 = 80"],
+            ["Action AE", "0.40×11.11 + 0.30×100 + 0.20×100 + 0.10×80 = 62.44"],
+            ["Per-video AE", "Every action uses the same test time and metres, so the board AE is 62%"],
+          ],
+        },
+        {
+          type: "p",
+          text:
+            "If one of those ten finishes is Wrong, used time becomes the full 30.00 s and the time score becomes 0. ACC becomes 90%. The nine Correct actions score 42.44 each and the Wrong action scores 12.44. The per-video AE is then 39%.",
+        },
+        {
+          type: "p",
+          text:
+            "A mixed test of five GOAL and five PASS, all Correct, 30% time used, and 8 m, keeps GOAL at 90 and PASS at 70. GOAL actions score 98.00 and PASS actions score 89.11. The per-video AE is 94%.",
+        },
+        {
+          type: "h2",
+          text: "Elite and World Class on 12 screens",
+        },
+        {
+          type: "p",
+          text:
+            "Elite and World Class play Field A and Field B as one 12-screen field. The field where the player name was selected is the score field. Results for that player are registered on the score field. The other half still shows its own result lane.",
+        },
+        {
+          type: "p",
+          text:
+            "Accuracy and used time come from the merged 12-screen finishes. Each half’s AE uses that half’s metres. The final that unlocks the next set uses only the score-field player.",
+        },
+        {
+          type: "table",
+          headers: ["Lane", "Per-video screens"],
+          rows: [
+            ["Field A", "A1 time, A2 accuracy, A3 preference or logo, A4 first preference or logo, A5 AE, A6 displacement"],
+            ["Field B", "B1 time, B2 accuracy, B3 preference or logo, B4 first preference or logo, B5 AE, B6 displacement"],
+          ],
+        },
+        {
+          type: "h2",
+          text: "Final board",
+        },
+        {
+          type: "p",
+          text:
+            "A set has 5 tests. After test 5, the final board averages the five per-video boards.",
+        },
+        {
+          type: "table",
+          headers: ["Final ring", "Computation"],
+          rows: [
+            ["Accuracy", "Average of the five per-video ACC values"],
+            ["AE", "Average of the five per-video AE values"],
+            ["Execution time", "Average of the five per-video used times, and average of the five time-ring percentages"],
+            ["Displacement", "Average of the five per-video whole-metre boards"],
+            ["Action Preference", "Left and Right counts are added across the tests, then shown as Right % / Left %"],
+            ["First Action Preference", "Left and Right first-choice counts are added across the tests"],
+          ],
+        },
+        {
+          type: "callout",
+          kind: "tip",
+          html:
+            "<strong>Example final.</strong> Per-video AE values 62, 70, 80, 75, and 68 average to 71. Foundation unlocks the next set at final AE 65% or higher. Entry through World Class unlock at final AE 70% or higher. Unlock uses final AE only.",
+        },
+        {
+          type: "h2",
+          text: "Simulator boards",
+        },
+        {
+          type: "table",
+          headers: ["Mode", "What the board uses"],
+          rows: [
+            ["Real play", "Measured Correct / Wrong, measured clock, and measured metres"],
+            ["Simulator Mode 1", "Measured accuracy, AE, and time. When at least one finish is Correct, movement is a stable whole metre from 10 to 15."],
+            ["Simulator Mode 2", "Measured board, then AE is kept above 75%. A measured AE of 75% or lower is shown as 76%. Mode 2 finals unlock."],
+          ],
+        },
+      ],
+    };
+  }
+
   function pageUnlock() {
     return {
       kicker: "Progression",
@@ -1434,6 +1672,7 @@
     world: pageWorld,
     "players-formations": pagePlayersFormations,
     unlock: pageUnlock,
+    results: pageResults,
     timing: pageTiming,
     "actions-times": pageActionsTimes,
     "ap-fac": pageApFac,

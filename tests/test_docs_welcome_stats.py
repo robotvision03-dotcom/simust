@@ -26,6 +26,18 @@ class DocsWelcomeStatsTests(unittest.TestCase):
         self.assertEqual(20 + 50 + 75 + 100 + 125 + 125, 495)
         self.assertEqual(200 + 500 + 750 + 1000 + 1400 + 1875, 5725)
 
+    def test_docs_results_computation_section(self):
+        with open(os.path.join(ROOT, "static", "coach_guide.js"), encoding="utf-8") as fh:
+            guide = fh.read()
+        self.assertIn('{ id: "results", label: "Computing results" }', guide)
+        self.assertIn("results: pageResults", guide)
+        self.assertIn("function pageResults()", guide)
+        self.assertIn("Per-video board", guide)
+        self.assertIn("Final board", guide)
+        self.assertIn("Every action the same type, for example all PASS or all GOAL", guide)
+        self.assertIn("The execution clock starts when the answer screens appear.", guide)
+        self.assertIn("the final board averages those boards", guide)
+
     def test_docs_use_content_labels_not_series_s(self):
         with open(os.path.join(ROOT, "static", "coach_guide.js"), encoding="utf-8") as fh:
             guide = fh.read()
