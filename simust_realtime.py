@@ -6475,15 +6475,21 @@ class SimustRealtimeCamera:
             or mode2_sim
         )
         if finish_balls:
-            try:
-                elapsed = float(
-                    analysis_result.get("budget_elapsed_sec")
-                    or (action_data or {}).get("budget_elapsed_sec")
-                    or qr_block.get("budget_elapsed_sec")
-                    or 0
-                )
-            except (TypeError, ValueError):
-                elapsed = 0.0
+            elapsed_known = False
+            elapsed = 0.0
+            for raw_elapsed in (
+                analysis_result.get("budget_elapsed_sec"),
+                (action_data or {}).get("budget_elapsed_sec"),
+                qr_block.get("budget_elapsed_sec"),
+            ):
+                if raw_elapsed is None or raw_elapsed == "":
+                    continue
+                try:
+                    elapsed = float(raw_elapsed)
+                    elapsed_known = True
+                    break
+                except (TypeError, ValueError):
+                    continue
             total = 0.0
             for raw in (
                 analysis_result.get("budget_total_sec"),
@@ -6580,7 +6586,11 @@ class SimustRealtimeCamera:
                 result_entry["finishing_time"] = float(
                     getattr(sim, "finish_travel_s", 0.40) or 0.40
                 )
-                if elapsed > 0.05:
+                if elapsed_known:
+                    # Answer clock only. Sum reference display is already excluded
+                    # from budget_elapsed_sec; stamp the finish from that clock.
+                    clock = float(elapsed) + shift + float(arrive or 0.0)
+                elif elapsed > 0.05:
                     clock = float(elapsed) + shift + float(arrive or 0.0)
                 else:
                     clock = float(ideal_clock)
@@ -7569,18 +7579,10 @@ class SimustRealtimeCamera:
                             "manual_coach": bool((cue or {}).get("manual_coach")),
                             "budget_elapsed_sec": hit.get("budget_elapsed_sec")
                             if hit.get("budget_elapsed_sec") is not None
-                            else (
-                                None
-                                if len((cue or {}).get("fields") or {}) > 1
-                                else (cue or {}).get("budget_elapsed_sec")
-                            ),
+                            else (cue or {}).get("budget_elapsed_sec"),
                             "budget_total_sec": hit.get("budget_total_sec")
                             if hit.get("budget_total_sec") is not None
-                            else (
-                                None
-                                if len((cue or {}).get("fields") or {}) > 1
-                                else (cue or {}).get("budget_total_sec")
-                            ),
+                            else (cue or {}).get("budget_total_sec"),
                             "action_in_set": hit.get("action_in_set") if hit.get("action_in_set") is not None else (cue or {}).get("action_in_set"),
                             "actions_in_set": hit.get("actions_in_set") if hit.get("actions_in_set") is not None else (cue or {}).get("actions_in_set"),
                             "test_num": hit.get("test_num") if hit.get("test_num") is not None else (cue or {}).get("test_num"),
@@ -8690,6 +8692,14 @@ class SimustRealtimeCamera:
             except (TypeError, ValueError):
                 return None
 
+        def _cue_float(key):
+            if cue.get(key) is None:
+                return None
+            try:
+                return float(cue.get(key))
+            except (TypeError, ValueError):
+                return None
+
         return {
             "raw": raw,
             "action": action,
@@ -8698,8 +8708,16 @@ class SimustRealtimeCamera:
             "bbox": None,
             "on_sec": _field_float("on_sec") if _field_float("on_sec") is not None else _cue_on_sec(cue),
             "efficiency_max_sec": _field_float("efficiency_max_sec"),
-            "budget_elapsed_sec": _field_float("budget_elapsed_sec"),
-            "budget_total_sec": _field_float("budget_total_sec"),
+            "budget_elapsed_sec": (
+                _field_float("budget_elapsed_sec")
+                if _field_float("budget_elapsed_sec") is not None
+                else _cue_float("budget_elapsed_sec")
+            ),
+            "budget_total_sec": (
+                _field_float("budget_total_sec")
+                if _field_float("budget_total_sec") is not None
+                else _cue_float("budget_total_sec")
+            ),
             "action_in_set": _field_int("action_in_set"),
             "actions_in_set": _field_int("actions_in_set"),
             "test_num": _field_int("test_num"),

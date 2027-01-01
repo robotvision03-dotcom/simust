@@ -233,6 +233,30 @@ class ImageCueStaleWindowTests(unittest.TestCase):
         self.assertEqual(hit_b.get("screens"), ["6"])
         self.assertEqual(hit_a.get("screens"), ["13"])
 
+    def test_combined_sum_cue_keeps_answer_clock_on_both_fields(self):
+        """Elite Sum writes one shared answer clock. Both halves must receive it."""
+        cue = {
+            "active": True,
+            "finish_balls": True,
+            "combined_field": True,
+            "on_sec": 120.0,
+            "budget_elapsed_sec": 8.4,
+            "budget_total_sec": 120.0,
+            "seq": 9,
+            "timestamp": time.time(),
+            "fields": {
+                "A": {"action": "PASS", "screens": ["A1"], "seq": 9},
+                "B": {"action": "PASS", "screens": ["B1"], "seq": 9},
+            },
+        }
+        cam = rt.SimustRealtimeCamera.__new__(rt.SimustRealtimeCamera)
+        hit_a = rt.SimustRealtimeCamera._image_cue_for_field(cam, cue, "A")
+        hit_b = rt.SimustRealtimeCamera._image_cue_for_field(cam, cue, "B")
+        self.assertAlmostEqual(hit_a.get("budget_elapsed_sec"), 8.4)
+        self.assertAlmostEqual(hit_b.get("budget_elapsed_sec"), 8.4)
+        self.assertAlmostEqual(hit_a.get("budget_total_sec"), 120.0)
+        self.assertAlmostEqual(hit_b.get("budget_total_sec"), 120.0)
+
     def test_plain_cue_still_expires_at_five_seconds(self):
         cue = {
             "active": True,

@@ -9777,6 +9777,16 @@ def _write_image_action_cue(active, field_screens, seq=0, force_end=False, actio
                         field_payload[key] = float(meta.get(key))
                     except (TypeError, ValueError):
                         pass
+            # Combined Elite / World Class cues keep the shared answer clock on
+            # each half. Realtime reads the clock from the field, and a dual-field
+            # cue does not fall back to the top-level value.
+            for key in ("budget_elapsed_sec", "budget_total_sec"):
+                if field_payload.get(key) is not None or payload.get(key) is None:
+                    continue
+                try:
+                    field_payload[key] = float(payload.get(key))
+                except (TypeError, ValueError):
+                    pass
             own_seq = None
             if isinstance(field_seqs, dict):
                 own_seq = field_seqs.get(fid_key, field_seqs.get(fid))

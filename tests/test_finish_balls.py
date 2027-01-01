@@ -1,5 +1,6 @@
 """Series tests share one clock: session time × action count."""
 
+import json
 import os
 import sys
 import unittest
@@ -554,6 +555,38 @@ class FinishBallsTests(unittest.TestCase):
         window._resume_budget_after_reference()
         self.assertIsNone(window._budget_pause_at)
         self.assertGreater(window._budget_started_at, 100.0)
+
+    def test_combined_cue_copies_answer_clock_onto_both_fields(self):
+        path = player.IMAGE_ACTION_CUE_FILE
+        previous = None
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                previous = handle.read()
+        try:
+            player._write_image_action_cue(
+                True,
+                {"A": ["A1"], "B": ["B1"]},
+                seq=3,
+                action="PASS",
+                finish_balls=True,
+                budget_elapsed_sec=8.4,
+                budget_total_sec=120.0,
+                combined_field=True,
+                keep_other_fields=False,
+            )
+            with open(path, encoding="utf-8") as handle:
+                cue = json.load(handle)
+            self.assertAlmostEqual(cue["fields"]["A"]["budget_elapsed_sec"], 8.4)
+            self.assertAlmostEqual(cue["fields"]["B"]["budget_elapsed_sec"], 8.4)
+            self.assertAlmostEqual(cue["fields"]["A"]["budget_total_sec"], 120.0)
+            self.assertAlmostEqual(cue["fields"]["B"]["budget_total_sec"], 120.0)
+        finally:
+            if previous is None:
+                if os.path.isfile(path):
+                    os.remove(path)
+            else:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(previous)
 
 
 if __name__ == "__main__":
