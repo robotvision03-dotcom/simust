@@ -90,6 +90,7 @@
                     <li>Lower the left arm to steer left.</li>
                     <li>Raise the right arm to steer right.</li>
                     <li>The car moves forward at a constant speed.</li>
+                    <li>Obstacles on the road make you steer left and right.</li>
                     <li>No accelerator or brake.</li>
                 </ul>
             </div>
@@ -114,7 +115,15 @@
         var overlayCtx = overlay.getContext('2d');
         var steer = 'straight';
         var poseReady = false;
-        var car = { x: 0.5, dist: 0 };
+        var car = { x: 0.5, y: 0.82, dist: 0 };
+        var obstacles = [
+            { x: 0.30, y: -0.18, w: 0.22, h: 0.12 },
+            { x: 0.70, y: -0.52, w: 0.22, h: 0.12 },
+            { x: 0.30, y: -0.86, w: 0.22, h: 0.12 },
+            { x: 0.50, y: -1.20, w: 0.22, h: 0.12 },
+            { x: 0.70, y: -1.54, w: 0.22, h: 0.12 }
+        ];
+        var serverWorld = false;
         var roadOffset = 0;
         var lastTs = 0;
         var SPEED = 0.28;
@@ -186,18 +195,48 @@
 
         function resetGame() {
             car.x = 0.5;
+            car.y = 0.82;
             car.dist = 0;
             roadOffset = 0;
+            obstacles = [
+                { x: 0.30, y: -0.18, w: 0.22, h: 0.12 },
+                { x: 0.70, y: -0.52, w: 0.22, h: 0.12 },
+                { x: 0.30, y: -0.86, w: 0.22, h: 0.12 },
+                { x: 0.50, y: -1.20, w: 0.22, h: 0.12 },
+                { x: 0.70, y: -1.54, w: 0.22, h: 0.12 }
+            ];
+        }
+
+        function applyServerWorld(world) {
+            if (!world || !world.car) {
+                serverWorld = false;
+                return;
+            }
+            serverWorld = true;
+            car.x = Number(world.car.x || 0.5);
+            car.y = Number(world.car.y || 0.82);
+            car.dist = Number(world.distance || 0);
+            if (world.steer) setSteer(world.steer);
+            obstacles = world.obstacles || obstacles;
         }
 
         function drawGame(dt) {
             var w = canvas.width;
             var h = canvas.height;
             roadOffset = (roadOffset + SPEED * dt * 180) % 80;
-            car.dist += SPEED * dt * 40;
-            if (steer === 'left') car.x -= STEER_RATE * dt;
-            if (steer === 'right') car.x += STEER_RATE * dt;
-            car.x = Math.max(0.18, Math.min(0.82, car.x));
+            if (!serverWorld) {
+                car.dist += SPEED * dt * 40;
+                if (steer === 'left') car.x -= STEER_RATE * dt;
+                if (steer === 'right') car.x += STEER_RATE * dt;
+                car.x = Math.max(0.18, Math.min(0.82, car.x));
+                obstacles.forEach(function(obs) {
+                    obs.y += SPEED * dt;
+                    if (obs.y - obs.h > 1.05) {
+                        obs.y = -0.20;
+                        obs.x = obs.x > 0.5 ? 0.30 : 0.70;
+                    }
+                });
+            }
 
             ctx.fillStyle = '#87ba7d';
             ctx.fillRect(0, 0, w, h);
@@ -213,8 +252,17 @@
             ctx.stroke();
             ctx.setLineDash([]);
 
+            obstacles.forEach(function(obs) {
+                var ox = obs.x * w;
+                var oy = obs.y * h;
+                var ow = (obs.w || 0.22) * w;
+                var oh = (obs.h || 0.12) * h;
+                ctx.fillStyle = '#d6b34b';
+                ctx.fillRect(ox - ow * 0.5, oy - oh * 0.5, ow, oh);
+            });
+
             var cx = car.x * w;
-            var cy = h * 0.78;
+            var cy = (car.y || 0.82) * h;
             ctx.fillStyle = '#0b1c34';
             ctx.fillRect(cx - 28, cy - 46, 56, 84);
             ctx.fillStyle = '#7ca8f8';
@@ -353,8 +401,14 @@
                     ['5', '2'].forEach(function(sid) {
                         if (!arms && screens[sid] && screens[sid].person && screens[sid].arms) arms = screens[sid].arms;
                     });
-                    setSteer(steerFromArms(arms));
-                    setStatus(arms ? ('Elders pose · ' + (steer || 'straight')) : 'Stand in the Elders camera view so both arms are visible.');
+                    if (data.game1 && data.game1_world) {
+                        applyServerWorld(data.game1_world);
+                        setStatus('Elders Game 1 · car x ' + Number((data.game1_world.car || {}).x || 0).toFixed(2) + ' · ' + (data.game1_world.steer || 'straight') + (data.sim_phase ? (' · ' + data.sim_phase) : ''));
+                    } else {
+                        serverWorld = false;
+                        setSteer(steerFromArms(arms));
+                        setStatus(arms ? ('Elders pose · ' + (steer || 'straight')) : 'Stand in the Elders camera view so both arms are visible.');
+                    }
                     if (frame) frame.src = '/elders/frame.jpg?t=' + Date.now();
                 } catch (err) {
                     setStatus('Waiting for the Elders pose stream.');

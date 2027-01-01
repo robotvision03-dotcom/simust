@@ -39,20 +39,22 @@ class EldersRemoteGoTests(unittest.TestCase):
     def test_rewrite_keeps_elders_calls_on_this_host(self):
         html = (
             '<a class="btn" href="/settings">Settings</a>'
-            '<a class="btn" id="game1Btn" href="/game1">Game 1</a>'
+            '<button id="game1Btn" type="button" disabled>Game 1</button>'
             '<a class="btn ghost" href="/">Back to live</a>'
             'const data=await (await fetch("/status")).json();'
             'await post("/start", {mode:feedMode});'
+            'await post("/game1", {on:true});'
             'img.src="/stream/stitch?t="+Date.now();'
             'await (await fetch("/api/zones")).json();'
         )
         out = simust_elders_proxy.rewrite_elders_html(html)
         self.assertIn('href="/elders/settings"', out)
-        self.assertIn('href="/game1"', out)
+        self.assertIn('id="game1Btn"', out)
         self.assertIn("Game 1", out)
         self.assertIn('href="/elders/"', out)
         self.assertIn('fetch("/elders/status")', out)
         self.assertIn('post("/elders/start"', out)
+        self.assertIn('post("/elders/game1"', out)
         self.assertIn('fetch("/elders/api/zones")', out)
         self.assertIn('img.src="/elders/frame.jpg?t="+Date.now();', out)
         self.assertNotIn('fetch("/status")', out)
