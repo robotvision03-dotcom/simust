@@ -1,0 +1,53 @@
+"""GO must open Elders on the operator host, including the remote relay."""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import simust_elders_proxy  # noqa: E402
+import simust_remote  # noqa: E402
+
+
+class EldersRemoteGoTests(unittest.TestCase):
+    def test_hub_go_does_not_open_phone_localhost(self):
+        with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertNotIn("http://127.0.0.1:8000/elders/go", text)
+        self.assertIn("/elders/go", text)
+        self.assertIn("SIMUST_ASSET_BASE", text)
+
+    def test_rewrite_keeps_elders_calls_on_this_host(self):
+        html = (
+            '<a class="btn" href="/settings">Settings</a>'
+            '<a class="btn ghost" href="/">Back to live</a>'
+            'const data=await (await fetch("/status")).json();'
+            'await post("/start", {mode:feedMode});'
+            'img.src="/stream/stitch?t="+Date.now();'
+            'await (await fetch("/api/zones")).json();'
+        )
+        out = simust_elders_proxy.rewrite_elders_html(html)
+        self.assertIn('href="/elders/settings"', out)
+        self.assertIn('href="/elders/"', out)
+        self.assertIn('fetch("/elders/status")', out)
+        self.assertIn('post("/elders/start"', out)
+        self.assertIn('fetch("/elders/api/zones")', out)
+        self.assertIn('img.src="/elders/frame.jpg?t="+Date.now();', out)
+        self.assertNotIn('fetch("/status")', out)
+        self.assertNotIn("/elders/elders/", out)
+
+    def test_start_elders_is_a_remote_action(self):
+        self.assertIn("start-elders", simust_remote.ALLOWED_ACTIONS)
+
+    def test_public_host_can_open_elders_paths(self):
+        with open(os.path.join(ROOT, "simust_security.py"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertNotIn('"/elders"', text)
+
+
+if __name__ == "__main__":
+    unittest.main()

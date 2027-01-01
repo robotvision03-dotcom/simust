@@ -66,7 +66,6 @@ LAB_ONLY_PREFIXES = (
     "/sync-reports-to-host",
     "/lab-upsert-player",
     "/unlock-level",
-    "/elders",
     "/lock-level",
     "/stitch",
     "/open-directory",

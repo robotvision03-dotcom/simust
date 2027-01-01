@@ -527,6 +527,55 @@ def export_remote_commands_url() -> str:
     return PUSH_URL.rsplit("/", 1)[0] + "/export-remote-commands"
 
 
+def _internal_url(suffix: str) -> str:
+    if not PUSH_URL:
+        return ""
+    root = PUSH_URL.rsplit("/", 1)[0]
+    return root + "/" + str(suffix or "").lstrip("/")
+
+
+def pull_elders_jobs(wait_sec: float = 8.0) -> list:
+    """Lab PC: take Elders page/API requests queued by the public operator."""
+    url = _internal_url("export-elders-jobs")
+    if not url or not PUSH_KEY:
+        return []
+    wait_sec = max(0.0, min(12.0, float(wait_sec or 0.0)))
+    if wait_sec > 0:
+        url = f"{url}?wait={int(wait_sec * 1000)}"
+    body = b""
+    req = urllib.request.Request(url, method="GET", headers=_auth_headers(body))
+    timeout = max(float(HTTP_TIMEOUT_SEC), wait_sec + 6.0)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    jobs = data.get("jobs") if isinstance(data, dict) else None
+    return jobs if isinstance(jobs, list) else []
+
+
+def post_elders_result(job_id: str, status: int, content_type: str, body: bytes) -> None:
+    import base64
+
+    payload = {
+        "kind": "elders_result",
+        "id": str(job_id or ""),
+        "status": int(status or 502),
+        "content_type": str(content_type or "application/octet-stream"),
+        "body_b64": base64.b64encode(body or b"").decode("ascii"),
+    }
+    _post(payload)
+
+
+def post_elders_frame(jpeg: bytes) -> None:
+    if not jpeg or not push_configured():
+        return
+    url = _internal_url("elders-frame")
+    headers = {"Content-Type": "image/jpeg"}
+    headers.update(_auth_headers(jpeg))
+    req = urllib.request.Request(url, data=jpeg, method="POST", headers=headers)
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SEC) as resp:
+        if resp.status >= 300:
+            raise RuntimeError(f"Elders frame push returned HTTP {resp.status}")
+
+
 def pull_remote_accounts() -> Dict[str, Any]:
     """Lab PC: download accounts registered on My SIMUST."""
     url = export_accounts_url()

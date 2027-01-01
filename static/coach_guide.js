@@ -56,6 +56,37 @@
     { set: "T5", on: "2.433 s", clock: "24.33 s" },
   ];
 
+  /** Full ladder: each playable set holds 5 tests. Actions are counted once per test. */
+  var SOFTWARE_LEVELS = [
+    { level: "Foundation", components: "4 playlists", sets: 4, testsEach: 5, actionsEach: "10", tests: 20, actions: 200 },
+    { level: "Entry", components: "2", sets: 10, testsEach: 5, actionsEach: "10", tests: 50, actions: 500 },
+    { level: "Activated", components: "3", sets: 15, testsEach: 5, actionsEach: "10", tests: 75, actions: 750 },
+    { level: "High Performance", components: "4", sets: 20, testsEach: 5, actionsEach: "10", tests: 100, actions: 1000 },
+    { level: "Elite", components: "5", sets: 25, testsEach: 5, actionsEach: "10 or 12", tests: 125, actions: 1400 },
+    { level: "World Class", components: "5", sets: 25, testsEach: 5, actionsEach: "15", tests: 125, actions: 1875 },
+  ];
+
+  function formatCount(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  function softwareTotals() {
+    var sets = 0;
+    var tests = 0;
+    var actions = 0;
+    SOFTWARE_LEVELS.forEach(function (row) {
+      sets += row.sets;
+      tests += row.tests;
+      actions += row.actions;
+    });
+    return {
+      levels: SOFTWARE_LEVELS.length,
+      sets: sets,
+      tests: tests,
+      actions: actions,
+    };
+  }
+
   var NAV = [
     { group: "Start here" },
     { id: "welcome", label: "Welcome" },
@@ -207,6 +238,79 @@
           type: "p",
           text:
             "Inside most bands you will see Components such as Players, Numbers, Divergent, and Sum. The wall label looks like C1.T3 — Component 1, Test set 3.",
+        },
+        {
+          type: "h2",
+          text: "Software statistics",
+        },
+        {
+          type: "p",
+          text:
+            "These counts are the live training ladder. A level is one band. A set is one playable T-set, such as Entry Players C1.T1. Every set holds 5 tests. Actions are the finishes inside those tests, counted once even when Field A and Field B play together.",
+        },
+        {
+          type: "table",
+          headers: ["Item", "Count"],
+          rows: (function () {
+            var tot = softwareTotals();
+            return [
+              ["Levels (bands)", String(tot.levels)],
+              ["Playable sets", String(tot.sets)],
+              ["Tests in each set", "5"],
+              ["Tests on the full ladder", formatCount(tot.tests)],
+              ["Actions across all tests", formatCount(tot.actions)],
+              ["Screens", "12 (Field A 6 + Field B 6)"],
+              ["Goal mouths", "12 (A1–A6 and B1–B6)"],
+              ["Session length", "30 minutes"],
+              ["Foundation unlock", "AE ≥ 65%"],
+              ["Later level unlock", "AE ≥ 70%"],
+            ];
+          })(),
+        },
+        {
+          type: "h3",
+          text: "Levels, sets, tests, and actions",
+        },
+        {
+          type: "table",
+          headers: [
+            "Level",
+            "Components",
+            "Sets",
+            "Tests / set",
+            "Actions / test",
+            "Tests",
+            "Actions",
+          ],
+          rows: SOFTWARE_LEVELS.map(function (row) {
+            return [
+              row.level,
+              row.components,
+              String(row.sets),
+              String(row.testsEach),
+              row.actionsEach,
+              formatCount(row.tests),
+              formatCount(row.actions),
+            ];
+          }).concat([
+            (function () {
+              var tot = softwareTotals();
+              return [
+                "All levels",
+                "23",
+                String(tot.sets),
+                "5",
+                "10–15",
+                formatCount(tot.tests),
+                formatCount(tot.actions),
+              ];
+            })(),
+          ]),
+        },
+        {
+          type: "p",
+          text:
+            "Elite uses 10 actions on Players 1 and Players 2, and 12 actions on Numbers, Divergent, and Sum. World Class uses 15 actions on every test. Foundation is 4 playlists, and each playlist is one set of 5 tests.",
         },
         {
           type: "grid",

@@ -64,6 +64,7 @@ import simust_play_events
 import simust_progress
 import simust_push
 import simust_remote
+import simust_elders_proxy
 from simust_display_layout import (
     CHART_CENTER_Y,
     RESULTS_BAND_DROP,
@@ -4080,6 +4081,193 @@ def _wait_for_elders(timeout: float = 90.0) -> bool:
     return _elders_ready()
 
 
+def _start_and_wait_elders(timeout: float = 90.0) -> bool:
+    with _elders_lock:
+        _start_elders_project()
+        return _wait_for_elders(timeout)
+
+
+def _elders_local_url(path: str, query: str = "") -> str:
+    suffix = "/" + str(path or "/").lstrip("/")
+    if suffix == "/":
+        url = ELDERS_URL + "/"
+    else:
+        url = ELDERS_URL + suffix
+    if query:
+        url += "?" + query
+    return url
+
+
+def _elders_http(method: str, path: str, query: str = "", body: bytes = b"", content_type: str = "", timeout: float = 20.0):
+    data = body if method.upper() != "GET" else None
+    req = urllib.request.Request(_elders_local_url(path, query), data=data, method=method.upper())
+    if content_type:
+        req.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return int(resp.status), str(resp.headers.get("Content-Type") or "application/octet-stream"), resp.read()
+    except urllib.error.HTTPError as exc:
+        payload = b""
+        try:
+            payload = exc.read()
+        except Exception:
+            payload = str(exc).encode("utf-8", "replace")
+        ctype = "text/plain"
+        try:
+            ctype = str(exc.headers.get("Content-Type") or ctype)
+        except Exception:
+            pass
+        return int(exc.code), ctype, payload
+
+
+def _elders_snapshot_jpeg(timeout: float = 1.6) -> bytes:
+    if not _elders_ready(0.4):
+        return b""
+    try:
+        status, _ctype, raw = _elders_http("GET", "/status", timeout=1.5)
+        if status >= 400:
+            return b""
+        info = json.loads(raw.decode("utf-8") or "{}")
+        if not info.get("running"):
+            return b""
+    except Exception:
+        return b""
+    try:
+        with urllib.request.urlopen(ELDERS_URL + "/stream/stitch", timeout=timeout) as resp:
+            buf = b""
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                chunk = resp.read(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                jpeg = simust_elders_proxy.extract_jpeg(buf)
+                if jpeg:
+                    return jpeg
+    except Exception:
+        return b""
+    return b""
+
+
+def _elders_starting_page(message: str) -> Response:
+    html = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<meta http-equiv='refresh' content='2'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        "<title>Elders</title></head>"
+        "<body style='font-family:Segoe UI,sans-serif;background:#0f1419;color:#e8eef4;padding:32px'>"
+        "<h1>Elders activity coach</h1>"
+        f"<p>{message}</p>"
+        "<p><a href='/operator' style='color:#d6b34b'>Back to operator</a></p>"
+        "</body></html>"
+    )
+    return Response(content=html, media_type="text/html; charset=utf-8")
+
+
+def _answer_elders_job(job: dict) -> None:
+    import base64
+
+    body = b""
+    raw_b64 = str((job or {}).get("body_b64") or "")
+    if raw_b64:
+        try:
+            body = base64.b64decode(raw_b64)
+        except Exception:
+            body = b""
+    try:
+        if not _elders_ready(0.5):
+            _start_and_wait_elders(40)
+        status, ctype, payload = _elders_http(
+            str(job.get("method") or "GET"),
+            str(job.get("path") or "/"),
+            str(job.get("query") or ""),
+            body,
+            str(job.get("content_type") or ""),
+        )
+    except Exception as exc:
+        status, ctype, payload = 502, "text/plain; charset=utf-8", str(exc).encode("utf-8", "replace")
+    simust_push.post_elders_result(str(job.get("id") or ""), status, ctype, payload)
+
+
+def _elders_relay_loop() -> None:
+    """Lab PC: answer public Elders requests and push live frames to the host."""
+    while True:
+        try:
+            if PUBLIC_MODE or not simust_push.push_configured():
+                time.sleep(2)
+                continue
+            jobs = simust_push.pull_elders_jobs(wait_sec=0.8)
+            if jobs and not _elders_ready(0.4):
+                try:
+                    _start_and_wait_elders(40)
+                except Exception:
+                    logger.exception("Could not start Elders for a remote GO")
+            for job in jobs:
+                try:
+                    _answer_elders_job(job)
+                except Exception:
+                    logger.exception("Elders relay job failed")
+            if _elders_ready(0.3):
+                jpeg = _elders_snapshot_jpeg()
+                if jpeg:
+                    try:
+                        simust_push.post_elders_frame(jpeg)
+                    except Exception as frame_exc:
+                        logger.warning("Elders frame push failed: %s", frame_exc)
+        except Exception as exc:
+            logger.warning("Elders relay loop: %s", exc)
+            time.sleep(1.0)
+
+
+async def _serve_elders_path(request: Request, elders_path: str) -> Response:
+    path = "/" + str(elders_path or "").lstrip("/")
+    if path == "/":
+        path = "/"
+    if PUBLIC_MODE:
+        status = simust_remote.get_status() or {}
+        if not status.get("lab_online"):
+            return _elders_starting_page("The training lab is offline. Open SIMUST on the lab PC.")
+        body = await request.body()
+        job_id = simust_elders_proxy.enqueue_job(
+            request.method,
+            path,
+            str(request.url.query or ""),
+            body,
+            str(request.headers.get("content-type") or ""),
+        )
+        result = await asyncio.to_thread(simust_elders_proxy.wait_result, job_id, 12.0)
+        if not result:
+            if path in ("/", "/settings"):
+                return _elders_starting_page("Starting the Elders project on the training lab.")
+            return JSONResponse({"ok": False, "message": "Elders is starting on the training lab."}, status_code=503)
+        payload = result.get("body") or b""
+        ctype = str(result.get("content_type") or "application/octet-stream")
+        if "html" in ctype:
+            payload = simust_elders_proxy.rewrite_elders_html(payload.decode("utf-8", "replace")).encode("utf-8")
+            ctype = "text/html; charset=utf-8"
+        return Response(content=payload, status_code=int(result.get("status") or 502), media_type=ctype)
+    if not _elders_ready(0.4):
+        try:
+            ready = await asyncio.to_thread(_start_and_wait_elders, 40.0)
+        except Exception as exc:
+            return _elders_starting_page(str(exc))
+        if not ready:
+            return _elders_starting_page("The Elders project did not become ready.")
+    body = await request.body()
+    status, ctype, payload = await asyncio.to_thread(
+        _elders_http,
+        request.method,
+        path,
+        str(request.url.query or ""),
+        body,
+        str(request.headers.get("content-type") or ""),
+    )
+    if "html" in str(ctype):
+        payload = simust_elders_proxy.rewrite_elders_html(payload.decode("utf-8", "replace")).encode("utf-8")
+        ctype = "text/html; charset=utf-8"
+    return Response(content=payload, status_code=status, media_type=ctype)
+
+
 def get_video_duration(video_path: str) -> float:
     try:
         cap = cv2.VideoCapture(video_path)
@@ -4294,6 +4482,11 @@ async def lifespan(app: FastAPI):
                     daemon=True,
                     name="simust-remote-ops",
                 ).start()
+                threading.Thread(
+                    target=_elders_relay_loop,
+                    daemon=True,
+                    name="simust-elders-relay",
+                ).start()
 
                 def _lab_heartbeat_loop() -> None:
                     """Independent of long-poll so Lab online / Pause / Stop never starve."""
@@ -4365,40 +4558,53 @@ async def mesh_volume_viewer_js():
 
 @app.get("/elders/go")
 async def open_elders_project():
-    """Hub GO: start the local Elders project and open its UI."""
+    """Hub GO: start the Elders project and open its UI on this host."""
     if PUBLIC_MODE:
-        raise HTTPException(403, "GO opens the Elders project on the training machine.")
+        status = simust_remote.get_status() or {}
+        if not status.get("lab_online"):
+            return _elders_starting_page("The training lab is offline. Open SIMUST on the lab PC.")
+        try:
+            simust_remote.enqueue("start-elders", {}, "operator")
+        except Exception:
+            logger.exception("Could not queue Elders start")
+        return RedirectResponse(url="/elders/", status_code=302)
     try:
-        with _elders_lock:
-            _start_elders_project()
-            ready = _wait_for_elders()
+        ready = await asyncio.to_thread(_start_and_wait_elders, 90.0)
     except Exception as exc:
         logger.exception("Could not start Elders project")
-        return Response(
-            content=(
-                "<!DOCTYPE html><html><body style='font-family:Segoe UI,sans-serif;padding:32px'>"
-                "<h1>GO could not open Elders</h1>"
-                f"<p>{exc}</p>"
-                "<p><a href='/operator'>Back to operator</a></p>"
-                "</body></html>"
-            ),
-            media_type="text/html; charset=utf-8",
-            status_code=500,
-        )
+        return _elders_starting_page(str(exc))
     if not ready:
-        return Response(
-            content=(
-                "<!DOCTYPE html><html><body style='font-family:Segoe UI,sans-serif;padding:32px'>"
-                "<h1>GO is starting Elders</h1>"
-                "<p>The Elders project did not become ready on "
-                f"{ELDERS_URL}. Check Documents\\\\elders\\\\elders_launch.log.</p>"
-                "<p><a href='/operator'>Back to operator</a></p>"
-                "</body></html>"
-            ),
-            media_type="text/html; charset=utf-8",
-            status_code=503,
+        return _elders_starting_page(
+            "The Elders project did not become ready. Check Documents\\elders\\elders_launch.log."
         )
-    return RedirectResponse(url=ELDERS_URL, status_code=302)
+    return RedirectResponse(url="/elders/", status_code=302)
+
+
+@app.get("/elders/frame.jpg")
+async def elders_frame():
+    if PUBLIC_MODE:
+        simust_elders_proxy.mark_viewer()
+        frame = simust_elders_proxy.latest_frame()
+        if not frame:
+            return Response(status_code=503)
+        return Response(content=frame, media_type="image/jpeg")
+    frame = await asyncio.to_thread(_elders_snapshot_jpeg)
+    if not frame:
+        return Response(status_code=503)
+    return Response(content=frame, media_type="image/jpeg")
+
+
+@app.api_route("/elders", methods=["GET", "POST"])
+@app.api_route("/elders/", methods=["GET", "POST"])
+async def elders_home(request: Request):
+    return await _serve_elders_path(request, "/")
+
+
+@app.api_route("/elders/{elders_path:path}", methods=["GET", "POST"])
+async def elders_proxy(elders_path: str, request: Request):
+    if elders_path in ("go", "frame.jpg"):
+        raise HTTPException(404, "Not found")
+    return await _serve_elders_path(request, elders_path)
 
 
 @app.get("/operator", response_class=FileResponse)
@@ -13293,6 +13499,21 @@ def _ingest_player_data_work(data: dict):
     if kind == "ack_commands":
         removed = simust_remote.ack_ids(data.get("ids") or [])
         return {"status": "success", "acked": removed}
+    if kind == "elders_result":
+        import base64
+
+        raw = b""
+        try:
+            raw = base64.b64decode(str(data.get("body_b64") or ""))
+        except Exception:
+            raw = b""
+        simust_elders_proxy.store_result(
+            str(data.get("id") or ""),
+            int(data.get("status") or 502),
+            str(data.get("content_type") or "application/octet-stream"),
+            raw,
+        )
+        return {"status": "success"}
     users = load_users()
 
     def _merge_account(username: str, account: dict) -> None:
@@ -13688,6 +13909,55 @@ async def export_remote_commands(request: Request):
     return {"status": "success", "commands": commands}
 
 
+def _require_push(request: Request, body: bytes) -> None:
+    try:
+        simust_push.verify_ingest_headers(
+            request.headers.get("x-simust-push-key", ""),
+            request.headers.get("x-simust-ts", ""),
+            request.headers.get("x-simust-sign", ""),
+            body,
+            path=str(request.url.path or ""),
+            nonce_header=request.headers.get("x-simust-nonce", ""),
+        )
+    except PermissionError as exc:
+        raise HTTPException(401, str(exc))
+
+
+@app.get("/internal/export-elders-jobs")
+async def export_elders_jobs(request: Request):
+    body = await request.body()
+    _require_push(request, body)
+    wait_ms = 0
+    try:
+        wait_ms = int(float(request.query_params.get("wait") or 0))
+    except (TypeError, ValueError):
+        wait_ms = 0
+    wait_ms = max(0, min(12000, wait_ms))
+    jobs = await asyncio.to_thread(simust_elders_proxy.wait_jobs, wait_ms / 1000.0 if wait_ms else 0.05)
+    packed = []
+    import base64
+
+    for job in jobs:
+        packed.append({
+            "id": job.get("id"),
+            "method": job.get("method"),
+            "path": job.get("path"),
+            "query": job.get("query"),
+            "content_type": job.get("content_type"),
+            "body_b64": base64.b64encode(job.get("body") or b"").decode("ascii"),
+        })
+    return {"status": "success", "jobs": packed}
+
+
+@app.post("/internal/elders-frame")
+async def ingest_elders_frame(request: Request):
+    body = await request.body()
+    _require_push(request, body)
+    if body:
+        simust_elders_proxy.store_frame(body)
+    return {"status": "success", "bytes": len(body or b"")}
+
+
 def _lab_local_url(path: str) -> str:
     port = int(os.environ.get("SIMUST_PORT", "8000"))
     return f"http://127.0.0.1:{port}/{path.lstrip('/')}"
@@ -14003,6 +14273,9 @@ def _run_queued_operator_command(command: dict) -> None:
         elif action.startswith("sampling-"):
             suffix = action[len("sampling-"):]
             _lab_local_request("POST", f"/sampling/{suffix}", payload)
+        elif action == "start-elders":
+            if not _start_and_wait_elders(90.0):
+                raise RuntimeError("Elders project did not become ready")
         else:
             _lab_local_request("POST", f"/{action}", payload)
         # Vis / Manual controls need an immediate status push so remote Area A/B unlocks.

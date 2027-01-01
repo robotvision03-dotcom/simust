@@ -52,6 +52,7 @@ ALLOWED_ACTIONS = {
     "manual-coach/cue",
     "manual-coach/clear",
     "manual-coach/stop",
+    "start-elders",
 }
 
 GET_STATUS_KEYS = {

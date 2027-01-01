@@ -154,7 +154,17 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                return false
+                val target = request?.url?.toString().orEmpty()
+                val loopback = target.startsWith("http://127.0.0.1:8000/elders") ||
+                    target.startsWith("http://localhost:8000/elders")
+                if (!loopback) return false
+                val host = if (Prefs.getMode(this@MainActivity) == Prefs.MODE_LAB) {
+                    Prefs.getLabHost(this@MainActivity)
+                } else {
+                    Prefs.getPublicHost(this@MainActivity)
+                }.trimEnd('/')
+                view?.loadUrl(host + "/elders/go")
+                return true
             }
 
             override fun shouldInterceptRequest(
