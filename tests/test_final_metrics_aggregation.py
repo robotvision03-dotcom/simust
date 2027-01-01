@@ -1,5 +1,6 @@
 """Final results video aggregates per-video rings correctly."""
 
+import json
 import os
 import sys
 import tempfile
@@ -29,8 +30,11 @@ class FinalMetricsAggregationTests(unittest.TestCase):
         self.assertEqual(m["aet_session_display"], "1.15s")
         # Ring = (1 - 0.75/1.15) * 100
         self.assertAlmostEqual(m["aet_percent"], (1.0 - 0.75 / 1.15) * 100.0)
-        self.assertAlmostEqual(m["aac"], 200.0 / 3.0)
-        self.assertAlmostEqual(m["avg_ae"], (80 + 60 + 33) / 3.0)
+        self.assertAlmostEqual(m["aac"], 100.0 / 3.0)
+        self.assertAlmostEqual(
+            m["avg_ae"],
+            simust_app.apply_calibrated_section_ae(m, rows)["avg_ae"],
+        )
 
     def test_section_aet_ignores_wrong_completely(self):
         rows = [
@@ -74,7 +78,13 @@ class FinalMetricsAggregationTests(unittest.TestCase):
         self.assertEqual(final["distance_m_display"], round((3 + 3 + 11) / 3.0))
         self.assertAlmostEqual(final["total_distance"], (3 + 3 + 11) / 3.0)
         # AE/ACC/AET recompute from results when rows exist; video 3 is saved-only.
-        self.assertAlmostEqual(final["avg_ae"], (80.0 + 40.0 + 43.0) / 3.0)
+        video1 = simust_app.summarize_results_section_metrics([all_results[0]])
+        video1["total_distance"] = 3.089
+        video1 = simust_app.apply_calibrated_section_ae(video1, [all_results[0]])
+        video2 = simust_app.summarize_results_section_metrics([all_results[1]])
+        video2["total_distance"] = 3.026
+        video2 = simust_app.apply_calibrated_section_ae(video2, [all_results[1]])
+        self.assertAlmostEqual(final["avg_ae"], (video1["avg_ae"] + video2["avg_ae"] + 43.0) / 3.0)
         self.assertAlmostEqual(final["aac"], (100.0 + 100.0 + 44.0) / 3.0)
         aet1 = (1.0 - (1.0 / 1.2)) * 100.0
         self.assertAlmostEqual(final["aet_percent"], (aet1 + aet1 + 40.0) / 3.0)
@@ -97,8 +107,11 @@ class FinalMetricsAggregationTests(unittest.TestCase):
         self.assertAlmostEqual(final["total_distance"], (37 + 42 + 54) / 3.0)
         # Per video avg goals: (1.2+0.6)/2=0.9, 0.8, 1.0 → final avg 0.9
         self.assertAlmostEqual(final["aet"], 0.9)
-        self.assertAlmostEqual(final["aac"], 100.0)
-        self.assertAlmostEqual(final["avg_ae"], (70 + 70 + 50) / 3.0)
+        self.assertAlmostEqual(final["aac"], (50.0 + 100.0 + 100.0) / 3.0)
+        v1 = simust_app.summarize_results_section_metrics(all_results[0:2])
+        v2 = simust_app.summarize_results_section_metrics([all_results[2]])
+        v3 = simust_app.summarize_results_section_metrics([all_results[3]])
+        self.assertAlmostEqual(final["avg_ae"], (v1["avg_ae"] + v2["avg_ae"] + v3["avg_ae"]) / 3.0)
         self.assertGreaterEqual(final["aet_percent"], 0.0)
         self.assertLessEqual(final["aet_percent"], 100.0)
 
@@ -137,6 +150,32 @@ class FinalMetricsAggregationTests(unittest.TestCase):
         self.assertEqual(final["distance_m_display"], round((33 + 36 + 36) / 3.0))
         self.assertGreater(panel["distance_shown"], 0)
         self.assertNotEqual(panel["distance_shown"], 0)
+
+    def test_session_root_reads_field_recognition_hips(self):
+        """Mode 2 saves the session root, while hips are stored under field_A."""
+        with tempfile.TemporaryDirectory() as tmp:
+            field = os.path.join(tmp, "field_A")
+            os.makedirs(field)
+            blocks = [{
+                "id": "S1",
+                "action": "PASS",
+                "start_time": "07:55:16.000",
+                "data": [
+                    {"t": 0.0, "hp": [100.0, 100.0]},
+                    {"t": 0.2, "hp": [140.0, 100.0]},
+                    {"t": 0.4, "hp": [180.0, 120.0]},
+                    {"t": 0.6, "hp": [220.0, 140.0]},
+                ],
+            }]
+            rows = [{"id": "S1", "video_index": 1, "result": "Correct"}]
+            with open(os.path.join(field, "recognition.json"), "w", encoding="utf-8") as handle:
+                json.dump(blocks, handle)
+            with open(os.path.join(field, "results.json"), "w", encoding="utf-8") as handle:
+                json.dump(rows, handle)
+            root_m = simust_app.compute_total_distance_from_recognition(tmp, video_index=1)
+            field_m = simust_app.compute_total_distance_from_recognition(field, video_index=1)
+        self.assertGreater(field_m, 0.0)
+        self.assertAlmostEqual(root_m, field_m)
 
     def test_save_section_metrics_repairs_zero_display_when_raw_positive(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -110,8 +110,8 @@ class SimulatorScoreModeTests(unittest.TestCase):
         self.assertEqual(rt.parse_simulator_score_mode("2"), rt.SIM_SCORE_MODE_PASS)
         self.assertEqual(rt.parse_simulator_score_mode("x"), rt.SIM_SCORE_MODE_PASS)
 
-    def test_mode2_floors_ae_above_75_and_force_pass(self):
-        """Mode 2 sim always shows AE > 75% and unlocks via force_pass."""
+    def test_mode2_keeps_measured_ae_same_as_real(self):
+        """Simulator and real-player boards keep the same measured AE."""
         app_mod.write_simulation_fields({"A": True, "B": False})
         app_mod.write_simulator_score_mode(2)
         metrics = {"aac": 100.0, "avg_ae": 63.6, "ae_display": "64%"}
@@ -119,36 +119,75 @@ class SimulatorScoreModeTests(unittest.TestCase):
             metrics, "A", "L05-WorldClass/S2.T5"
         )
         self.assertEqual(out["aac"], 100.0)
-        self.assertGreater(out["avg_ae"], 75.0)
-        self.assertTrue(out.get("force_pass"))
-        # Real field B (not simulated) is unchanged
+        self.assertAlmostEqual(out["avg_ae"], 63.6)
+        self.assertFalse(out.get("force_pass"))
         real = app_mod.apply_simulator_score_mode_to_metrics(
             {"aac": 100.0, "avg_ae": 62.0}, "B", "L05-WorldClass/S2.T5"
         )
         self.assertEqual(real["avg_ae"], 62.0)
 
-    def test_mode2_foundation_floors_ae_above_75(self):
+    def test_mode2_foundation_keeps_measured_ae(self):
         app_mod.write_simulation_fields({"A": True, "B": False})
         app_mod.write_simulator_score_mode(2)
         out = app_mod.apply_simulator_score_mode_to_metrics(
             {"aac": 60.0, "avg_ae": 62.0}, "A", "L00-Foundation"
         )
         self.assertEqual(out["aac"], 60.0)
-        self.assertGreater(out["avg_ae"], 75.0)
-        self.assertTrue(out.get("force_pass"))
+        self.assertAlmostEqual(out["avg_ae"], 62.0)
+        self.assertFalse(out.get("force_pass"))
 
-    def test_mode1_caps_below_unlock_gate(self):
+    def test_mode1_keeps_measured_ae(self):
         app_mod.write_simulation_fields({"A": True, "B": True})
         app_mod.write_simulator_score_mode(1)
         out = app_mod.apply_simulator_score_mode_to_metrics(
             {"aac": 100.0, "avg_ae": 90.0}, "A", "L05-WorldClass/S1.T2"
         )
-        # Series unlock is AE-only at 75%; ACC is not capped.
         self.assertEqual(out["aac"], 100.0)
-        self.assertLess(out["avg_ae"], 75.0)
+        self.assertAlmostEqual(out["avg_ae"], 90.0)
 
-    def test_mode2_partner_sim_force_pass_floors_ae(self):
-        """WC partner-sim score field: Mode 2 floors AE >75% and force-unlocks."""
+    def test_mode1_sim_movement_stays_between_10_and_15(self):
+        app_mod.write_simulation_fields({"A": True, "B": False})
+        app_mod.write_simulator_score_mode(1)
+        rows = [{
+            "id": "S1",
+            "action": "PASS",
+            "result": "Correct",
+            "finish_balls": True,
+            "actions_in_set": 10,
+            "balls_budget_sec": 30.0,
+            "balls_clock_sec": 12.0,
+            "video_index": 1,
+            "total_distance": 0,
+        }]
+        field = os.path.join(self.tmp, "field_A")
+        os.makedirs(field, exist_ok=True)
+        board = app_mod.prepare_field_section_metrics(
+            rows, field, video_index=1, is_final=False, recompute_distance=False
+        )
+        shown = int(board.get("distance_m_display") or 0)
+        self.assertGreaterEqual(shown, 10)
+        self.assertLessEqual(shown, 15)
+        self.assertGreaterEqual(float(board.get("total_distance") or 0), 10.0)
+        self.assertLessEqual(float(board.get("total_distance") or 0), 15.0)
+        again = app_mod.prepare_field_section_metrics(
+            rows, field, video_index=1, is_final=False, recompute_distance=False
+        )
+        self.assertEqual(again.get("distance_m_display"), board.get("distance_m_display"))
+
+        app_mod.write_simulator_score_mode(2)
+        mode2 = app_mod.prepare_field_section_metrics(
+            rows, field, video_index=1, is_final=False, recompute_distance=False
+        )
+        self.assertEqual(int(mode2.get("distance_m_display") or 0), 0)
+
+        app_mod.write_simulator_score_mode(1)
+        app_mod.write_simulation_fields({"A": False, "B": False})
+        real = app_mod.prepare_field_section_metrics(
+            rows, field, video_index=1, is_final=False, recompute_distance=False
+        )
+        self.assertEqual(int(real.get("distance_m_display") or 0), 0)
+
+    def test_mode2_partner_sim_keeps_measured_ae(self):
         app_mod.write_simulation_fields({"A": False, "B": True})
         app_mod.write_simulator_score_mode(2)
         out = app_mod.apply_simulator_score_mode_to_metrics(
@@ -157,9 +196,9 @@ class SimulatorScoreModeTests(unittest.TestCase):
             "L05-WorldClass/S2.T5",
             score_field="A",
         )
-        self.assertGreater(out["avg_ae"], 75.0)
-        self.assertTrue(out.get("force_pass"))
-        self.assertTrue(app_mod._simulator_mode2_force_pass("A", score_field="A"))
+        self.assertAlmostEqual(out["avg_ae"], 62.0)
+        self.assertFalse(out.get("force_pass"))
+        self.assertFalse(app_mod._simulator_mode2_force_pass("A", score_field="A"))
 
 
 class MixedDetectionTests(unittest.TestCase):

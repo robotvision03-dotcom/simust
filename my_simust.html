@@ -6444,7 +6444,7 @@
                 var aac = parseFloat(stats.aac);
                 if (!isFinite(aac) || aac < 0) aac = 0;
                 if (total > 0) {
-                    aac = ((correct + late) / total) * 100;
+                    aac = (correct / total) * 100;
                 }
                 var aepRightCount = 0,
                     aepLeftCount = 0;
@@ -7713,7 +7713,9 @@
                     var ae = s.statistics && s.statistics.avg_ae || 0;
                     var stats = s.statistics || {};
                     var total = (stats.correct || 0) + (stats.late || 0) + (stats.wrong || 0) + (stats.miss || 0);
-                    var acc = total > 0 ? ((stats.correct || 0) + (stats.late || 0)) / total * 100 : 0;
+                    var acc = stats.aac != null && stats.aac !== ''
+                        ? Number(stats.aac)
+                        : (total > 0 ? (stats.correct || 0) / total * 100 : 0);
                     dateMap[date].aeSum += ae;
                     dateMap[date].accSum += acc;
                     dateMap[date].count += 1;

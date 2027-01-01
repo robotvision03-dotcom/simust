@@ -4871,7 +4871,11 @@ class ArenaSimulator:
                 "simulated": True,
             })
         players = []
-        if not (getattr(self, "always_fail", False) or self.intended == "manual"):
+        # Mode 2 walks a simulated player, and that hip track is the displacement.
+        # Mode 1 has no player, so the hip stays empty.
+        if getattr(self, "always_correct", False) or not (
+            getattr(self, "always_fail", False) or self.intended == "manual"
+        ):
             players = [{
                 "center": [px_s, py_s - bh // 3],
                 "bbox": [x1, y1, x2, y2],

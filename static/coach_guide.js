@@ -33,19 +33,27 @@
   }
 
   var ENTRY_TIMING = [
-    { set: "C1 / T1", on: "3.0 s", gap: "1.0 s" },
-    { set: "C2 / T2", on: "2.7 s", gap: "0.9 s" },
-    { set: "C3 / T3", on: "2.4 s", gap: "0.8 s" },
-    { set: "C4 / T4", on: "2.2 s", gap: "0.7 s" },
-    { set: "C5 / T5", on: "2.0 s", gap: "0.7 s" },
+    { set: "T1", on: "3.000 s", clock10: "30.00 s" },
+    { set: "T2", on: "2.700 s", clock10: "27.00 s" },
+    { set: "T3", on: "2.433 s", clock10: "24.33 s" },
+    { set: "T4", on: "2.200 s", clock10: "22.00 s" },
+    { set: "T5", on: "1.967 s", clock10: "19.67 s" },
   ];
 
   var ELITE_TIMING = [
-    { set: "T1", on: "4.5 s", gap: "0.5 s" },
-    { set: "T2", on: "4.1 s", gap: "0.5 s" },
-    { set: "T3", on: "3.6 s", gap: "0.5 s" },
-    { set: "T4", on: "3.3 s", gap: "0.5 s" },
-    { set: "T5", on: "3.0 s", gap: "0.5 s" },
+    { set: "T1", on: "4.500 s", clock12: "54.000 s", clock15: "67.500 s" },
+    { set: "T2", on: "4.067 s", clock12: "48.804 s", clock15: "61.005 s" },
+    { set: "T3", on: "3.633 s", clock12: "43.596 s", clock15: "54.495 s" },
+    { set: "T4", on: "3.267 s", clock12: "39.204 s", clock15: "49.005 s" },
+    { set: "T5", on: "2.967 s", clock12: "35.604 s", clock15: "44.505 s" },
+  ];
+
+  var ELITE_P2_TIMING = [
+    { set: "T1", on: "3.000 s", clock: "30.00 s" },
+    { set: "T2", on: "2.867 s", clock: "28.67 s" },
+    { set: "T3", on: "2.700 s", clock: "27.00 s" },
+    { set: "T4", on: "2.567 s", clock: "25.67 s" },
+    { set: "T5", on: "2.433 s", clock: "24.33 s" },
   ];
 
   var NAV = [
@@ -66,6 +74,7 @@
     { group: "Coach tools" },
     { id: "unlock", label: "Unlock & level-up" },
     { id: "timing", label: "Timing tables" },
+    { id: "actions-times", label: "Actions and test times" },
     { id: "ap-fac", label: "Action Preference & First Action Preference (Players)" },
     { id: "manual", label: "Manual Coach" },
     { id: "tips", label: "Quick tips" },
@@ -241,7 +250,7 @@
             "A cue appears on the wall screens (player image, number, letter, or sum).",
             "Athlete decides and kicks. The ball must enter the painted Goal Area and hold in the HIP zone.",
             "System shows Correct / Wrong / Late / Miss, then a short processing animation (~4 s) and results rings (~4 s).",
-            "Next action appears after the gap time. After the last test, finals may unlock the next set.",
+            "When Realtime Play starts, the content appears and that screen's goal area is ready. A correct finish switches immediately to the next action. The test continues until every action is finished or the test clock ends.",
           ],
         },
         {
@@ -252,9 +261,8 @@
           type: "table",
           headers: ["Term", "Meaning"],
           rows: [
-            ["On time", "How long the cue stays visible before it clears."],
-            ["Gap", "Short dark pause before the next cue."],
-            ["Test / set", "A block of actions (often 5 tests × 6–12 actions)."],
+            ["Test clock", "Shared time for all actions in one test. Content stays up until a correct finish or the clock ends."],
+            ["Test / set", "A block of actions (5 tests; 10 actions from Entry through High Performance, 10–15 on Elite, at least 15 on World Class)."],
             ["Component (C#)", "Content family: Players, Numbers, Divergent, Sum."],
             ["finish_balls", "Live mode — wait for a real ball goal, not a timer alone."],
             ["Field A / B", "Left and right halves. Elite/World Class often use both as one 12-screen field."],
@@ -333,7 +341,7 @@
           type: "table",
           headers: ["Band", "Components (wall)", "Internal ids", "Fields"],
           rows: [
-            ["Foundation", "SF-30N → SF-180N, math, cognitive, extras", "L00 playlists", "Usually one field"],
+            ["Foundation", "SF-30N → SF-180N", "L00 playlists", "Usually one field"],
             ["Entry", "Players C1 · Numbers C2", "S0 · S1", "A and/or B"],
             ["Activated", "Players C1 · Numbers C2 · Divergent C3", "S0 · S1 · S2", "A and/or B"],
             ["High Performance", "Players C1 · Numbers C2 · Divergent C3 · Sum C4", "S0–S3", "A and/or B"],
@@ -362,10 +370,13 @@
           rows: [
             ["Entry / Activated / HP Players", "5", "10", "Player stills"],
             ["Elite Players 1", "5", "10", "Dual-field stills + AP / side passes"],
-            ["Elite Players 2 / WC Players", "5", "9", "Scripted seats (stills / videos)"],
-            ["Entry / Activated Numbers", "5", "6", "Digits, lowest first"],
-            ["HP / Elite / WC Numbers & Divergent", "5", "12 (Elite/WC) or 6 (HP)", "Digits / odd-one-out"],
-            ["Sum (HP / Elite / WC)", "5", "6 or 12", "Encode reference, then pair that sums"],
+            ["Elite Players 2", "5", "10", "Scripted seats (stills)"],
+            ["World Class Players 2 / Players", "5", "15", "Scripted video seats"],
+            ["Entry / Activated / HP Numbers", "5", "10", "Digits, lowest first"],
+            ["Entry / Activated / HP Divergent", "5", "10", "Odd-one-out"],
+            ["Elite Numbers & Divergent", "5", "12", "Digits / odd-one-out"],
+            ["World Class Numbers & Divergent", "5", "15", "Digits / odd-one-out"],
+            ["Sum (HP / Elite / WC)", "5", "10 / 12 / 15", "Encode reference, then pair that sums"],
           ],
         },
       ].concat(
@@ -388,7 +399,7 @@
         {
           type: "p",
           text:
-            "SF-30N, SF-60N, SF-110N, SF-180N place pass cues with increasing spacing difficulty. On time is about 3.0 s with a short gap (~0.5 s). Athletes pass to the lit screen.",
+            "SF-30N, SF-60N, SF-110N, SF-180N place pass cues with increasing spacing difficulty. The test clock is 30.00 s for 10 actions. Athletes pass to the lit screen, and the next action starts as soon as that finish is correct.",
         },
         {
           type: "table",
@@ -398,20 +409,6 @@
             ["SF-60N", "Wider jumps between screens."],
             ["SF-110N", "Harder travel patterns."],
             ["SF-180N", "Largest spacing before Entry."],
-          ],
-        },
-        {
-          type: "h2",
-          text: "Other Foundation modes",
-        },
-        {
-          type: "table",
-          headers: ["Mode", "What to tell the athlete"],
-          rows: [
-            ["Math (sum / sub / × / ÷)", "Solve the shown problem; kick the answer screen."],
-            ["Cognitive encode", "Watch a short encode, then answer on the field screens."],
-            ["Omid / number clear", "Numbers stay up longer (~8 s); faster clean goals score better efficiency."],
-            ["Rabbit / extras", "Follow the moving light or special script — kick the active screen."],
           ],
         },
         {
@@ -498,7 +495,7 @@
         {
           type: "p",
           text:
-            "5 tests × 6 actions. Six numbers appear. Always pass the lowest remaining number; that screen clears; repeat until all are gone. Field B can mirror the same puzzle.",
+            "5 tests × 10 actions. Six numbers appear. Always pass the lowest remaining number; that screen clears. After the six screens clear, the same layout refills and the lowest-number pass continues until the test has 10 actions. Field B can mirror the same puzzle.",
         },
         {
           type: "table",
@@ -515,16 +512,16 @@
         },
         {
           type: "table",
-          headers: ["Set", "On (cue)", "Gap"],
+          headers: ["Set", "Actions", "On", "Test time"],
           rows: ENTRY_TIMING.map(function (r) {
-            return [r.set, r.on, r.gap];
+            return [r.set, "10", r.on, r.clock10];
           }),
         },
         {
           type: "callout",
           kind: "tip",
           html:
-            "<strong>Floor.</strong> On time never goes below ~1.8 s; gap never below ~0.5 s.",
+            "<strong>Floor.</strong> On time never goes below ~1.8 s. The next action starts as soon as the finish is correct.",
         },
       ]),
     };
@@ -603,7 +600,7 @@
         {
           type: "p",
           text:
-            "Odd-one-out on each field: five screens match, one is different. Kick the different screen. Early tests use 1-digit numbers; later tests use 2–3 digits or similar letter triples (LOL vs TOL).",
+            "5 tests × 10 actions. Odd-one-out on each field: five screens match, one is different. Kick the different screen. Early tests use 1-digit numbers; later tests use 2–3 digits or similar letter triples (LOL vs TOL).",
         },
         {
           type: "callout",
@@ -725,7 +722,7 @@
           items: [
             "Encode phase: a red reference number appears on all screens (T1–T2: ~4 s, T3–T5: ~3 s).",
             "Answer phase: screens show numbers. Find a pair that sums to the reference.",
-            "Budget ~60 s per test for answers (6 actions × ~10 s).",
+            "Budget 100 s per test for answers (10 actions × 10 s).",
             "Kick one of the correct pair mouths using Goal Area + HIP.",
           ],
         },
@@ -890,7 +887,7 @@
           type: "callout",
           kind: "tip",
           html:
-            "<strong>Timing on Players C1.</strong> Uses Entry timing (starts 3.0 s / 1.0 s), not the Elite number clock.",
+            "<strong>Timing on Players C1.</strong> 10 actions. Test time starts at 30.00 s and each later set is 10% shorter. This uses the Entry clock, not the Elite number clock.",
         },
         {
           type: "h2",
@@ -899,13 +896,13 @@
         {
           type: "p",
           text:
-            "12 of 22 pool numbers across A+B. Always clear the lowest remaining. Lowest-done screen can turn orange 00. On clock starts at 4.5 s; gap stays 0.5 s; each later set is 10% faster (floor ~2.5 s).",
+            "12 of 22 pool numbers across A+B. Always clear the lowest remaining. Lowest-done screen can turn orange 00. On clock starts at 4.5 s; each later set is 10% faster (floor ~2.5 s). A correct finish switches immediately to the next action.",
         },
         {
           type: "table",
-          headers: ["Set", "On", "Gap"],
+          headers: ["Set", "Actions", "On", "Test time"],
           rows: ELITE_TIMING.map(function (r) {
-            return [r.set, r.on, r.gap];
+            return [r.set, "12", r.on, r.clock12];
           }),
         },
         {
@@ -915,7 +912,7 @@
         {
           type: "p",
           text:
-            "Odd-one-out on the combined field with symbols / shapes on later tests. Same Elite on/gap timing (S2 floor ~2.6 s).",
+            "Odd-one-out on the combined field with symbols / shapes on later tests. Same Elite On timing (S2 floor ~2.6 s).",
         },
         {
           type: "h2",
@@ -935,7 +932,7 @@
       kicker: "L05 · World Class",
       title: "World Class band",
       lead:
-        "World Class is the top combined-field band. Players C1 (scripted 5×9 videos) comes first, then Numbers, Divergent, and Sum on the 12-screen field.",
+        "World Class is the top combined-field band. Every test has at least 15 actions. Players 2 C1 comes first, then Players, Numbers, Divergent, and Sum on the 12-screen field.",
       blocks: [
         {
           type: "h2",
@@ -944,7 +941,7 @@
         {
           type: "p",
           text:
-            "Same seat plans as Elite Players 2 (5 in-set tests × 9 actions). Media from static/Players-Videos. Center goals use Teammate-AskingForBall (folder 02) — never pass.png or opponents. Cross L/R goals use any Left/Right clip from folder 03 (correct only if the ball enters the goal mouth). Posts stay as stills. No duplicate video inside one action; tests 2–5 reuse the same clips while seats rotate on actions 1–7.",
+            "World Class Players 2 uses 5 in-set tests × 15 actions. Media from static/Players-Videos. Center goals use Teammate-AskingForBall (folder 02) — never pass.png or opponents. Cross L/R goals use any Left/Right clip from folder 03 (correct only if the ball enters the goal mouth). Posts stay as stills. No duplicate video inside one action; tests 2–5 reuse the same clips while seats rotate, and offside layouts stay fixed.",
         },
         {
           type: "table",
@@ -959,13 +956,13 @@
         },
         {
           type: "table",
-          headers: ["Sub-level", "On", "Gap", "Note"],
+          headers: ["Sub-level", "On", "Note"],
           rows: [
-            ["C1.T1", "7.2 s", "2.4 s", "Video scale ×2.4 vs Elite Players 2 baseline"],
-            ["C1.T2", "~2.85 s", "~0.95 s", "−5% vs T1 baseline (not video-scaled)"],
-            ["C1.T3", "2.7 s", "0.9 s", "−5% again"],
-            ["C1.T4", "2.55 s", "0.85 s", "−5% again"],
-            ["C1.T5", "2.45 s", "0.8 s", "−5% again"],
+            ["C1.T1", "2.00 s", "15 actions, test clock 30.00 s"],
+            ["C1.T2", "2.00 s", "Same clock on every set"],
+            ["C1.T3", "2.00 s", "Same clock on every set"],
+            ["C1.T4", "2.00 s", "Same clock on every set"],
+            ["C1.T5", "2.00 s", "Same clock on every set"],
           ],
         },
       ]
@@ -978,7 +975,7 @@
         {
           type: "p",
           text:
-            "Same 12-screen lowest-number clear as Elite, but World Class changes background colour every action and rotates digit colours for readability.",
+            "Same lowest-number clear as Elite, extended to 15 actions. After the 12 screens clear, the next pool numbers refill the field and the lowest remaining number continues. World Class changes background colour every action and rotates digit colours for readability.",
         },
         {
           type: "h2",
@@ -996,7 +993,7 @@
         {
           type: "p",
           text:
-            "Encode red reference between 51 and 99 (3 s), then 12 actions / 120 s budget. Pair sum on the combined field — larger numbers than Elite.",
+            "Encode red reference between 51 and 99 (3 s), then 15 actions / 150 s budget. Pair sum on the combined field — larger numbers than Elite.",
         },
         {
           type: "table",
@@ -1078,6 +1075,78 @@
     };
   }
 
+  function pageActionsTimes() {
+    function entryRows(band, content) {
+      return ENTRY_TIMING.map(function (r, i) {
+        return [band, content, r.set, "10", r.on, r.clock10, i === 0 ? "—" : "10% shorter"];
+      });
+    }
+    function eliteRows(band, content, actions, clockKey) {
+      return ELITE_TIMING.map(function (r, i) {
+        return [band, content, r.set, String(actions), r.on, r[clockKey], i === 0 ? "—" : "10% shorter"];
+      });
+    }
+    var rows = []
+      .concat([["Foundation", "SF-30N", "T1–T5", "10", "3.000 s", "30.00 s", "none"]])
+      .concat([["Foundation", "SF-60N", "T1–T5", "10", "3.000 s", "30.00 s", "none"]])
+      .concat([["Foundation", "SF-110N", "T1–T5", "10", "3.000 s", "30.00 s", "none"]])
+      .concat([["Foundation", "SF-180N", "T1–T5", "10", "3.000 s", "30.00 s", "none"]])
+      .concat(entryRows("Entry", "Players C1"))
+      .concat(entryRows("Entry", "Numbers C2"))
+      .concat(entryRows("Activated", "Players C1"))
+      .concat(entryRows("Activated", "Numbers C2"))
+      .concat(entryRows("Activated", "Divergent C3"))
+      .concat(entryRows("High Performance", "Players C1"))
+      .concat(entryRows("High Performance", "Numbers C2"))
+      .concat(entryRows("High Performance", "Divergent C3"))
+      .concat([["High Performance", "Sum C4", "T1–T2", "10", "10.000 s", "100.00 s", "none"]])
+      .concat([["High Performance", "Sum C4", "T3–T5", "10", "10.000 s", "100.00 s", "none"]])
+      .concat(entryRows("Elite", "Players 1 C1"))
+      .concat(eliteRows("Elite", "Numbers C2", 12, "clock12"))
+      .concat(eliteRows("Elite", "Divergent C3", 12, "clock12"))
+      .concat([["Elite", "Sum C4", "T1–T5", "12", "10.000 s", "120.00 s", "none"]])
+      .concat(ELITE_P2_TIMING.map(function (r, i) {
+        return ["Elite", "Players 2 C5", r.set, "10", r.on, r.clock, i === 0 ? "—" : "5% shorter"];
+      }))
+      .concat([["World Class", "Players 2 C1", "T1–T5", "15", "2.000 s", "30.00 s", "none"]])
+      .concat([["World Class", "Players C2", "T1–T5", "15", "2.000 s", "30.00 s", "none"]])
+      .concat(eliteRows("World Class", "Numbers C3", 15, "clock15"))
+      .concat(eliteRows("World Class", "Divergent C4", 15, "clock15"))
+      .concat([["World Class", "Sum C5", "T1–T5", "15", "10.000 s", "150.00 s", "none"]]);
+    return {
+      kicker: "Reference",
+      title: "Actions and test times",
+      lead:
+        "Each row is one test set. The 5 tests inside a set share the same action count and clock. The clock shortens only when the next set opens after a successful pass.",
+      blocks: [
+        {
+          type: "p",
+          text:
+            "Actions is the number of finishes in one test. Test time is the shared clock for that test. Finish-balls time is On × actions, except Sum sets, which keep a fixed answer clock. There is no gap between actions: the content and its goal area start together, and a correct finish switches immediately to the next action.",
+        },
+        {
+          type: "table",
+          headers: ["Band", "Content", "Set", "Actions", "On", "Test time", "Decrease"],
+          rows: rows,
+        },
+        {
+          type: "h2",
+          text: "Sum encode, outside the answer clock",
+        },
+        {
+          type: "table",
+          headers: ["Band", "Set", "Actions", "Encode", "Answer clock"],
+          rows: [
+            ["High Performance Sum C4", "T1–T2", "10", "4 s", "100.00 s"],
+            ["High Performance Sum C4", "T3–T5", "10", "3 s", "100.00 s"],
+            ["Elite Sum C4", "T1–T5", "12", "3 s", "120.00 s"],
+            ["World Class Sum C5", "T1–T5", "15", "3 s", "150.00 s"],
+          ],
+        },
+      ],
+    };
+  }
+
   function pageTiming() {
     return {
       kicker: "Reference",
@@ -1103,20 +1172,42 @@
         },
         {
           type: "table",
-          headers: ["Set", "On", "Gap"],
+          headers: ["Set", "Actions", "On", "Test time"],
           rows: ENTRY_TIMING.map(function (r) {
-            return [r.set, r.on, r.gap];
+            return [r.set, "10", r.on, r.clock10];
           }),
         },
         {
           type: "h2",
-          text: "Elite / World Class Numbers & Divergent",
+          text: "Elite Numbers & Divergent",
         },
         {
           type: "table",
-          headers: ["Set", "On", "Gap"],
+          headers: ["Set", "Actions", "On", "Test time"],
           rows: ELITE_TIMING.map(function (r) {
-            return [r.set, r.on, r.gap];
+            return [r.set, "12", r.on, r.clock12];
+          }),
+        },
+        {
+          type: "h2",
+          text: "World Class Numbers & Divergent",
+        },
+        {
+          type: "table",
+          headers: ["Set", "Actions", "On", "Test time"],
+          rows: ELITE_TIMING.map(function (r) {
+            return [r.set, "15", r.on, r.clock15];
+          }),
+        },
+        {
+          type: "h2",
+          text: "Elite Players 2",
+        },
+        {
+          type: "table",
+          headers: ["Set", "Actions", "On", "Test time"],
+          rows: ELITE_P2_TIMING.map(function (r) {
+            return [r.set, "10", r.on, r.clock];
           }),
         },
         {
@@ -1127,15 +1218,15 @@
           type: "table",
           headers: ["Band", "Encode", "Answer budget", "Actions"],
           rows: [
-            ["HP Sum", "4 s (T1–T2) / 3 s (T3–T5)", "~60 s / test", "6"],
-            ["Elite Sum", "3 s every set", "~120 s / test", "12"],
-            ["World Class Sum", "3 s every set", "~120 s / test", "12"],
+            ["HP Sum", "4 s (T1–T2) / 3 s (T3–T5)", "100 s / test", "10"],
+            ["Elite Sum", "3 s every set", "120 s / test", "12"],
+            ["World Class Sum", "3 s every set", "150 s / test", "15"],
           ],
         },
         {
           type: "p",
           text:
-            "Live finish_balls cues can wait longer than the nominal On time until a valid Goal Area direction-change finish is recorded (or Wrong).",
+            "Realtime Play shows the content and arms that goal area together. A correct finish switches immediately to the next action. Unfinished actions become Wrong when the test clock ends.",
         },
       ],
     };
@@ -1240,6 +1331,7 @@
     "players-formations": pagePlayersFormations,
     unlock: pageUnlock,
     timing: pageTiming,
+    "actions-times": pageActionsTimes,
     "ap-fac": pageApFac,
     manual: pageManual,
     tips: pageTips,

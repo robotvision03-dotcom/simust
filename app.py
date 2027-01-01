@@ -1530,7 +1530,7 @@ def apply_session_progress(users: dict, player_id: str, level_played: str, subdi
         except (TypeError, ValueError):
             aac = 0.0
     else:
-        aac = (correct + late) / total * 100 if total > 0 else 0.0
+        aac = (correct / total * 100) if total > 0 else 0.0
     ae = float(statistics.get("avg_ae", 0.0) or 0.0)
     progress = simust_progress.ensure_progress(users[player_id])
     before = simust_play_events.progress_snapshot(progress)
@@ -1837,6 +1837,179 @@ def _continue_target(progress: dict) -> dict:
     }
 
 
+def _play_target_for(level: str, subdirectory: str = "") -> dict:
+    """Continue / replay target for one concrete training set."""
+    level = (
+        simust_progress.normalize_level_id(level)
+        or simust_progress.FOUNDATION_LEVEL
+    )
+    subdirectory = str(subdirectory or "").strip()
+    if level != simust_progress.FOUNDATION_LEVEL:
+        subdirectory = ""
+    elif not subdirectory:
+        subdirectory = "SF-30N"
+    directory = get_level_path(level)
+    if level == simust_progress.FOUNDATION_LEVEL and subdirectory:
+        directory = os.path.join(directory, subdirectory)
+    return {
+        "level": level,
+        "subdirectory": subdirectory,
+        "directory": directory,
+        "passed": False,
+        "continue_play": False,
+        "seconds_left": 0,
+        "player_id": "",
+    }
+
+
+def _session_continue_target(
+    progress: dict,
+    played_level: str,
+    played_subdirectory: str = "",
+    *,
+    passed: bool = False,
+) -> dict:
+    """Where booked / admin play continues after this set's final.
+
+    CURRENT DEVELOPMENT LEVEL walks the continuous prefix and can stay on
+    Entry when later bands were opened sparsely. Continue after a final must
+    follow the set that was just played: replay it on fail, open the next
+    unlocked set on pass (High Performance S3.T5 → Elite S0.T1).
+    """
+    played = simust_progress.normalize_level_id(played_level)
+    sub = str(played_subdirectory or "").strip()
+    if not played:
+        return _continue_target(progress or {})
+    if not passed:
+        return _play_target_for(played, sub)
+    extras = {
+        str(p).strip().lower()
+        for p in (simust_progress.FOUNDATION_EXTRA_PLAYLISTS or [])
+    }
+    if played == simust_progress.FOUNDATION_LEVEL:
+        if sub.lower() in extras:
+            return _play_target_for(played, sub)
+        nxt_sf = simust_progress.next_foundation_playlist_after(sub)
+        if nxt_sf:
+            return _play_target_for(played, nxt_sf)
+        nxt = get_next_level(played)
+        return _play_target_for(nxt or played, "")
+    nxt = get_next_level(played)
+    if not nxt:
+        return _play_target_for(played, sub)
+    return _play_target_for(nxt, "")
+
+
+def _stamp_live_continue_slots(player_id: str, field_id: str, target: dict) -> None:
+    """Write the post-final continue set onto the live arena.
+
+    Realtime Play skips CURRENT DEVELOPMENT rewrites so the operator can run
+    any unlocked set. After finals that skip left High Performance S3.T5 on
+    disk, so continue replayed C4.T5 instead of opening Elite.
+    """
+    player_id = str(player_id or "").strip()
+    field_id = str(field_id or "").upper()[:1]
+    target = target if isinstance(target, dict) else {}
+    level = str(target.get("level") or "").strip()
+    if not player_id or field_id not in ("A", "B") or not level:
+        return
+    subdirectory = str(target.get("subdirectory") or "").strip()
+    directory = str(target.get("directory") or "").strip()
+    pf_path = os.path.join(SIMUST_PLAYER_DIRECTORY, "players_fields.json")
+    try:
+        payload = {}
+        if os.path.exists(pf_path):
+            with open(pf_path, "r", encoding="utf-8") as handle:
+                payload = json.load(handle) or {}
+        fields = payload.get("fields") if isinstance(payload, dict) else {}
+        if not isinstance(fields, dict):
+            fields = {}
+        slot = fields.get(field_id) if isinstance(fields.get(field_id), dict) else {}
+        slot_pid = str((slot or {}).get("player_id") or "").strip()
+        if slot_pid and slot_pid != player_id and not slot_pid.startswith("__sim_"):
+            return
+        slot = dict(slot or {})
+        slot["player_id"] = player_id
+        slot["field"] = field_id
+        slot["level"] = level
+        slot["subdirectory"] = subdirectory
+        if directory:
+            slot["directory"] = directory
+        fields[field_id] = slot
+        payload = dict(payload or {})
+        payload["fields"] = fields
+        payload["level"] = level
+        levels = payload.get("levels") if isinstance(payload.get("levels"), dict) else {}
+        levels[field_id] = level
+        if _combined_level(level):
+            other = "B" if field_id == "A" else "A"
+            other_slot = fields.get(other) if isinstance(fields.get(other), dict) else {}
+            other_pid = str((other_slot or {}).get("player_id") or "").strip()
+            if (not other_pid) or other_pid.startswith("__sim_") or other_pid == player_id:
+                fields[other] = {
+                    "player_id": "__sim_%s__" % other,
+                    "player_name": "Simulator",
+                    "player_surname": other,
+                    "field": other,
+                    "subdirectory": subdirectory,
+                    "level": level,
+                    "directory": directory,
+                    "simulated": True,
+                    "booking_end": str(slot.get("booking_end") or ""),
+                }
+                levels[other] = level
+                payload["active"] = ["A", "B"]
+                payload["score_field"] = field_id
+                payload["separate_fields"] = False
+        payload["fields"] = fields
+        payload["levels"] = levels
+        players_list = payload.get("players") if isinstance(payload.get("players"), list) else []
+        if players_list:
+            new_players = []
+            for row in players_list:
+                if not isinstance(row, dict):
+                    new_players.append(row)
+                    continue
+                if str(row.get("player_id") or "").strip() == player_id:
+                    updated = dict(row)
+                    updated["level"] = level
+                    updated["subdirectory"] = subdirectory
+                    new_players.append(updated)
+                else:
+                    new_players.append(row)
+            payload["players"] = new_players
+        os.makedirs(SIMUST_PLAYER_DIRECTORY, exist_ok=True)
+        tmp = pf_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, pf_path)
+        try:
+            stamp = {
+                "A": {"level": "", "subdirectory": ""},
+                "B": {"level": "", "subdirectory": ""},
+            }
+            stamp[field_id] = {"level": level, "subdirectory": subdirectory}
+            if _combined_level(level):
+                other = "B" if field_id == "A" else "A"
+                stamp[other] = {"level": level, "subdirectory": subdirectory}
+            _set_realtime_play_field_levels(stamp)
+        except Exception:
+            logger.exception("Could not refresh Play badge after final continue")
+        try:
+            level_txt = os.path.join(SIMUST_PLAYER_DIRECTORY, "current_level.txt")
+            with open(level_txt, "w", encoding="utf-8") as handle:
+                handle.write(level)
+        except Exception:
+            logger.exception("Could not write current_level.txt after final continue")
+    except Exception:
+        logger.exception(
+            "Could not stamp continue set %s for %s field %s",
+            level, player_id, field_id,
+        )
+
+
 def propagate_level_status(player_id: str, progress: dict) -> dict:
     """Stamp CURRENT DEVELOPMENT LEVEL everywhere it is shown or consumed.
 
@@ -2061,7 +2234,7 @@ def _append_performance_trend_session(
         }
         total = stats["correct"] + stats["late"] + stats["wrong"] + stats["miss"]
         if total > 0 and not stats["aac"]:
-            stats["aac"] = (stats["correct"] + stats["late"]) / total * 100.0
+            stats["aac"] = stats["correct"] / total * 100.0
         report = {
             "player": {
                 "id": player_id,
@@ -2333,7 +2506,7 @@ def apply_final_results_progress(
         )
         users[player_id]["progress"] = progress
         # Refresh operator / player level stamps together (users push via save_users).
-        field_info = propagate_level_status(player_id, progress)
+        propagate_level_status(player_id, progress)
         changed = True
         if save_reports:
             # Immediate profile / My SIMUST trend point (push runs inside append).
@@ -2360,10 +2533,15 @@ def apply_final_results_progress(
             )
         else:
             passed = bool(isinstance(chal, dict) and chal.get("passed"))
+        # Continue follows the set just played, not CURRENT DEVELOPMENT LEVEL.
+        field_info = _session_continue_target(
+            progress, level, subdirectory, passed=passed
+        )
         field_info["passed"] = passed
         field_info["player_id"] = player_id
         field_info["score_field"] = fid
         field_info["seconds_left"] = _booking_seconds_left(player_id, fid)
+        _stamp_live_continue_slots(player_id, fid, field_info)
         # Keep playing while booking time remains, except when there is no *open*
         # next set (manual Lock on SF-60N must not loop SF-30N forever).
         # Admin/manual password play has no reservation clock — still continue
@@ -2981,55 +3159,13 @@ def _field_uses_simulator_score_mode(field_id, score_field: str = "", fields: di
 
 
 def apply_simulator_score_mode_to_metrics(metrics, field_id, level_id="", score_field: str = "", fields: dict = None):
-    """Adjust finals for admin Sim Mode.
-
-    Mode 1: cap ACC/AE just under unlock gates (cannot level up).
-    Mode 2: always show AE > 75% and unlock via force_pass.
-    """
-    fid = str(field_id or "").upper()[:1]
-    if fid not in ("A", "B"):
-        return metrics
-    if not _field_uses_simulator_score_mode(fid, score_field=score_field, fields=fields):
-        return metrics
-    mode = read_simulator_score_mode()
-    th_acc, th_ae = get_level_thresholds(level_id) if level_id else (0.0, 0.0)
-    if th_ae <= 0:
-        th_ae = float(simust_progress.SERIES_SCORE_AE)
-    out = dict(metrics or {})
-    try:
-        aac = float(out.get("aac") or 0.0)
-    except (TypeError, ValueError):
-        aac = 0.0
-    try:
-        ae = float(out.get("avg_ae") or 0.0)
-    except (TypeError, ValueError):
-        ae = 0.0
-    if mode == 1:
-        # Cap under unlock gates. Series levels are AE-only (th_acc may be 0).
-        if float(th_acc) > 0:
-            out["aac"] = min(aac, max(0.0, float(th_acc) - 1.0))
-        out["avg_ae"] = min(ae, max(0.0, float(th_ae) - 1.0))
-    else:
-        # Mode 2: AE must always clear >75% on the rings / finals.
-        try:
-            from simust_realtime import MODE2_MIN_AE
-            floor = float(MODE2_MIN_AE)
-        except Exception:
-            floor = 76.0
-        out["avg_ae"] = max(ae, floor)
-        out["force_pass"] = True
-    avg_ae = float(out.get("avg_ae") or 0.0)
-    out["ae_display"] = f"{avg_ae:.0f}%" if avg_ae > 0 else "-"
-    return out
+    """Simulator and real-player boards keep the same measured AE and ACC."""
+    return dict(metrics or {})
 
 
 def _simulator_mode2_force_pass(field_id, score_field: str = "", fields: dict = None) -> bool:
-    """Mode 2 sim always unlocks / levels up when this field uses score mode."""
-    if read_simulator_score_mode() != 2:
-        return False
-    return _field_uses_simulator_score_mode(
-        field_id, score_field=score_field, fields=fields
-    )
+    """Level-up uses the measured AE for simulator and real-player tests."""
+    return False
 
 
 def write_teammate_flash_timing(on_sec, gap_sec):
@@ -6608,7 +6744,6 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
     with open(results_json_path, "r", encoding="utf-8") as f:
         results_data = json.load(f)
     formatted_results = []
-    ae_values = []
     folder_field = ""
     base = os.path.basename(os.path.normpath(folder))
     if base.lower().startswith("field_") and len(base) > 6:
@@ -6658,56 +6793,75 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
         if stored_aep in ("Left", "Right"):
             row_out["aep"] = stored_aep
         formatted_results.append(row_out)
-        if ae_val is not None:
-            ae_values.append(ae_val)
-    correct = sum(1 for r in formatted_results if r["result"] == "Correct")
-    late = sum(1 for r in formatted_results if r["result"] == "Late")
-    wrong = sum(1 for r in formatted_results if r["result"] == "Wrong")
-    miss = sum(1 for r in formatted_results if r["result"] == "Miss")
-    total = len(formatted_results)
-    # ET: avg goal-entry & avg session over Correct/Miss/Late only (Wrong excluded)
-    goal_times = []
-    session_durs = []
-    for r in formatted_results:
-        if r["result"] not in ("Correct", "Miss", "Late"):
-            continue
-        tm = r.get("time_of_min")
-        sd_raw = r.get("session_duration")
+    # Same calibrated board as the per-video and final rings.
+    raw_rows = [entry for entry in results_data if isinstance(entry, dict)]
+    by_video = {}
+    for entry in raw_rows:
         try:
-            sd = float(sd_raw) if sd_raw not in (None, "-", "N/A", "") else None
-            if sd is not None and sd <= 0:
-                sd = None
+            vid = int(entry.get("video_index") or 1)
         except (TypeError, ValueError):
-            sd = None
+            vid = 1
+        by_video.setdefault(vid, []).append(entry)
+    boards = []
+    ae_by_key = {}
+    for vid in sorted(by_video):
+        rows = by_video[vid]
+        metrics = summarize_results_section_metrics(rows)
+        travel = float(metrics.get("total_distance") or 0.0)
+        if travel <= 0:
+            travel = float(compute_total_distance_from_recognition(folder, video_index=vid) or 0.0)
+            if travel > 0:
+                metrics["total_distance"] = travel
+        metrics = apply_simulator_mode1_travel(
+            metrics, session_folder=folder, video_index=vid
+        )
+        if float(metrics.get("total_distance") or 0.0) != travel:
+            metrics = apply_calibrated_section_ae(metrics, rows)
+        boards.append(metrics)
+        time_used = _section_time_used_percent(metrics)
+        action_count = int(metrics.get("total_actions") or len(rows) or 10)
+        travel = float(metrics.get("total_distance") or 0.0)
+        for raw in _rows_for_accuracy(rows, mode=1):
+            ae_by_key[(str(raw.get("id") or ""), vid)] = calibrated_action_ae(
+                raw, time_used, travel, action_count
+            )
+    for row in formatted_results:
         try:
-            val = float(tm) if tm not in (None, "-", "N/A", "") else None
-            if val is not None and val <= 0:
-                val = None
+            vid = int(row.get("video_index") or 1)
         except (TypeError, ValueError):
-            val = None
-        if val is None and r["result"] == "Miss" and sd is not None:
-            val = sd
-        if val is not None and sd is not None and val > sd:
-            val = sd
-        if val is not None:
-            goal_times.append(val)
-        if sd is not None:
-            session_durs.append(sd)
-    avg_finishing_time = sum(goal_times) / len(goal_times) if goal_times else 0
-    avg_session_time = sum(session_durs) / len(session_durs) if session_durs else 0
-    if avg_finishing_time > 0 and avg_session_time > 0:
-        aet_percent = max(0.0, min(100.0, (1.0 - (avg_finishing_time / avg_session_time)) * 100.0))
-    else:
-        aet_percent = 0.0
+            vid = 1
+        stamped = ae_by_key.get((str(row.get("id") or ""), vid))
+        if stamped is not None:
+            row["ae"] = round(float(stamped), 1)
+        if str(row.get("result") or "") != "Correct":
+            row["result"] = "Wrong"
+    board = boards[0] if len(boards) == 1 else (
+        _combine_section_metrics(boards) if boards else summarize_results_section_metrics([])
+    )
+    correct = int(board.get("correct") or 0)
+    late = 0
+    miss = 0
+    wrong = int(board.get("wrong") or 0)
+    total = int(board.get("total_actions") or 0)
+    avg_finishing_time = float(board.get("aet") or 0.0) if board.get("aet") is not None else 0.0
+    try:
+        avg_session_time = float(str(board.get("aet_session_display") or "0").rstrip("sS") or 0.0)
+    except (TypeError, ValueError):
+        avg_session_time = 0.0
+    aet_percent = float(board.get("aet_percent") or 0.0)
     total_distance = 0.0
     if os.path.exists(os.path.join(folder, "recognition.json")):
         total_distance = compute_total_distance_from_recognition(folder)
+    if total_distance <= 0:
+        total_distance = float(board.get("total_distance") or 0.0)
+    if simulator_mode1_movement_applies(folder):
+        total_distance = float(board.get("total_distance") or 0.0)
     goals_by_screen = {}
     for r in formatted_results:
         if r["result"] == "Correct" and r["winning_screen"] and r["winning_screen"] != "N/A":
             screen = r["winning_screen"]
             goals_by_screen[screen] = goals_by_screen.get(screen, 0) + 1
-    avg_ae = sum(ae_values) / len(ae_values) if ae_values else 0
+    avg_ae = float(board.get("avg_ae") or 0.0)
     stats = {
         "correct": correct,
         "late": late,
@@ -6720,6 +6874,7 @@ def _format_realtime_field_report(folder: str) -> Optional[dict]:
         "total_distance": total_distance,
         "goals_by_screen": goals_by_screen,
         "avg_ae": avg_ae,
+        "aac": float(board.get("aac") or 0.0),
     }
     return {
         "actions": formatted_results,
@@ -7882,7 +8037,34 @@ def compute_distances_by_video(blocks, results, fallback_m_per_px=None):
     return out
 
 
+def _recognition_distance_folders(session_folder: str) -> list:
+    """Hip tracks live in the field folder. The session root often has no recognition.json."""
+    folder = str(session_folder or "")
+    if not folder:
+        return []
+    if os.path.isfile(os.path.join(folder, "recognition.json")):
+        return [folder]
+    found = []
+    for name in ("field_A", "field_B"):
+        sub = os.path.join(folder, name)
+        if os.path.isfile(os.path.join(sub, "recognition.json")):
+            found.append(sub)
+    return found
+
+
 def compute_total_distance_from_recognition(session_folder: str, video_index: Optional[int] = None) -> float:
+    folders = _recognition_distance_folders(session_folder)
+    if not folders:
+        return 0.0
+    if len(folders) > 1 or folders[0] != str(session_folder or ""):
+        # One player path per field. Keep the longer track if both halves recorded.
+        return max(
+            _compute_total_distance_in_folder(folder, video_index) for folder in folders
+        )
+    return _compute_total_distance_in_folder(folders[0], video_index)
+
+
+def _compute_total_distance_in_folder(session_folder: str, video_index: Optional[int] = None) -> float:
     json_path = os.path.join(session_folder, "recognition.json")
     results_path = os.path.join(session_folder, "results.json")
     if not os.path.exists(json_path):
@@ -8932,6 +9114,63 @@ def distance_m_display(metres) -> int:
     return int(f"{m:.0f}")
 
 
+# Mode 1 has no hip path. Its results board still needs a movement value.
+MODE1_SIM_MOVE_MIN_M = 10
+MODE1_SIM_MOVE_MAX_M = 15
+
+
+def _field_id_from_session_folder(session_folder) -> str:
+    base = os.path.basename(str(session_folder or "").rstrip("\\/")).lower()
+    if base == "field_a":
+        return "A"
+    if base == "field_b":
+        return "B"
+    return ""
+
+
+def simulator_mode1_movement_applies(session_folder=None, field_id: str = "") -> bool:
+    """Mode 1 simulator boards use the fixed 10–15 m movement band."""
+    try:
+        if int(read_simulator_score_mode()) != 1:
+            return False
+    except Exception:
+        return False
+    fields = _read_written_simulation_fields() or {}
+    fid = str(field_id or "").strip().upper()[:1] or _field_id_from_session_folder(session_folder)
+    if fid in ("A", "B"):
+        return bool(fields.get(fid))
+    return False
+
+
+def simulator_mode1_travel_m(session_folder=None, video_index=1) -> float:
+    """Stable whole metres from 10 to 15 for one Mode 1 test."""
+    key = "%s|%s" % (
+        os.path.normcase(os.path.abspath(str(session_folder or "mode1"))),
+        int(video_index or 1),
+    )
+    digest = hashlib.md5(key.encode("utf-8")).hexdigest()
+    span = int(MODE1_SIM_MOVE_MAX_M - MODE1_SIM_MOVE_MIN_M + 1)
+    return float(MODE1_SIM_MOVE_MIN_M + (int(digest[:8], 16) % span))
+
+
+def apply_simulator_mode1_travel(metrics, session_folder=None, video_index=None, field_id: str = ""):
+    """Put Mode 1 simulator movement on the 10–15 m band. Other boards stay measured."""
+    metrics = dict(metrics or {})
+    if not simulator_mode1_movement_applies(session_folder, field_id):
+        return metrics
+    if video_index is None:
+        video_index = metrics.get("video_index") or 1
+    try:
+        video_index = int(video_index or 1)
+    except (TypeError, ValueError):
+        video_index = 1
+    travel = simulator_mode1_travel_m(session_folder, video_index)
+    metrics["total_distance"] = float(travel)
+    metrics["distance_m_display"] = distance_m_display(travel)
+    metrics["mode1_sim"] = True
+    return metrics
+
+
 def section_metrics_path(session_folder: str) -> str:
     return os.path.join(session_folder, SECTION_METRICS_FILENAME)
 
@@ -9134,8 +9373,6 @@ def _rows_for_accuracy(results_list, mode=None):
             mode = int(read_simulator_score_mode())
         except Exception:
             mode = 1
-    if int(mode) == 2 and _results_are_mode2_sim(rows):
-        return playable
     if expected > len(playable):
         return list(playable) + _synthetic_missing_wrongs(playable, expected)
     return playable
@@ -9154,9 +9391,6 @@ def _finish_balls_playable(results_list, mode=None):
             mode = int(read_simulator_score_mode())
         except Exception:
             mode = 1
-    if int(mode) == 2 and _results_are_mode2_sim(rows):
-        playable = [row for row in rows if not _is_finish_balls_timeout_filler(row)]
-        return playable if playable else rows
     return rows
 
 
@@ -9239,18 +9473,9 @@ def finish_balls_clock(results_list, mode=None):
         return str((row or {}).get("result") or (row or {}).get("Result") or "").strip().lower()
 
     correct = sum(1 for row in playable if _fb_result(row) == "correct")
-    late = sum(1 for row in playable if _fb_result(row) == "late")
-    real_wrong = sum(
-        1 for row in playable
-        if _fb_result(row) in ("wrong", "miss")
-    )
     total = len(playable)
     all_in = total > 0 and correct == total
     if all_in and clocks and budget > 0:
-        used = max(clocks)
-        if used > budget:
-            used = budget
-    elif clocks and budget > 0 and real_wrong == 0:
         used = max(clocks)
         if used > budget:
             used = budget
@@ -9259,7 +9484,7 @@ def finish_balls_clock(results_list, mode=None):
     percent = 0.0
     if budget > 0:
         percent = max(0.0, min(100.0, (1.0 - (used / budget)) * 100.0))
-    accuracy = ((correct + late) / total) * 100.0 if total else 0.0
+    accuracy = (correct / total) * 100.0 if total else 0.0
     return {
         "finish_balls": True,
         "aac": accuracy,
@@ -9270,68 +9495,167 @@ def finish_balls_clock(results_list, mode=None):
     }
 
 
-def finish_balls_action_ae(row, aet_percent):
-    """One action. The time term is the test AET, not a 3-second finish.
+AE_PRIORITY_MAX = 90.0
+AE_TIME_BEST_USED = 30.0
+AE_MOVE_BEST_M_PER_10 = 5.0
+AE_MOVE_WORST_M_PER_10 = 20.0
 
-    AE = 0.40×P + 0.30×A + 0.20×AET + 0.10×(100−D) − 25×Wrong
-    AET here is (100−T), the same percent shown on the speed ring.
-    """
+
+def _clamp_score(value, lo=0.0, hi=100.0):
+    return max(lo, min(hi, float(value)))
+
+
+def ae_priority_value(row) -> float:
     action = str((row or {}).get("action") or "PASS").strip().upper()
-    priority = {"GOAL": 90, "PASS": 70, "TARGET": 50, "PRESS": 30}.get(action, 50)
-    screen = str((row or {}).get("winning_screen") or "")
+    priority = {"GOAL": 90.0, "PASS": 70.0, "TARGET": 50.0, "PRESS": 30.0}.get(action, 50.0)
+    screen = str((row or {}).get("winning_screen") or "").strip().upper()
+    if len(screen) >= 2 and screen[0] in ("A", "B") and not screen[1].isdigit():
+        screen = screen[1:]
+    elif len(screen) >= 3 and screen[0] in ("A", "B"):
+        screen = screen[1:]
     if action == "TARGET" and screen in ("9L", "6L", "9R", "6R"):
-        priority = 85
-    result = str((row or {}).get("result") or "").strip().lower()
-    if result == "correct":
-        accuracy_term = 100.0
-        wrong = 0.0
-    else:
-        accuracy_term = 0.0
-        wrong = 1.0
+        priority = 85.0
+    return priority
+
+
+def ae_time_score(time_used_percent) -> float:
+    """30% time used or less scores 100. 100% time used scores 0."""
     try:
-        movement = float((row or {}).get("movement") or 0)
+        used = float(time_used_percent)
     except (TypeError, ValueError):
-        movement = 0.0
-    if movement > 0:
-        displacement = max(0.0, min(100.0, 100.0 - movement))
-    else:
-        displacement = 100.0
+        used = 100.0
+    return _clamp_score((100.0 - used) / (100.0 - AE_TIME_BEST_USED) * 100.0)
+
+
+def ae_movement_limits(action_count) -> tuple:
+    """5 m best and 20 m lowest for 10 actions, scaled to the test length."""
     try:
-        aet = float(aet_percent or 0.0)
+        count = int(action_count or 0)
     except (TypeError, ValueError):
-        aet = 0.0
-    aet = max(0.0, min(100.0, aet))
+        count = 0
+    if count <= 0:
+        count = 10
+    scale = count / 10.0
+    return AE_MOVE_BEST_M_PER_10 * scale, AE_MOVE_WORST_M_PER_10 * scale
+
+
+def ae_movement_score(travel_m, action_count) -> float:
+    """5 m or less is the best movement score on a 10-action test. 20 m is the lowest."""
+    try:
+        travel = float(travel_m or 0.0)
+    except (TypeError, ValueError):
+        travel = 0.0
+    best_m, worst_m = ae_movement_limits(action_count)
+    span = worst_m - best_m
+    if span <= 0:
+        return 100.0 if travel <= best_m else 0.0
+    return _clamp_score((worst_m - travel) / span * 100.0)
+
+
+def calibrated_action_ae(row, time_used_percent, travel_m, action_count) -> float:
+    """AE calibrated so GOAL, 100% ACC, 30% time used, and best travel score 100."""
+    priority_score = ae_priority_value(row) / AE_PRIORITY_MAX * 100.0
+    result = str((row or {}).get("result") or (row or {}).get("Result") or "").strip().lower()
+    accuracy = 100.0 if result == "correct" else 0.0
     ae = (
-        (0.40 * priority)
-        + (0.30 * accuracy_term)
-        + (0.20 * aet)
-        + (0.10 * (100.0 - displacement))
-        - (25.0 * wrong)
+        (0.40 * priority_score)
+        + (0.30 * accuracy)
+        + (0.20 * ae_time_score(time_used_percent))
+        + (0.10 * ae_movement_score(travel_m, action_count))
     )
-    return max(0.0, min(100.0, ae))
+    return _clamp_score(ae)
+
+
+def _section_travel_m(results_list, metrics=None) -> float:
+    """Use the metres on the board when they are known, else the row stamps."""
+    if isinstance(metrics, dict):
+        try:
+            travel = float(metrics.get("total_distance") or 0.0)
+        except (TypeError, ValueError):
+            travel = 0.0
+        if travel > 0:
+            return travel
+    travel = 0.0
+    for row in results_list or []:
+        try:
+            travel = max(travel, float((row or {}).get("total_distance") or (row or {}).get("bpd") or 0.0))
+        except (TypeError, ValueError):
+            pass
+    return travel
+
+
+def _section_time_used_percent(metrics) -> float:
+    metrics = metrics or {}
+    try:
+        used = float(metrics.get("aet"))
+    except (TypeError, ValueError):
+        used = None
+    budget = None
+    raw_budget = metrics.get("aet_session_display")
+    if raw_budget not in (None, "", "-"):
+        try:
+            budget = float(str(raw_budget).rstrip("sS"))
+        except (TypeError, ValueError):
+            budget = None
+    if used is not None and budget and budget > 0:
+        return _clamp_score(used / budget * 100.0)
+    try:
+        return _clamp_score(100.0 - float(metrics.get("aet_percent") or 0.0))
+    except (TypeError, ValueError):
+        return 100.0
+
+
+def apply_calibrated_section_ae(metrics, results_list):
+    """Per-video AE is the average of the calibrated action scores."""
+    metrics = dict(metrics or {})
+    rows = _rows_for_accuracy(results_list, mode=1)
+    if not rows:
+        metrics["avg_ae"] = 0.0
+        metrics["ae_display"] = "-"
+        return metrics
+    travel = _section_travel_m(results_list, metrics)
+    action_count = int(metrics.get("total_actions") or len(rows))
+    time_used = _section_time_used_percent(metrics)
+    scores = [calibrated_action_ae(row, time_used, travel, action_count) for row in rows]
+    avg = sum(scores) / len(scores)
+    metrics["avg_ae"] = float(avg)
+    metrics["ae_display"] = f"{avg:.0f}%" if avg > 0 else "-"
+    metrics["total_distance"] = float(travel)
+    return metrics
+
+
+def finish_balls_action_ae(row, aet_percent, travel_m=None, action_count=None):
+    """One action on the calibrated AE scale. aet_percent is the unused-time ring."""
+    try:
+        time_used = 100.0 - float(aet_percent or 0.0)
+    except (TypeError, ValueError):
+        time_used = 100.0
+    if travel_m is None:
+        travel_m = _section_travel_m([row] if row else [])
+    if action_count is None:
+        try:
+            action_count = int((row or {}).get("actions_in_set") or 10)
+        except (TypeError, ValueError):
+            action_count = 10
+    return calibrated_action_ae(row, time_used, travel_m, action_count)
 
 
 def finish_balls_efficiency(results_list, aet_percent, mode=None):
-    """Test efficiency is the average of the action scores."""
-    if mode is None:
-        try:
-            mode = int(read_simulator_score_mode())
-        except Exception:
-            mode = 1
-    rows = _rows_for_accuracy(results_list, mode=mode)
-    scores = [finish_balls_action_ae(row, aet_percent) for row in rows]
-    if not scores:
+    """Test efficiency is the average of the calibrated action scores."""
+    rows = _rows_for_accuracy(results_list, mode=1)
+    if not rows:
         return 0.0
-    avg = sum(scores) / len(scores)
-    # Floor only Mode 2 *sim* rows — never rewrite a real player's AE.
-    if int(mode) == 2 and any(bool(r.get("mode2_sim")) for r in rows):
-        try:
-            from simust_realtime import MODE2_MIN_AE
-            floor = float(MODE2_MIN_AE)
-        except Exception:
-            floor = 76.0
-        return max(avg, floor)
-    return avg
+    travel = _section_travel_m(results_list)
+    action_count = len(rows)
+    try:
+        time_used = 100.0 - float(aet_percent or 0.0)
+    except (TypeError, ValueError):
+        time_used = 100.0
+    scores = [
+        calibrated_action_ae(row, time_used, travel, action_count)
+        for row in rows
+    ]
+    return sum(scores) / len(scores)
 
 
 def apply_finish_balls_efficiency(metrics):
@@ -9352,21 +9676,14 @@ def summarize_results_section_metrics(results_list, level_id: str = ""):
     def _row_result(row):
         return str((row or {}).get("result") or (row or {}).get("Result") or "").strip()
 
-    score_mode_for_counts = 1
-    try:
-        score_mode_for_counts = int(read_simulator_score_mode())
-    except Exception:
-        score_mode_for_counts = 1
-    if int(score_mode_for_counts) == 2 and not _results_are_mode2_sim(results_list):
-        score_mode_for_counts = 1
-    # Pad missing playlist actions as Wrong so 10 Correct of 12 never reads 100%.
-    counted = _rows_for_accuracy(results_list, mode=score_mode_for_counts)
+    # Same count for simulator and real play. Missing actions are Wrong.
+    counted = _rows_for_accuracy(results_list, mode=1)
     correct = sum(1 for r in counted if _row_result(r).lower() == "correct")
-    late = sum(1 for r in counted if _row_result(r).lower() == "late")
-    wrong = sum(1 for r in counted if _row_result(r).lower() == "wrong")
-    miss = sum(1 for r in counted if _row_result(r).lower() == "miss")
+    late = 0
+    miss = 0
+    wrong = max(0, len(counted) - correct)
     total_actions = len(counted)
-    aac = ((correct + late) / total_actions) * 100 if total_actions > 0 else 0.0
+    aac = (correct / total_actions) * 100 if total_actions > 0 else 0.0
 
     ae_values = []
     for r in results_list:
@@ -9426,31 +9743,16 @@ def summarize_results_section_metrics(results_list, level_id: str = ""):
     else:
         aet_percent = 0.0
 
-    score_mode_for_clock = 1
-    try:
-        score_mode_for_clock = int(read_simulator_score_mode())
-    except Exception:
-        score_mode_for_clock = 1
-    # Admin Mode 2 file must not rewrite real (sim OFF) Elite/WC rings —
-    # that dropped leftover Wrongs as fillers → always 100% AAC / inflated AE.
-    if int(score_mode_for_clock) == 2 and not _results_are_mode2_sim(results_list):
-        score_mode_for_clock = 1
-    clock = finish_balls_clock(results_list, mode=score_mode_for_clock)
+    clock = finish_balls_clock(results_list, mode=1)
     if clock:
         aac = clock["aac"]
         aet = clock["aet"]
         aet_percent = clock["aet_percent"]
         aet_display = clock["aet_display"]
         aet_session_display = clock["aet_session_display"]
-        # Always recompute AE from shared-clock AET% (finish-balls formula).
-        # Do not reuse per-row stamped AE — that pinned real S3 rings at ~88%.
-        # Mode 2 *sim* floors AE above 75% inside finish_balls_efficiency.
-        avg_ae = finish_balls_efficiency(
-            results_list, aet_percent, mode=score_mode_for_clock
-        )
 
     pref = compute_aep_fac_from_results(results_list, level_id=level_id)
-    return {
+    metrics = {
         "total_distance": float(total_distance),
         "correct": correct,
         "late": late,
@@ -9467,6 +9769,7 @@ def summarize_results_section_metrics(results_list, level_id: str = ""):
         "finish_balls": bool(clock),
         **pref,
     }
+    return apply_calibrated_section_ae(metrics, results_list)
 
 
 def _combine_section_metrics(section_metrics):
@@ -9691,6 +9994,11 @@ def aggregate_final_section_metrics(all_results, session_folder=None):
                     m["total_distance"] = prior_raw
                     live_dist = prior_raw
                 m["distance_m_display"] = distance_m_display(live_dist)
+            m = apply_simulator_mode1_travel(
+                m, session_folder=session_folder, video_index=vid
+            )
+            if rows:
+                m = apply_calibrated_section_ae(m, rows)
             m["video_index"] = vid
             section_metrics.append(m)
         # Refresh saved boards so a later read matches the corrected AE.
@@ -9723,6 +10031,15 @@ def aggregate_final_section_metrics(all_results, session_folder=None):
             " / ".join(str(v) for v in boards),
             avg_m,
         )
+        if simulator_mode1_movement_applies(session_folder):
+            filled = []
+            for s in saved:
+                filled.append(apply_simulator_mode1_travel(
+                    s,
+                    session_folder=session_folder,
+                    video_index=s.get("video_index") or 1,
+                ))
+            return _combine_section_metrics(filled)
         return _combine_section_metrics(saved)
 
     return summarize_results_section_metrics(all_results)
@@ -9766,8 +10083,8 @@ def build_results_ring_panel(metrics, field="A", level_id: str = ""):
         late_n = int(metrics.get("late") or 0)
     except (TypeError, ValueError):
         total_actions = correct_n = late_n = 0
-    if total_actions > 0 and (correct_n + late_n) > 0 and aac_val <= 0:
-        aac_val = ((correct_n + late_n) / total_actions) * 100.0
+    if total_actions > 0 and correct_n > 0 and aac_val <= 0:
+        aac_val = (correct_n / total_actions) * 100.0
     try:
         aep_total = int(metrics.get("aep_total") or 0)
     except (TypeError, ValueError):
@@ -9861,8 +10178,11 @@ def prepare_field_section_metrics(
             recomputed = compute_total_distance_from_recognition(fdir, video_index=video_index)
             if recomputed > 0:
                 metrics["total_distance"] = recomputed
+        metrics = apply_simulator_mode1_travel(
+            metrics, session_folder=fdir, video_index=video_index
+        )
         metrics["distance_m_display"] = distance_m_display(metrics.get("total_distance"))
-        apply_finish_balls_efficiency(metrics)
+        metrics = apply_calibrated_section_ae(metrics, results_rows)
     lid = str(level_id or "").strip()
     if lid and not level_supports_ap_fap(lid):
         metrics = clear_ap_fac_metrics(metrics)
@@ -9925,6 +10245,10 @@ def generate_results_video_from_results(results_list, output_path, duration_seco
                 )
                 if computed_distance > 0:
                     metrics["total_distance"] = computed_distance
+            if not is_final:
+                metrics = apply_simulator_mode1_travel(
+                    metrics, session_folder=session_folder, video_index=video_index
+                )
 
         total_distance = float(metrics["total_distance"] or 0.0)
         if metrics.get("distance_m_display") is not None:
@@ -9939,6 +10263,9 @@ def generate_results_video_from_results(results_list, output_path, duration_seco
         if is_final:
             total_distance = float(distance_shown)
             metrics["total_distance"] = total_distance
+        else:
+            metrics["total_distance"] = total_distance
+            metrics = apply_calibrated_section_ae(metrics, results_list)
 
         correct = metrics["correct"]
         late = metrics["late"]
@@ -10734,6 +11061,94 @@ async def _wait_until_actions_are_scored(timeout=12.0, fields=None):
         await asyncio.sleep(2.5)
 
 
+# Last pass is scored after a late-analysis delay of up to 2.5s.
+# Wall rings used to wait only 0.35s, so Foundation tests were built from
+# 9 of 10 rows and padded with one synthetic Wrong: Exe 30, ACC 90, AE 68.
+WALL_LAST_PASS_WAIT_SEC = 3.2
+
+
+def _rows_for_video_index(rows, video_index) -> list:
+    wanted = int(video_index or 1)
+    found = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            vid = int(row.get("video_index") or 1)
+        except (TypeError, ValueError):
+            vid = 1
+        if vid == wanted:
+            found.append(row)
+    return found
+
+
+def field_video_rows_complete(rows, video_index) -> bool:
+    """True when this test has every playlist action written to results.json."""
+    video_rows = _rows_for_video_index(rows, video_index)
+    if not video_rows:
+        return False
+    expected = _infer_expected_actions(video_rows)
+    stamped = 0
+    for row in video_rows:
+        try:
+            stamped = max(stamped, int(row.get("actions_in_set") or 0))
+        except (TypeError, ValueError):
+            pass
+    # A single-field Foundation test stamps actions_in_set=10 on each row.
+    # Combined halves stamp the full playlist on a short half; those halves
+    # are complete only when the analyzer is idle, checked by the caller.
+    combined_half = any(bool(row.get("combined_field")) for row in video_rows) and not _rows_look_combined_field(video_rows)
+    if combined_half:
+        return True
+    need = max(int(expected or 0), stamped, len(video_rows))
+    return len(video_rows) >= need
+
+
+def _session_results_paths(session_folder, fields=None) -> list:
+    root = str(session_folder or "")
+    base = os.path.basename(root.rstrip("\\/"))
+    if base in ("field_A", "field_B"):
+        root = os.path.dirname(root)
+    wanted = []
+    for raw in fields or []:
+        fid = str(raw or "").upper()[:1]
+        if fid in ("A", "B") and fid not in wanted:
+            wanted.append(fid)
+    if not wanted:
+        wanted = ["A", "B"]
+    paths = []
+    for fid in wanted:
+        path = os.path.join(root, f"field_{fid}", "results.json")
+        if os.path.isfile(path):
+            paths.append(path)
+    legacy = os.path.join(root, "results.json")
+    if not paths and os.path.isfile(legacy):
+        paths.append(legacy)
+    return paths
+
+
+def session_video_rows_complete(session_folder, video_index, fields=None) -> bool:
+    paths = _session_results_paths(session_folder, fields)
+    if not paths:
+        return False
+    for path in paths:
+        rows = load_json_file(path, default=[])
+        if not field_video_rows_complete(rows, video_index):
+            return False
+    return True
+
+
+async def _wait_until_video_rows_complete(session_folder, video_index, fields=None, timeout=3.2):
+    """Keep waiting after the analyzer looks idle until this test's last row lands."""
+    deadline = time.time() + max(0.0, float(timeout or 0.0))
+    while True:
+        if session_video_rows_complete(session_folder, video_index, fields):
+            return True
+        if time.time() >= deadline:
+            return False
+        await asyncio.sleep(0.12)
+
+
 def _playback_aborted_for_results() -> bool:
     """True when booking abort / stop already freed the cabinet — skip late results work."""
     if not _realtime_session_active:
@@ -10923,6 +11338,8 @@ def _build_create_video_results_sync(data, directory, video_index, spawn_display
             section = _overlay_shared_score_metrics(section, shared_section)
             if level_hint and not level_supports_ap_fap(level_hint):
                 section = clear_ap_fac_metrics(section)
+            # Shared ACC/AET stay on both halves. AE uses this field's metres.
+            section = apply_calibrated_section_ae(section, combined_rows or video_results)
         save_section_metrics_entry(fdir, video_index, section)
         panels[fid] = build_results_ring_panel(section, field=fid, level_id=level_hint)
         if primary_rows is None or fid == primary_fid:
@@ -11050,8 +11467,8 @@ async def create_video_results(req: Request):
             else:
                 return {"status": "error", "message": "No session folder found"}
 
-        # Mode 2 / wall rings: keep score-wait tiny. A long wait here blocked
-        # :8000 under dual-field retries so per-test rings never painted.
+        # Mode 2 analysis is shorter, but the wall still has to cover the last
+        # pass. A 0.35s cap returned before that row was written.
         score_wait = 12.0
         try:
             if read_simulator_score_mode() == 2:
@@ -11059,11 +11476,18 @@ async def create_video_results(req: Request):
         except Exception:
             score_wait = 12.0
         if data.get("make_video") is False:
-            # Player wall projection — results.json is already flushed; don't stall.
-            score_wait = min(float(score_wait), 0.35)
+            score_wait = max(float(score_wait), WALL_LAST_PASS_WAIT_SEC)
+        wait_fields = data.get("fields") or data.get("active_fields")
+        wait_deadline = time.time() + float(score_wait)
         await _wait_until_actions_are_scored(
             timeout=score_wait,
-            fields=data.get("fields") or data.get("active_fields"),
+            fields=wait_fields,
+        )
+        await _wait_until_video_rows_complete(
+            directory,
+            video_index,
+            wait_fields,
+            timeout=max(0.0, wait_deadline - time.time()),
         )
         try:
             with open(
@@ -11440,6 +11864,28 @@ async def create_results_video(req: Request):
         field_id = str(data.get("field") or "").strip().upper()[:1]
         if field_id not in ("A", "B"):
             field_id = ""
+
+        # The last test's last pass can still be on the late-analysis timer.
+        final_fields = data.get("fields") or data.get("active_fields")
+        await _wait_until_actions_are_scored(
+            timeout=WALL_LAST_PASS_WAIT_SEC,
+            fields=final_fields,
+        )
+        latest_index = 1
+        for path in _session_results_paths(session_root, final_fields):
+            for row in load_json_file(path, default=[]) or []:
+                if not isinstance(row, dict):
+                    continue
+                try:
+                    latest_index = max(latest_index, int(row.get("video_index") or 1))
+                except (TypeError, ValueError):
+                    pass
+        await _wait_until_video_rows_complete(
+            session_root,
+            latest_index,
+            final_fields,
+            timeout=WALL_LAST_PASS_WAIT_SEC,
+        )
 
         # Offload sync CPU/IO so Mode 2 finals return panels before the player times out.
         return await asyncio.to_thread(

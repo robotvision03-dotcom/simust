@@ -11,8 +11,8 @@ if ROOT not in sys.path:
 
 
 def _idx(test_num: int, action_in_set: int) -> int:
-    """Elite Players 2: 9 actions per test."""
-    return (int(test_num) - 1) * 9 + (int(action_in_set) - 1)
+    """Elite Players 2: 10 actions per test."""
+    return (int(test_num) - 1) * 10 + (int(action_in_set) - 1)
 
 
 def _wc_idx(test_num: int, action_in_set: int) -> int:
@@ -21,8 +21,8 @@ def _wc_idx(test_num: int, action_in_set: int) -> int:
 
 
 def _wc2_idx(test_num: int, action_in_set: int) -> int:
-    """World Class Players 2 (C1): 10 actions per test."""
-    return (int(test_num) - 1) * 10 + (int(action_in_set) - 1)
+    """World Class Players 2 (C1): 15 actions per test."""
+    return (int(test_num) - 1) * 15 + (int(action_in_set) - 1)
 
 
 class ElitePlayers2(unittest.TestCase):
@@ -135,10 +135,10 @@ class ElitePlayers2(unittest.TestCase):
 
     def test_playlist_forty_five(self):
         pl = self.ssp._build_elite_players2_playlist(1)
-        self.assertEqual(len(pl), 45)
+        self.assertEqual(len(pl), 50)
         for test_num in range(1, 6):
-            chunk = pl[_idx(test_num, 1) : _idx(test_num, 1) + 9]
-            self.assertEqual(len(chunk), 9)
+            chunk = pl[_idx(test_num, 1) : _idx(test_num, 1) + 10]
+            self.assertEqual(len(chunk), 10)
             for i, entry in enumerate(chunk, start=1):
                 self.assertEqual(int(entry.get("test_num") or 0), test_num)
                 self.assertEqual(int(entry.get("action_in_set") or 0), i)
@@ -157,8 +157,9 @@ class ElitePlayers2(unittest.TestCase):
             (7, "PASS", ["A1", "A5"], []),
             (8, "PASS", ["A1"], ["B7"]),
             (9, "PASS", [], ["B7"]),
+            (10, "PASS", [], ["B7"]),
         ]
-        for entry, (anum, action, goals_a, goals_b) in zip(pl[:9], expect):
+        for entry, (anum, action, goals_a, goals_b) in zip(pl[:10], expect):
             self.assertEqual(entry.get("action"), action)
             fs = entry.get("field_screens") or {}
             self.assertEqual(list(fs.get("A") or []), goals_a, f"a{anum}")
@@ -231,7 +232,7 @@ class ElitePlayers2(unittest.TestCase):
         self.assertLess(on2, on1)
         t1 = self.ssp._build_elite_players2_playlist(1)
         t3 = self.ssp._build_elite_players2_playlist(3)
-        self.assertEqual(len(t3), 45)
+        self.assertEqual(len(t3), 50)
         self.assertEqual(
             t1[_idx(2, 1)].get("field_screens"),
             t3[_idx(2, 1)].get("field_screens"),
@@ -249,13 +250,14 @@ class ElitePlayers2(unittest.TestCase):
         self.assertEqual(len(pl), 75)  # 5 tests × 15 actions
         for entry in pl:
             self.assertEqual(int(entry.get("on_ms") or 0), want_on)
-            self.assertEqual(int(entry.get("gap_ms") or 0), want_gap)
+            self.assertEqual(int(entry.get("gap_ms") or 0), 0)
+            self.assertTrue(entry.get("skip_gap"))
             self.assertEqual(int(entry.get("actions_in_set") or 0), 15)
             self.assertTrue(entry.get("skip_ap_fac"))
 
     def test_world_class_players2_c1_playlist(self):
         pl = self.ssp._build_world_class_players2_playlist(1)
-        self.assertEqual(len(pl), 50)  # 5 × 10
+        self.assertEqual(len(pl), 75)  # 5 × 15
         want_on, _ = self.ssp._snap_ms_to_display_fps(
             float(self.ssp.WC_PLAYERS2_ACTION_ON_MS)
         )
@@ -263,7 +265,7 @@ class ElitePlayers2(unittest.TestCase):
             self.assertTrue(entry.get("wc_players2_scenario"))
             self.assertTrue(entry.get("wc_players_video"))
             self.assertEqual(int(entry.get("on_ms") or 0), want_on)
-            self.assertEqual(int(entry.get("actions_in_set") or 0), 10)
+            self.assertEqual(int(entry.get("actions_in_set") or 0), 15)
             self.assertTrue(entry.get("skip_ap_fac"))
             for path in (entry.get("screen_images") or {}).values():
                 name = os.path.basename(str(path or "")).lower()

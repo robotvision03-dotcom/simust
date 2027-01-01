@@ -59,7 +59,7 @@ class Series2PlaylistTests(unittest.TestCase):
 
     def test_hp_s2_is_letter_odd_one_out_with_3s_timing(self):
         playlist = player._build_high_performance_s2_playlist(1, ["A", "B"])
-        self.assertEqual(len(playlist), 30)
+        self.assertEqual(len(playlist), 50)
         first = playlist[0]
         self.assertAlmostEqual(first["on_ms"] / 1000.0, 3.0, delta=0.05)
         self.assertTrue(first["finish_balls"])
@@ -142,7 +142,7 @@ class Series2PlaylistTests(unittest.TestCase):
 
     def test_world_s2_has_one_letter_token_among_camouflaged_digits(self):
         playlist = player._build_world_class_s2_playlist(1)
-        self.assertEqual(len(playlist), 60)
+        self.assertEqual(len(playlist), 75)
         first = playlist[0]
         texts = [path.split(":")[1] for path in first["screen_images"].values()]
         goal_tokens = [t for t in texts if player._is_wc_s2_goal_token(t)]
@@ -236,31 +236,31 @@ class Series2PlaylistTests(unittest.TestCase):
     def test_elite_and_world_s2_use_random_goal_order(self):
         elite = player._build_elite_s2_playlist(1)
         world = player._build_world_class_s2_playlist(1)
-        for playlist in (elite, world):
+        for playlist, want in ((elite, 12), (world, 15)):
             for test_num in range(1, 6):
                 goals = [
                     step["field_screens"][next(iter(step["field_screens"]))][0]
                     for step in playlist
                     if step["test_num"] == test_num
                 ]
-                self.assertEqual(len(goals), 12)
+                self.assertEqual(len(goals), want)
                 self.assertEqual(set(goals), set(player._elite_screen_ids()))
 
     def test_hp_s3_encodes_reference_then_two_sum_goals(self):
         playlist = player._build_high_performance_s3_playlist(1, ["A", "B"])
-        # Each S3.Tn series: 5 tests × 6 actions.
-        self.assertEqual(len(playlist), 30)
+        # Each S3.Tn series: 5 tests × 10 actions.
+        self.assertEqual(len(playlist), 50)
         by_test = {}
         for step in playlist:
             by_test.setdefault(step["test_num"], []).append(step["action_in_set"])
         self.assertEqual(sorted(by_test), [1, 2, 3, 4, 5])
         for test_num, actions in by_test.items():
-            self.assertEqual(actions, [1, 2, 3, 4, 5, 6], test_num)
+            self.assertEqual(actions, list(range(1, 11)), test_num)
         first = playlist[0]
         self.assertEqual(first.get("encode_ms"), 4000)
-        self.assertEqual(first.get("actions_in_set"), 6)
+        self.assertEqual(first.get("actions_in_set"), 10)
         self.assertEqual(first.get("on_ms"), 10000)
-        self.assertEqual(first.get("budget_ms"), 60000)
+        self.assertEqual(first.get("budget_ms"), 100000)
         self.assertTrue(first.get("cognitive_encode"))
         self.assertTrue(first.get("require_all_goals"))
         self.assertTrue(first.get("hold_full_on"))
@@ -307,9 +307,9 @@ class Series2PlaylistTests(unittest.TestCase):
         # T3 uses a two-digit reference < 20 for 3 seconds.
         t3 = player._build_high_performance_s3_playlist(3, ["A"])[0]
         self.assertEqual(t3.get("encode_ms"), 3000)
-        self.assertEqual(t3.get("actions_in_set"), 6)
+        self.assertEqual(t3.get("actions_in_set"), 10)
         self.assertEqual(t3.get("on_ms"), 10000)
-        self.assertEqual(t3.get("budget_ms"), 60000)
+        self.assertEqual(t3.get("budget_ms"), 100000)
         self.assertEqual(len(t3.get("screen_images") or {}), 6)
         ref3 = int(next(iter(t3["encode_images"].values())).split(":")[1])
         self.assertTrue(10 <= ref3 <= 19)
@@ -456,16 +456,16 @@ class Series2PlaylistTests(unittest.TestCase):
 
     def test_world_class_s3_themes_and_action_counts(self):
         t1 = player._build_world_class_s3_playlist(1)
-        # All WC S3 sets: 5 tests × 12 actions / 120s.
-        self.assertEqual(len(t1), 60)
+        # All WC Sum sets: 5 tests × 15 actions / 150s.
+        self.assertEqual(len(t1), 75)
         first = t1[0]
         # S3.T1 answers use multi-color solids (same as T3) — no flower motion camo.
         self.assertFalse(bool(first.get("motion_bg")))
         self.assertFalse(bool(first.get("motion_theme")))
         self.assertEqual(first.get("encode_ms"), 3000)
-        self.assertEqual(first.get("actions_in_set"), 12)
+        self.assertEqual(first.get("actions_in_set"), 15)
         self.assertEqual(first.get("on_ms"), 10000)
-        self.assertEqual(first.get("budget_ms"), 120000)
+        self.assertEqual(first.get("budget_ms"), 150000)
         self.assertTrue(first.get("combined_field"))
         self.assertTrue(first.get("require_all_goals"))
         self.assertTrue(first.get("require_any_goal_pair"))
@@ -514,9 +514,9 @@ class Series2PlaylistTests(unittest.TestCase):
         self.assertFalse(bool(t2.get("motion_bg")))
         self.assertFalse(bool(t2.get("motion_theme")))
         self.assertEqual(t2.get("encode_ms"), 3000)
-        self.assertEqual(t2.get("actions_in_set"), 12)
+        self.assertEqual(t2.get("actions_in_set"), 15)
         self.assertEqual(t2.get("on_ms"), 10000)
-        self.assertEqual(t2.get("budget_ms"), 120000)
+        self.assertEqual(t2.get("budget_ms"), 150000)
         t2_digits = self._digit_paths(t2)
         self.assertEqual(len(t2_digits), 12)
         t2_bg = {path.split(":")[2] for path in t2_digits.values()}
@@ -524,13 +524,13 @@ class Series2PlaylistTests(unittest.TestCase):
         self.assertGreaterEqual(len(t2_bg), 6)
         self.assertGreaterEqual(len(t2_fg), 6)
         t3 = player._build_world_class_s3_playlist(3)
-        self.assertEqual(len(t3), 60)
+        self.assertEqual(len(t3), 75)
         step = t3[0]
         self.assertFalse(bool(step.get("motion_bg")))
         self.assertEqual(step.get("encode_ms"), 3000)
-        self.assertEqual(step.get("actions_in_set"), 12)
+        self.assertEqual(step.get("actions_in_set"), 15)
         self.assertEqual(step.get("on_ms"), 10000)
-        self.assertEqual(step.get("budget_ms"), 120000)
+        self.assertEqual(step.get("budget_ms"), 150000)
         self.assertEqual(player._wc_s2_theme_for_series(4), "space")
         self.assertEqual(player._wc_s2_theme_for_series(5), "orbs")
         self.assertEqual(

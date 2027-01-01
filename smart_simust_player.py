@@ -1,9 +1,7 @@
 """
 smart_simust_player.py - Screen 2 coach band for image-based labeled actions.
-  Foundation SF-30/60/110/180N: degree-spaced screens; digit/random: random
-  screens; rotation: spin then hold; rabbit: hop left 1→6→1 then ball finish;
-  sum/sub/multiply/divide: equations on all screens with 2 correct targets per
-  field. 5 tests × 10 actions, On/Gap then −10% each test. Fields are independent.
+  Foundation SF-30/60/110/180N: degree-spaced screens.
+  5 tests × 10 actions, On/Gap then −10% each test. Fields are independent.
   Missing filler/gap → black.
 """
 
@@ -522,11 +520,12 @@ SF30N_SCRIPT = _sf_series(_SF30_T1, _SF30_T2)
 SF60N_SCRIPT = _sf_series(_SF60_T1, _SF60_T2)
 SF110N_SCRIPT = _sf_series(_SF110_T1)
 SF180N_SCRIPT = _sf_series(_SF180_T1)
-# Entry: 5 tests × 12 actions. Screens are named 1–6 per field.
+# Entry: 5 tests × 10 actions. Screens are named 1–6 per field.
 # On starts at 3.0s and gap at 1.0s; each later test is 10% shorter.
 # Floors: on 1.8s, gap 0.5s. Same pass-image / keypoint clock as Foundation.
 ENTRY_TEST_COUNT = 5
-ENTRY_ACTIONS_PER_TEST = 6
+ENTRY_SCREEN_COUNT = 6
+ENTRY_ACTIONS_PER_TEST = 10
 ENTRY_ON_START_MS = 3000
 ENTRY_GAP_START_MS = 1000
 ENTRY_ON_MIN_MS = 1800
@@ -731,22 +730,24 @@ WC_PLAYERS_DEFENDING = (
 )
 # Gray filler tiles removed — leave those seats empty instead.
 WC_PLAYERS_GRAY_RGB = (110, 110, 110)
-# Elite Players 2: 5 tests × 9 actions (=45) per sub-level; T2–T5 reuse layouts faster.
-WC_PLAYERS_T1_ACTIONS = 9
+# Elite Players 2: 5 tests × 10 actions (=50) per sub-level; T2–T5 reuse layouts faster.
+WC_PLAYERS_T1_ACTIONS = 10
 WC_PLAYERS_TEST_COUNT = 5
 # World Class Players (operator C2 / S1): 15 actions × 2s On ≈ 30s per test.
 WC_PLAYERS_ACTIONS = 15
 WC_PLAYERS_ACTION_ON_MS = 2000  # was 3000; 1.5× faster overall
 WC_PLAYERS_ACTION_GAP_MS = 80
-# World Class Players 2 (operator C1 / S0): 10 actions × 2s On ≈ 20s per test.
-WC_PLAYERS2_ACTIONS = 10
+# World Class Players 2 (operator C1 / S0): 15 actions × 2s On ≈ 30s per test.
+WC_PLAYERS2_ACTIONS = 15
+# World Class Numbers / Divergent / Sum: at least 15 actions per test.
+WC_ACTIONS_PER_TEST = 15
 WC_PLAYERS2_ACTION_ON_MS = 2000  # was 3000; 1.5× faster overall
 WC_PLAYERS2_ACTION_GAP_MS = 80
 # Playback rate for Players-Videos clips (1.5 = 30fps file shown ~45fps).
 WC_PLAYERS_VIDEO_SPEED = 1.5
 # Offside / posts layouts stay fixed across in-set tests (do not ellipse-rotate).
 WC_PLAYERS_FIXED_LAYOUT_ACTIONS = frozenset({8, 9, 13})
-WC_PLAYERS2_FIXED_LAYOUT_ACTIONS = frozenset({6, 9})
+WC_PLAYERS2_FIXED_LAYOUT_ACTIONS = frozenset({6, 9, 14})
 # Each later Elite S4.Tn shortens On/Gap by 5% vs T1 baseline.
 WC_PLAYERS_TIMING_DECAY = 0.95
 # Legacy scale (unused by fixed 3s WC Players / Players 2 clocks).
@@ -859,12 +860,12 @@ HP_S2_BG = (49, 95, 145)
 HP_S2_MID_LETTER = (255, 196, 64)
 # High Performance S3: encode reference, then two screens whose numbers sum to it.
 # T1–T2: 1-digit reference for 4s. T3–T5: 2-digit reference < 20 for 3s.
-# Answer phase: 6 actions × 10s = 60s per test (encode time is separate).
+# Answer phase: 10 actions × 10s = 100s per test (encode time is separate).
 # Reference digit is red; answers match S1 size/placement on the same per-test bg.
 HP_S3_ENCODE_MS = {1: 4000, 2: 4000, 3: 3000, 4: 3000, 5: 3000}
 HP_S3_DIGIT_WIDTH = {1: 1, 2: 1, 3: 2, 4: 2, 5: 2}
 HP_S3_ON_MS = 10000
-HP_S3_TEST_BUDGET_MS = 60000
+HP_S3_TEST_BUDGET_MS = 100000
 # Red reference number on all S3 bands (HP / Elite / World Class).
 S3_REFERENCE_FG = (255, 0, 0)
 # S3 fills must not be red/maroon — the reference digit is already red.
@@ -884,10 +885,10 @@ ELITE_S3_ACTIONS = 12  # all Elite S3 sets
 # Elite refs are two-digit and strictly below 50.
 ELITE_S3_REF_MIN = 10
 ELITE_S3_REF_MAX = 49
-# World Class S3: 50 < ref < 100. All sets: 12 actions / 120s answer clock.
+# World Class S4 Sum: 50 < ref < 100. All sets: 15 actions / 150s answer clock.
 WC_S3_ENCODE_MS = {1: 3000, 2: 3000, 3: 3000, 4: 3000, 5: 3000}
-WC_S3_TEST_BUDGET_MS = 120000
-WC_S3_ACTIONS = {1: 12, 2: 12, 3: 12, 4: 12, 5: 12}
+WC_S3_TEST_BUDGET_MS = 150000
+WC_S3_ACTIONS = {1: 15, 2: 15, 3: 15, 4: 15, 5: 15}
 WC_S3_REF_MIN = 51
 WC_S3_REF_MAX = 99
 # World Class S2 motion themes: T1 flowers, then fruits / animals / space / orbs.
@@ -993,40 +994,13 @@ SF_SCRIPTED_PLAYLISTS = {
     "SF-110N": SF110N_SCRIPT,
     "SF-180N": SF180N_SCRIPT,
 }
-FOUNDATION_MATH_MODES = ("sum", "sub", "multiply", "divide")
-try:
-    from simust_cognitive import (
-        FOUNDATION_COGNITIVE_MODES,
-        COG_ENCODE_MS,
-        COG_BLANK_MS,
-        build_cognitive_playlist,
-    )
-except ImportError:
-    FOUNDATION_COGNITIVE_MODES = ()
-    COG_ENCODE_MS = 1200
-    COG_BLANK_MS = 400
-
-    def build_cognitive_playlist(*_a, **_k):
-        return []
-
-FOUNDATION_EXTRA_MODES = (
-    ("digit", "rotation", "rabbit", "omid_2", "omid")
-    + FOUNDATION_MATH_MODES
-    + tuple(FOUNDATION_COGNITIVE_MODES)
-)
+FOUNDATION_MATH_MODES = ()
+FOUNDATION_COGNITIVE_MODES = ()
+COG_ENCODE_MS = 1200
+COG_BLANK_MS = 400
+FOUNDATION_EXTRA_MODES = ()
 _FOUNDATION_SF_RE = re.compile(r"(SF-30N|SF-60N|SF-110N|SF-180N)", re.IGNORECASE)
-# omid_2 before omid so folder names do not match the shorter token first.
-_cog_alt = "|".join(
-    re.escape(m) for m in (
-        ("digit", "rotation", "rabbit", "omid_2", "omid")
-        + FOUNDATION_MATH_MODES
-        + tuple(FOUNDATION_COGNITIVE_MODES)
-    )
-)
-_FOUNDATION_EXTRA_RE = re.compile(
-    rf"(?:^|[/\\])({_cog_alt})(?:[/\\]?)$",
-    re.IGNORECASE,
-)
+_FOUNDATION_EXTRA_RE = re.compile(r"(?!)")
 TEAMATE_IMAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "teamate.png")
 SLICE_ORDER = list(DISPLAY_SLICE_ORDER)
 IMAGE_ACTION_CUE_FILE = "C:/Users/siama/Documents/simust_player/image_action_cue.json"
@@ -1321,12 +1295,6 @@ def _mode_slot_factory(mode_id: str, active_fields):
     active = set(active_fields or [])
     mode = str(mode_id or "").strip()
     mode_low = mode.lower()
-    if mode_low in FOUNDATION_MATH_MODES:
-        return lambda *_: _math_correct_slot(active)
-    if mode_low == "rotation":
-        return lambda *_: _rotation_field_slot(active)
-    if mode_low == "rabbit":
-        return lambda action_in_set, _test: _rabbit_field_slot(active, action_in_set)
     if mode_low in FOUNDATION_EXTRA_MODES or not mode or mode_low == "dual":
         return lambda *_: _random_field_slot(active)
     sf_id = None
@@ -1789,8 +1757,8 @@ def _activated_test_layout(test_num: int) -> dict:
 
 def _high_performance_test_layout(test_num: int) -> Tuple[dict, Tuple[int, int, int]]:
     """Six different numbers from 1 to 100, and that test's shared background."""
-    picked = random.sample(range(HP_NUMBER_MIN, HP_NUMBER_MAX + 1), ENTRY_ACTIONS_PER_TEST)
-    placement = {screen: str(picked[screen - 1]) for screen in range(1, 7)}
+    picked = random.sample(range(HP_NUMBER_MIN, HP_NUMBER_MAX + 1), ENTRY_SCREEN_COUNT)
+    placement = {screen: str(picked[screen - 1]) for screen in range(1, ENTRY_SCREEN_COUNT + 1)}
     bg = HP_TEST_BG[int(test_num)]
     return placement, bg
 
@@ -1807,8 +1775,10 @@ def _build_number_band_playlist(
     label_prefix: str,
     bg_for_test=None,
 ) -> List[dict]:
-    """5 tests × 6 passes. The lowest remaining number is the pass, then that screen clears.
+    """5 tests × 10 passes. The lowest remaining number is the pass, then that screen clears.
 
+    Six screens are filled. After they clear, the same layout rule refills them
+    and the lowest-number pass continues until the test has 10 actions.
     Field B repeats the same numbers on its own screens. Timing follows Entry:
     set 1 is 3.0s / 1.0s, and each later set is 10% faster.
     """
@@ -1818,63 +1788,70 @@ def _build_number_band_playlist(
     on_ms, gap_ms = _entry_series_timing_ms(series_num)
     playlist = []
     for test_num in range(1, ENTRY_TEST_COUNT + 1):
-        laid = layout_for_test(test_num)
-        if isinstance(laid, tuple):
-            placement, bg = laid
-        else:
-            placement = laid
-            bg = bg_for_test(test_num) if bg_for_test else None
-        order = _lowest_first_screens(placement)
-        rendered = {}
-        for screen, text in placement.items():
-            png = _render_entry_digit_image(str(text), bg=bg)
-            if png:
-                rendered[screen] = png
-        for action_in_set, goal_screen in enumerate(order, start=1):
-            still_up = set(order[action_in_set - 1:])
-            images = {}
-            for screen in still_up:
-                png = rendered.get(screen)
-                if not png:
-                    continue
+        action_in_set = 0
+        while action_in_set < ENTRY_ACTIONS_PER_TEST:
+            laid = layout_for_test(test_num)
+            if isinstance(laid, tuple):
+                placement, bg = laid
+            else:
+                placement = laid
+                bg = bg_for_test(test_num) if bg_for_test else None
+            order = _lowest_first_screens(placement)
+            rendered = {}
+            for screen, text in placement.items():
+                png = _render_entry_digit_image(str(text), bg=bg)
+                if png:
+                    rendered[screen] = png
+            cleared = 0
+            for goal_screen in order:
+                if action_in_set >= ENTRY_ACTIONS_PER_TEST:
+                    break
+                action_in_set += 1
+                still_up = set(order[cleared:])
+                cleared += 1
+                images = {}
+                for screen in still_up:
+                    png = rendered.get(screen)
+                    if not png:
+                        continue
+                    for fid in active:
+                        sid = _hw_screen_for_field(fid, (screen, screen))
+                        if sid is not None:
+                            images[sid] = png
+                field_screens = {}
                 for fid in active:
-                    sid = _hw_screen_for_field(fid, (screen, screen))
+                    sid = _hw_screen_for_field(fid, (goal_screen, goal_screen))
                     if sid is not None:
-                        images[sid] = png
-            field_screens = {}
-            for fid in active:
-                sid = _hw_screen_for_field(fid, (goal_screen, goal_screen))
-                if sid is not None:
-                    field_screens[fid] = [sid]
-            if not field_screens or not images:
-                continue
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": ENTRY_ACTIONS_PER_TEST,
-                "is_last_in_set": action_in_set == ENTRY_ACTIONS_PER_TEST,
-                "timing_scale": 1.0,
-                "fixed_timing": True,
-                "on_ms": on_ms,
-                "gap_ms": gap_ms,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "no_fillers": True,
-                "entry_digits": True,
-                "arena_pair": (goal_screen, goal_screen),
-                "field_screens": field_screens,
-                "screen_images": dict(images),
-                "gap_screen_images": dict(images),
-                "label": (
-                    f"{label_prefix} A-T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
-                    f"a{action_in_set}/{ENTRY_ACTIONS_PER_TEST} "
-                    f"goal screen {goal_screen} number {placement.get(goal_screen)} "
-                    f"on={on_ms}ms gap={gap_ms}ms"
-                ),
-                "path": f"image://{label_prefix}/A-T{series_num}/test{test_num}/{action_in_set}",
-            })
+                        field_screens[fid] = [sid]
+                if not field_screens or not images:
+                    continue
+                playlist.append({
+                    "kind": "labeled_action",
+                    "index": len(playlist) + 1,
+                    "test_num": test_num,
+                    "action_in_set": action_in_set,
+                    "actions_in_set": ENTRY_ACTIONS_PER_TEST,
+                    "is_last_in_set": action_in_set == ENTRY_ACTIONS_PER_TEST,
+                    "timing_scale": 1.0,
+                    "fixed_timing": True,
+                    "on_ms": on_ms,
+                    "gap_ms": gap_ms,
+                    "action_num": action_in_set,
+                    "action": "PASS",
+                    "no_fillers": True,
+                    "entry_digits": True,
+                    "arena_pair": (goal_screen, goal_screen),
+                    "field_screens": field_screens,
+                    "screen_images": dict(images),
+                    "gap_screen_images": dict(images),
+                    "label": (
+                        f"{label_prefix} A-T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
+                        f"a{action_in_set}/{ENTRY_ACTIONS_PER_TEST} "
+                        f"goal screen {goal_screen} number {placement.get(goal_screen)} "
+                        f"on={on_ms}ms gap={gap_ms}ms"
+                    ),
+                    "path": f"image://{label_prefix}/A-T{series_num}/test{test_num}/{action_in_set}",
+                })
     return _stamp_finish_balls(playlist)
 
 
@@ -1915,6 +1892,7 @@ def _stamp_finish_balls(playlist: List[dict]) -> List[dict]:
         entry["advance_on_goal"] = True
         entry["skip_gap"] = True
         entry["finish_balls"] = True
+        entry["gap_ms"] = 0
         entry["budget_ms"] = budget
         entry["efficiency_max_sec"] = budget / 1000.0
     return playlist
@@ -1996,8 +1974,8 @@ def _build_activated_a1_playlist(series_num: int, active_fields) -> List[dict]:
             labels = []
             for fid in active:
                 same, odd = _a1_value_pair(series_num)
-                odd_screen = random.randint(1, ENTRY_ACTIONS_PER_TEST)
-                for screen in range(1, ENTRY_ACTIONS_PER_TEST + 1):
+                odd_screen = random.randint(1, ENTRY_SCREEN_COUNT)
+                for screen in range(1, ENTRY_SCREEN_COUNT + 1):
                     text = odd if screen == odd_screen else same
                     if len(str(text)) == 3 and str(text).isalpha():
                         # Paint only the middle letter — no yellow background patch.
@@ -2080,8 +2058,8 @@ def _build_high_performance_s2_playlist(series_num: int, active_fields) -> List[
             labels = []
             for fid in active:
                 same, odd, outer_fg = _hp_s2_confusable_middle_pair()
-                odd_screen = random.randint(1, ENTRY_ACTIONS_PER_TEST)
-                for screen in range(1, ENTRY_ACTIONS_PER_TEST + 1):
+                odd_screen = random.randint(1, ENTRY_SCREEN_COUNT)
+                for screen in range(1, ENTRY_SCREEN_COUNT + 1):
                     text = odd if screen == odd_screen else same
                     # Paint only the middle letter — no yellow background patch.
                     png = _render_middle_colored_text_image(
@@ -2318,12 +2296,12 @@ def _s3_combined_multi_pair_layout(
 
 def _s3_sum_screen_numbers(
     ref: int,
-    screen_count: int = ENTRY_ACTIONS_PER_TEST,
+    screen_count: int = ENTRY_SCREEN_COUNT,
     goal_indexes: Optional[Tuple[int, int]] = None,
 ) -> Tuple[List[int], Tuple[int, int]]:
     """screen_count values with exactly one pair summing to ref; return values + goal indexes."""
     ref = int(ref)
-    count = max(2, int(screen_count or ENTRY_ACTIONS_PER_TEST))
+    count = max(2, int(screen_count or ENTRY_SCREEN_COUNT))
     goal_a, goal_b = _hp_s3_sum_pair(ref)
     if goal_indexes and len(goal_indexes) == 2:
         g0, g1 = int(goal_indexes[0]), int(goal_indexes[1])
@@ -2398,16 +2376,16 @@ def _s3_sum_screen_numbers(
 
 def _hp_s3_screen_numbers(ref: int) -> Tuple[List[int], Tuple[int, int]]:
     """Six screen values with exactly one pair summing to ref; return values + goal indexes."""
-    return _s3_sum_screen_numbers(ref, ENTRY_ACTIONS_PER_TEST)
+    return _s3_sum_screen_numbers(ref, ENTRY_SCREEN_COUNT)
 
 
 def _build_high_performance_s3_playlist(series_num: int, active_fields) -> List[dict]:
     """HP S3: encode a reference, then six different numbers (exactly two sum to it).
 
     Encode (all screens) is separate from the answer clock (not counted). Each
-    test's 6 answer actions share a 60s clock. Both answer cylinders must detect
+    test's 10 answer actions share a 100s clock. Both answer cylinders must detect
     a ball before the next action starts; otherwise the display waits until the
-    60s clock ends.
+    100s clock ends.
 
     Background uses HP_S3_TEST_BG (S1 palette without red) — reference is red.
     Answer digits match S1 size and ring placement.
@@ -2438,7 +2416,7 @@ def _build_high_performance_s3_playlist(series_num: int, active_fields) -> List[
                 if not ref_png:
                     continue
                 goal_sids = []
-                for screen in range(1, ENTRY_ACTIONS_PER_TEST + 1):
+                for screen in range(1, ENTRY_SCREEN_COUNT + 1):
                     sid = _hw_screen_for_field(fid, (screen, screen))
                     if sid is None:
                         continue
@@ -2506,7 +2484,7 @@ def _build_high_performance_s3_playlist(series_num: int, active_fields) -> List[
                 "series_num": int(series),
             })
     stamped = _stamp_finish_balls(playlist)
-    # Answer clock is fixed at 60s / test (encode excluded).
+    # Answer clock is fixed at 100s / test (encode excluded).
     for entry in stamped:
         if not isinstance(entry, dict):
             continue
@@ -2551,138 +2529,6 @@ def _build_high_performance_playlist(series_num: int, active_fields) -> List[dic
     ))
 
 
-def _build_omid_playlist(active_fields, directory=None) -> List[dict]:
-    """Same scenario as SF-30N (pairs + On/Gap); pass is coded .ssav, not the mp4."""
-    active = set(active_fields or [])
-    if not active:
-        return []
-    pass_ssav = _find_pass_ssav(directory)
-    if not pass_ssav:
-        return []
-    script = SF30N_SCRIPT
-    n_tests = len(script)
-    playlist = []
-    for test_num in sorted(script.keys()):
-        spec = script[test_num]
-        on_ms = int(spec.get("on_ms") or SF_SCRIPTED_ON_MS)
-        gap_ms = int(spec.get("gap_ms") or SF_SCRIPTED_GAP_MS)
-        pairs = list(spec.get("pairs") or [])
-        for action_in_set, pair in enumerate(pairs, start=1):
-            a_arena, b_arena = int(pair[0]), int(pair[1])
-            a_sid = _screen_name("A", a_arena)
-            b_sid = _screen_name("B", b_arena)
-            field_screens = {}
-            lit = []
-            if "A" in active and a_sid not in DISABLED_DISPLAY_SCREENS:
-                field_screens["A"] = [a_sid]
-                lit.append(a_sid)
-            if "B" in active and b_sid not in DISABLED_DISPLAY_SCREENS:
-                field_screens["B"] = [b_sid]
-                lit.append(b_sid)
-            if not lit:
-                continue
-            screen_images = {sid: pass_ssav for sid in lit}
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": len(pairs),
-                "is_last_in_set": action_in_set == len(pairs),
-                "timing_scale": 1.0,
-                "fixed_timing": True,
-                "on_ms": on_ms,
-                "gap_ms": gap_ms,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "no_fillers": True,
-                "screen_video": None,
-                "screen_ssav": pass_ssav,
-                "arena_pair": (a_arena, b_arena),
-                "parts": [{
-                    "screens": list(lit),
-                    "path": pass_ssav,
-                    "field": next(iter(field_screens)),
-                }],
-                "field_screens": field_screens,
-                "screen_images": screen_images,
-                "label": (
-                    f"omid T{test_num}/{n_tests} a{action_in_set}/{len(pairs)} "
-                    f"arena_{a_arena}_{b_arena} hw_{'_'.join(str(s) for s in lit)} "
-                    f"on={on_ms}ms gap={gap_ms}ms ssav"
-                ),
-                "path": f"image://omid/test{test_num}/{action_in_set}",
-                "foundation_sf": "omid",
-            })
-    return _stamp_finish_balls(playlist)
-
-
-def _build_omid_2_playlist(active_fields, directory=None) -> List[dict]:
-    """Same scenario as omid/SF-30N; pass is coded .player (siamak_files), not .ssav."""
-    active = set(active_fields or [])
-    if not active:
-        return []
-    pass_player = _find_pass_player(directory)
-    if not pass_player:
-        return []
-    script = SF30N_SCRIPT
-    n_tests = len(script)
-    playlist = []
-    for test_num in sorted(script.keys()):
-        spec = script[test_num]
-        on_ms = int(spec.get("on_ms") or SF_SCRIPTED_ON_MS)
-        gap_ms = int(spec.get("gap_ms") or SF_SCRIPTED_GAP_MS)
-        pairs = list(spec.get("pairs") or [])
-        for action_in_set, pair in enumerate(pairs, start=1):
-            a_arena, b_arena = int(pair[0]), int(pair[1])
-            a_sid = _screen_name("A", a_arena)
-            b_sid = _screen_name("B", b_arena)
-            field_screens = {}
-            lit = []
-            if "A" in active and a_sid not in DISABLED_DISPLAY_SCREENS:
-                field_screens["A"] = [a_sid]
-                lit.append(a_sid)
-            if "B" in active and b_sid not in DISABLED_DISPLAY_SCREENS:
-                field_screens["B"] = [b_sid]
-                lit.append(b_sid)
-            if not lit:
-                continue
-            screen_images = {sid: pass_player for sid in lit}
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": len(pairs),
-                "is_last_in_set": action_in_set == len(pairs),
-                "timing_scale": 1.0,
-                "fixed_timing": True,
-                "on_ms": on_ms,
-                "gap_ms": gap_ms,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "no_fillers": True,
-                "screen_video": None,
-                "screen_ssav": None,
-                "screen_player": pass_player,
-                "player_loop": True,
-                "arena_pair": (a_arena, b_arena),
-                "parts": [{
-                    "screens": list(lit),
-                    "path": pass_player,
-                    "field": next(iter(field_screens)),
-                }],
-                "field_screens": field_screens,
-                "screen_images": screen_images,
-                "label": (
-                    f"omid_2 T{test_num}/{n_tests} a{action_in_set}/{len(pairs)} "
-                    f"arena_{a_arena}_{b_arena} hw_{'_'.join(str(s) for s in lit)} "
-                    f"on={on_ms}ms gap={gap_ms}ms player"
-                ),
-                "path": f"image://omid_2/test{test_num}/{action_in_set}",
-                "foundation_sf": "omid_2",
-            })
-    return _stamp_finish_balls(playlist)
 
 
 def _elite_screen_ids() -> List[str]:
@@ -2764,10 +2610,18 @@ def _ordered_combined_goals(test_num: int, mode: str = "elite") -> List[str]:
     return order
 
 
-def _elite_test_layout(test_num: int, mode: str = "elite") -> Tuple[dict, Tuple[int, int, int], List[str]]:
-    """Place the first 12 pool numbers along a random goal line for this test."""
+def _elite_test_layout(
+    test_num: int, mode: str = "elite", number_offset: int = 0
+) -> Tuple[dict, Tuple[int, int, int], List[str]]:
+    """Place 12 pool numbers along a random goal line for this test.
+
+    World Class continues past the first 12 clears, so a later wave starts at
+    `number_offset` in the same pool.
+    """
     order = _ordered_combined_goals(test_num, mode)
-    numbers = list(ELITE_NUMBER_POOL)[:ELITE_ACTIONS_PER_TEST]
+    pool = list(ELITE_NUMBER_POOL)
+    start = max(0, int(number_offset or 0)) % max(1, len(pool))
+    numbers = (pool[start:] + pool[:start])[:ELITE_ACTIONS_PER_TEST]
     placement = {order[i]: numbers[i] for i in range(ELITE_ACTIONS_PER_TEST)}
     bg = ELITE_TEST_BG[int(test_num)]
     return placement, bg, order
@@ -2831,105 +2685,122 @@ def _build_elite_playlist(series_num: int, mode: str = "elite") -> List[dict]:
     """
     world = str(mode) == "world-class"
     label_prefix = "WorldClass" if world else "Elite"
+    actions_n = int(WC_ACTIONS_PER_TEST if world else ELITE_ACTIONS_PER_TEST)
     on_ms, gap_ms = _elite_series_timing_ms(series_num)
     screens = _elite_screen_ids()
     playlist = []
     for test_num in range(1, ENTRY_TEST_COUNT + 1):
-        placement, bg, order = _elite_test_layout(
-            test_num, "world-class" if world else "elite"
-        )
         shared = ELITE_DIGIT_ON_BG[int(test_num)]
-        if not world:
-            if not _colors_are_visible(shared, bg) or not _colors_are_visible(ELITE_ZERO_COLOR, bg):
-                logger.error("Elite colors are not readable on test %s", test_num)
-                return []
-        else:
-            probe_bg = _world_action_bg(1)
-            probe = _world_digit_colors(probe_bg)
-            if len(probe) < len(screens):
-                logger.error("World Class could not color every screen on test %s", test_num)
-                return []
-        number_png = {}
-        zero_png = {}
-        if not world:
-            for sid in screens:
-                number_png[sid] = _render_band_digit_image(placement[sid], bg, shared)
-                zero_png[sid] = _render_band_digit_image("00", bg, ELITE_ZERO_COLOR)
-            if any(not number_png[sid] or not zero_png[sid] for sid in screens):
-                return []
+        action_in_set = 0
+        wave = 0
         last_fg = {}
-        for action_in_set, goal_sid in enumerate(order, start=1):
-            finished = set(order[:action_in_set - 1])
-            remaining = [sid for sid in screens if sid not in finished]
-            images = {}
-            if world:
-                action_bg = _world_action_bg(action_in_set)
-                palette = _world_digit_colors(action_bg)
-                if len(palette) < 1:
-                    logger.error("World Class action bg unreadable on test %s a%s", test_num, action_in_set)
+        while action_in_set < actions_n:
+            placement, bg, order = _elite_test_layout(
+                test_num,
+                "world-class" if world else "elite",
+                number_offset=wave * ELITE_ACTIONS_PER_TEST,
+            )
+            wave += 1
+            if not world:
+                if not _colors_are_visible(shared, bg) or not _colors_are_visible(ELITE_ZERO_COLOR, bg):
+                    logger.error("Elite colors are not readable on test %s", test_num)
                     return []
-                for sid in finished:
-                    fg = _world_fg_on_bg(last_fg.get(sid), action_bg, palette)
-                    # Same vertical placement as Elite / Entry (ring-value center).
-                    pix = _render_band_digit_image("00", action_bg, fg, lift_frac=0.0)
-                    if not pix:
-                        return []
-                    images[sid] = pix
-                colors = _world_digit_colors_for_action(action_bg, action_in_set, remaining)
-                if len(colors) < len(remaining):
-                    logger.error("World Class action colors short on test %s a%s", test_num, action_in_set)
-                    return []
-                for index, sid in enumerate(remaining):
-                    fg = colors[index]
-                    last_fg[sid] = fg
-                    pix = _render_band_digit_image(
-                        placement[sid], action_bg, fg, lift_frac=0.0,
-                    )
-                    if not pix:
-                        return []
-                    images[sid] = pix
             else:
+                probe_bg = _world_action_bg(1)
+                probe = _world_digit_colors(probe_bg)
+                if len(probe) < len(screens):
+                    logger.error("World Class could not color every screen on test %s", test_num)
+                    return []
+            number_png = {}
+            zero_png = {}
+            if not world:
                 for sid in screens:
-                    images[sid] = zero_png[sid] if sid in finished else number_png[sid]
-            fid = "B" if str(goal_sid).startswith("B") else "A"
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": ELITE_ACTIONS_PER_TEST,
-                "is_last_in_set": action_in_set == ELITE_ACTIONS_PER_TEST,
-                "timing_scale": 1.0,
-                "fixed_timing": True,
-                "on_ms": on_ms,
-                "gap_ms": gap_ms,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "no_fillers": True,
-                "entry_digits": True,
-                "combined_field": True,
-                "field_screens": {fid: [goal_sid]},
-                "screen_images": dict(images),
-                "gap_screen_images": dict(images),
-                "label": (
-                    f"{label_prefix} S1.T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
-                    f"a{action_in_set}/{ELITE_ACTIONS_PER_TEST} "
-                    f"goal screen {goal_sid} number {placement.get(goal_sid)} "
-                    f"on={on_ms}ms gap={gap_ms}ms"
-                ),
-                "path": f"image://{label_prefix}/S1.T{series_num}/test{test_num}/{action_in_set}",
-                "series_group": 1,
-                "series_num": int(series_num),
-            })
+                    number_png[sid] = _render_band_digit_image(placement[sid], bg, shared)
+                    zero_png[sid] = _render_band_digit_image("00", bg, ELITE_ZERO_COLOR)
+                if any(not number_png[sid] or not zero_png[sid] for sid in screens):
+                    return []
+            cleared = 0
+            for goal_sid in order:
+                if action_in_set >= actions_n:
+                    break
+                action_in_set += 1
+                finished = set(order[:cleared])
+                cleared += 1
+                remaining = [sid for sid in screens if sid not in finished]
+                images = {}
+                if world:
+                    action_bg = _world_action_bg(action_in_set)
+                    palette = _world_digit_colors(action_bg)
+                    if len(palette) < 1:
+                        logger.error("World Class action bg unreadable on test %s a%s", test_num, action_in_set)
+                        return []
+                    for sid in finished:
+                        fg = _world_fg_on_bg(last_fg.get(sid), action_bg, palette)
+                        # Same vertical placement as Elite / Entry (ring-value center).
+                        pix = _render_band_digit_image("00", action_bg, fg, lift_frac=0.0)
+                        if not pix:
+                            return []
+                        images[sid] = pix
+                    colors = _world_digit_colors_for_action(action_bg, action_in_set, remaining)
+                    if len(colors) < len(remaining):
+                        logger.error("World Class action colors short on test %s a%s", test_num, action_in_set)
+                        return []
+                    for index, sid in enumerate(remaining):
+                        fg = colors[index]
+                        last_fg[sid] = fg
+                        pix = _render_band_digit_image(
+                            placement[sid], action_bg, fg, lift_frac=0.0,
+                        )
+                        if not pix:
+                            return []
+                        images[sid] = pix
+                else:
+                    for sid in screens:
+                        images[sid] = zero_png[sid] if sid in finished else number_png[sid]
+                fid = "B" if str(goal_sid).startswith("B") else "A"
+                playlist.append({
+                    "kind": "labeled_action",
+                    "index": len(playlist) + 1,
+                    "test_num": test_num,
+                    "action_in_set": action_in_set,
+                    "actions_in_set": actions_n,
+                    "is_last_in_set": action_in_set == actions_n,
+                    "timing_scale": 1.0,
+                    "fixed_timing": True,
+                    "on_ms": on_ms,
+                    "gap_ms": gap_ms,
+                    "action_num": action_in_set,
+                    "action": "PASS",
+                    "no_fillers": True,
+                    "entry_digits": True,
+                    "combined_field": True,
+                    "field_screens": {fid: [goal_sid]},
+                    "screen_images": dict(images),
+                    "gap_screen_images": dict(images),
+                    "label": (
+                        f"{label_prefix} S1.T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
+                        f"a{action_in_set}/{actions_n} "
+                        f"goal screen {goal_sid} number {placement.get(goal_sid)} "
+                        f"on={on_ms}ms gap={gap_ms}ms"
+                    ),
+                    "path": f"image://{label_prefix}/S1.T{series_num}/test{test_num}/{action_in_set}",
+                    "series_group": 1,
+                    "series_num": int(series_num),
+                })
     return _stamp_finish_balls(playlist)
 
 
-def _combined_s2_goal_order(test_num: int) -> List[str]:
-    """Every Elite / World Class S2 test uses a random goal order across 12 screens."""
+def _combined_s2_goal_order(test_num: int, action_count: Optional[int] = None) -> List[str]:
+    """Random goal order across 12 screens. Extra actions reuse that same pattern."""
     del test_num
+    want = max(1, int(action_count or ELITE_ACTIONS_PER_TEST))
     order = _elite_screen_ids()
     random.shuffle(order)
-    return order
+    while len(order) < want:
+        extra = _elite_screen_ids()
+        random.shuffle(extra)
+        order.extend(extra)
+    return order[:want]
 
 
 def _elite_s2_distractors_for_series(series_num: int) -> Tuple[str, ...]:
@@ -3105,7 +2976,7 @@ def _build_world_class_s2_playlist(series_num: int) -> List[dict]:
             + random.randint(1, 997)
         )
         start_frame = int(test_seed) % 180
-        order = _combined_s2_goal_order(test_num)
+        order = _combined_s2_goal_order(test_num, WC_ACTIONS_PER_TEST)
         for action_in_set, goal_sid in enumerate(order, start=1):
             goal_token = _wc_s2_goal_token(avoid=prev_goal_token)
             prev_goal_token = goal_token
@@ -3135,8 +3006,8 @@ def _build_world_class_s2_playlist(series_num: int) -> List[dict]:
                 "index": len(playlist) + 1,
                 "test_num": test_num,
                 "action_in_set": action_in_set,
-                "actions_in_set": ELITE_ACTIONS_PER_TEST,
-                "is_last_in_set": action_in_set == ELITE_ACTIONS_PER_TEST,
+                "actions_in_set": WC_ACTIONS_PER_TEST,
+                "is_last_in_set": action_in_set == WC_ACTIONS_PER_TEST,
                 "timing_scale": 1.0,
                 "fixed_timing": True,
                 "on_ms": on_ms,
@@ -3158,7 +3029,7 @@ def _build_world_class_s2_playlist(series_num: int) -> List[dict]:
                 "goal_token": goal_token,
                 "label": (
                     f"WorldClass S2.T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
-                    f"a{action_in_set}/{ELITE_ACTIONS_PER_TEST} "
+                    f"a{action_in_set}/{WC_ACTIONS_PER_TEST} "
                     f"goal {goal_sid} {goal_token} theme={theme} on={on_ms}ms"
                 ),
                 "path": (
@@ -5445,6 +5316,30 @@ def _wc_players_build_t1_action(action_n: int, paths: Dict[str, str]) -> Optiona
         _put("B4", WC_PLAYERS_RIGHT_POST)
         _put("B6", opps[3])
         goals = {"A": [], "B": ["B7"]}
+    elif action_n == 10:
+        # Same post pattern as actions 8–9: posts stay on Field B, ball to B7.
+        # A: teammate, empty, opp, empty, teammate, opp
+        # B: opp, def, left-post, right-post, opp, empty
+        opps = _wc_players_take(list(WC_PLAYERS_OPPONENTS), used, 4)
+        defs = _wc_players_take(list(WC_PLAYERS_DEFENDING), used, 1)
+        if (
+            len(opps) < 4
+            or len(defs) < 1
+            or WC_PLAYERS_TEAMMATE not in paths
+            or WC_PLAYERS_LEFT_POST not in paths
+            or WC_PLAYERS_RIGHT_POST not in paths
+        ):
+            return None
+        _put("A1", WC_PLAYERS_TEAMMATE)
+        _put("A3", opps[0])
+        _put("A5", WC_PLAYERS_TEAMMATE)
+        _put("A6", opps[1])
+        _put("B1", opps[2])
+        _put("B2", defs[0])
+        _put("B3", WC_PLAYERS_LEFT_POST)
+        _put("B4", WC_PLAYERS_RIGHT_POST)
+        _put("B5", opps[3])
+        goals = {"A": [], "B": ["B7"]}
     else:
         return None
 
@@ -5646,15 +5541,15 @@ def _wc_players_build_layout_action(
 
     Step 1 = base layouts. Steps 2–5:
       actions 1–7 → clockwise +(step−1) on the A1…A6→B1…B6 ellipse
-      actions 8–9 → always the base (test-1) layout; posts stay on Field B
+      actions 8–10 → always the base (test-1) layout; posts stay on Field B
     """
     step = max(1, min(5, int(layout_step or 1)))
     base = _wc_players_build_t1_action(action_n, paths)
     if not base:
         return None
     n = int(action_n or 0)
-    # Actions 8–9 never rotate/flip — always version-one (posts stay on B).
-    if n in (8, 9) or step == 1:
+    # Actions 8–10 never rotate/flip — always version-one (posts stay on B).
+    if n in (8, 9, 10) or step == 1:
         return base
     steps = step - 1
     if 1 <= n <= 7:
@@ -5669,10 +5564,10 @@ _wc_players_build_series_action = _wc_players_build_layout_action
 
 
 def _build_elite_players2_playlist(series_num: int) -> List[dict]:
-    """Elite Players 2 (S4 / operator C5) — 5 tests × 9 actions (=45).
+    """Elite Players 2 (S4 / operator C5) — 5 tests × 10 actions (=50).
 
     Layouts: test 1 = base; tests 2–5 clockwise +1 on actions 1–7 only
-    (actions 8–9 always match test 1; posts stay on Field B).
+    (actions 8–10 always match test 1; posts stay on Field B).
     S4.T2–T5 repeat the same 45 layouts with On/Gap −5% per sub-level.
     """
     series = max(1, min(5, int(series_num or 1)))
@@ -6430,6 +6325,79 @@ def _wc_players2_role_layout(action_n: int) -> Optional[dict]:
             "require_all": True,
             "posts": [],
         }
+    if n == 11:
+        return {
+            "slots": [
+                ("A2", "opponent"),
+                ("A4", "teammate"),
+                ("A6", "defender"),
+                ("B1", "opponent"),
+                ("B3", "pass"),
+                ("B5", "teammate"),
+                ("B6", "duo"),
+            ],
+            "goals": {"A": [], "B": ["B3"]},
+            "require_all": True,
+            "posts": [],
+        }
+    if n == 12:
+        return {
+            "slots": [
+                ("A1", "teammate"),
+                ("A3", "opponent"),
+                ("A5", "defender"),
+                ("B2", "cross_left"),
+                ("B4", "opponent"),
+                ("B6", "teammate"),
+            ],
+            "goals": {"A": [], "B": ["B2L"]},
+            "require_all": True,
+            "posts": [],
+        }
+    if n == 13:
+        # Dual asking — both mouths required.
+        return {
+            "slots": [
+                ("A2", "asking"),
+                ("A4", "opponent"),
+                ("A6", "teammate"),
+                ("B1", "pass"),
+                ("B3", "defender"),
+                ("B5", "opponent"),
+            ],
+            "goals": {"A": ["A2"], "B": ["B1"]},
+            "require_all": True,
+            "posts": [],
+        }
+    if n == 14:
+        # Offside Field B again: posts stay fixed, shoot B7 only.
+        return {
+            "slots": [
+                ("A1", "opponent"),
+                ("A3", "teammate"),
+                ("A5", "defender"),
+                ("B1", "duo"),
+                ("B2", "offside"),
+                ("B5", "offside_right"),
+            ],
+            "goals": {"A": [], "B": ["B7"]},
+            "require_all": True,
+            "posts": [("B3", "left"), ("B4", "right")],
+        }
+    if n == 15:
+        return {
+            "slots": [
+                ("A1", "pass"),
+                ("A3", "opponent"),
+                ("A5", "teammate"),
+                ("B2", "defender"),
+                ("B4", "opponent"),
+                ("B6", "duo"),
+            ],
+            "goals": {"A": ["A1"], "B": []},
+            "require_all": True,
+            "posts": [],
+        }
     return None
 
 
@@ -6483,7 +6451,7 @@ def _wc_players2_build_action(
 
 
 def _build_world_class_players2_playlist(series_num: int) -> List[dict]:
-    """World Class Players 2 (S0 / C1) — 5 tests × 10 actions × 3s ≈ 30s.
+    """World Class Players 2 (S0 / C1) — 5 tests × 15 actions × 2s ≈ 30s.
 
     Tactical mix: asking, Cross L/R, dual goals, offside traps.
     Distractors = neutral only (never Opponent-AskingForBall).
@@ -6797,64 +6765,76 @@ def _build_world_class_s0_playlist(series_num: int) -> List[dict]:
 
 
 def _build_entry_playlist(series_num: int, active_fields) -> List[dict]:
-    """5 tests × 6 actions. Digits stay up; only the finished goal number is cleared."""
+    """5 tests × 10 actions. Digits stay up; only the finished goal number is cleared.
+
+    Six screens are filled. After they clear, the same layout rule refills them
+    and the lowest-digit pass continues until the test has 10 actions.
+    """
     active = [f for f in ("A", "B") if f in set(active_fields or [])]
     if not active:
         return []
     on_ms, gap_ms = _entry_series_timing_ms(series_num)
     playlist = []
     for test_num in range(1, ENTRY_TEST_COUNT + 1):
-        placement, goals = _entry_test_layout(test_num)
-        for action_in_set, goal_screen in enumerate(goals, start=1):
-            visible = {
-                screen: digit
-                for screen, digit in placement.items()
-                if digit >= action_in_set
-            }
-            images = {}
-            for screen, digit in visible.items():
-                png = _render_entry_digit_image(str(int(digit)))
-                if not png:
-                    continue
+        action_in_set = 0
+        while action_in_set < ENTRY_ACTIONS_PER_TEST:
+            placement, goals = _entry_test_layout(test_num)
+            cleared = 0
+            for goal_screen in goals:
+                if action_in_set >= ENTRY_ACTIONS_PER_TEST:
+                    break
+                action_in_set += 1
+                remaining_goals = set(goals[cleared:])
+                cleared += 1
+                visible = {
+                    screen: digit
+                    for screen, digit in placement.items()
+                    if screen in remaining_goals
+                }
+                images = {}
+                for screen, digit in visible.items():
+                    png = _render_entry_digit_image(str(int(digit)))
+                    if not png:
+                        continue
+                    for fid in active:
+                        sid = _hw_screen_for_field(fid, (screen, screen))
+                        if sid is not None:
+                            images[sid] = png
+                field_screens = {}
                 for fid in active:
-                    sid = _hw_screen_for_field(fid, (screen, screen))
+                    sid = _hw_screen_for_field(fid, (goal_screen, goal_screen))
                     if sid is not None:
-                        images[sid] = png
-            field_screens = {}
-            for fid in active:
-                sid = _hw_screen_for_field(fid, (goal_screen, goal_screen))
-                if sid is not None:
-                    field_screens[fid] = [sid]
-            if not field_screens or not images:
-                continue
-            goal_digit = placement.get(goal_screen)
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": ENTRY_ACTIONS_PER_TEST,
-                "is_last_in_set": action_in_set == ENTRY_ACTIONS_PER_TEST,
-                "timing_scale": 1.0,
-                "fixed_timing": True,
-                "on_ms": on_ms,
-                "gap_ms": gap_ms,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "no_fillers": True,
-                "entry_digits": True,
-                "arena_pair": (goal_screen, goal_screen),
-                "field_screens": field_screens,
-                "screen_images": dict(images),
-                "gap_screen_images": dict(images),
-                "label": (
-                    f"A-T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
-                    f"a{action_in_set}/{ENTRY_ACTIONS_PER_TEST} "
-                    f"goal screen {goal_screen} digit {goal_digit} "
-                    f"on={on_ms}ms gap={gap_ms}ms"
-                ),
-                "path": f"image://A-T{series_num}/test{test_num}/{action_in_set}",
-            })
+                        field_screens[fid] = [sid]
+                if not field_screens or not images:
+                    continue
+                goal_digit = placement.get(goal_screen)
+                playlist.append({
+                    "kind": "labeled_action",
+                    "index": len(playlist) + 1,
+                    "test_num": test_num,
+                    "action_in_set": action_in_set,
+                    "actions_in_set": ENTRY_ACTIONS_PER_TEST,
+                    "is_last_in_set": action_in_set == ENTRY_ACTIONS_PER_TEST,
+                    "timing_scale": 1.0,
+                    "fixed_timing": True,
+                    "on_ms": on_ms,
+                    "gap_ms": gap_ms,
+                    "action_num": action_in_set,
+                    "action": "PASS",
+                    "no_fillers": True,
+                    "entry_digits": True,
+                    "arena_pair": (goal_screen, goal_screen),
+                    "field_screens": field_screens,
+                    "screen_images": dict(images),
+                    "gap_screen_images": dict(images),
+                    "label": (
+                        f"A-T{series_num} T{test_num}/{ENTRY_TEST_COUNT} "
+                        f"a{action_in_set}/{ENTRY_ACTIONS_PER_TEST} "
+                        f"goal screen {goal_screen} digit {goal_digit} "
+                        f"on={on_ms}ms gap={gap_ms}ms"
+                    ),
+                    "path": f"image://A-T{series_num}/test{test_num}/{action_in_set}",
+                })
     return _stamp_finish_balls(playlist)
 
 
@@ -6989,7 +6969,7 @@ def _compose_independent_entry(parts: dict, indices: dict, skip=None) -> Optiona
         "timing_scale": 1.0,
         "fixed_timing": on_ms is not None,
         "on_ms": on_ms,
-        "gap_ms": gap_ms,
+        "gap_ms": 0,
         "action_num": primary.get("action_in_set") or 1,
         "action": "PASS",
         "no_fillers": True,
@@ -7157,27 +7137,7 @@ def _build_dual_field_playlist(
             for fid in active:
                 mode = str((field_modes or {}).get(fid) or "").strip()
                 mode_low = mode.lower()
-                if mode_low in FOUNDATION_MATH_MODES:
-                    correct, imgs = _math_screen_layout(mode_low, fid)
-                    if not correct or not imgs:
-                        continue
-                    field_screens[fid] = correct
-                    screen_images.update(imgs)
-                    mode_bits.append(f"{fid}:{mode_low}")
-                    continue
                 if mode_low in FOUNDATION_COGNITIVE_MODES:
-                    try:
-                        from simust_cognitive import build_cognitive_layout
-                        correct, probe, encode, meta = build_cognitive_layout(
-                            mode_low, fid, action_in_set
-                        )
-                    except Exception:
-                        continue
-                    if not probe:
-                        continue
-                    field_screens[fid] = _named_screens(correct or [])
-                    screen_images.update(_named_image_map({k: v for k, v in probe.items() if v}))
-                    mode_bits.append(f"{fid}:{mode_low}")
                     continue
                 slot = factories[fid](action_in_set, test_num) or {}
                 sids = _named_screens(slot.get(fid) or [])
@@ -8373,33 +8333,6 @@ def _resolve_manual_coach_pass_image(player_dir: Optional[str] = None) -> Option
     return None
 
 
-def _find_digit_images(directory) -> List[str]:
-    """Digit assets: 0.png…9.png, digit_N.*, or any image in digit/ (fallback)."""
-    if not directory or not os.path.isdir(directory):
-        return []
-    image_ext = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-    digit_named = []
-    other = []
-    try:
-        names = sorted(os.listdir(directory))
-    except Exception:
-        return []
-    for name in names:
-        full = os.path.join(directory, name)
-        if not os.path.isfile(full):
-            continue
-        stem, ext = os.path.splitext(name)
-        if ext.lower() not in image_ext:
-            continue
-        if _GAP_FILE_RE.match(stem) or _FILLER_FILE_RE.match(stem):
-            continue
-        low = stem.lower()
-        if re.fullmatch(r"\d", stem) or re.fullmatch(r"digit[_-]?\d+", low):
-            digit_named.append(full)
-        else:
-            other.append(full)
-    return digit_named or other
-
 
 def _pairs_for_degree_gap(arc, gap: int):
     """Pairs on arc with exactly `gap` screens between (includes wrap-around)."""
@@ -8480,19 +8413,6 @@ def _random_field_slot(active_fields) -> dict:
     return slot
 
 
-def _rotation_arc_for_field(fid: str) -> List[int]:
-    return list(ROTATION_ARC_A if str(fid).upper() == "A" else ROTATION_ARC_B)
-
-
-def _rotation_field_slot(active_fields) -> dict:
-    """One random stop screen per active field on that field's rotation circle."""
-    active = set(active_fields or [])
-    slot = {}
-    if "A" in active:
-        slot["A"] = [random.choice(ROTATION_ARC_A)]
-    if "B" in active:
-        slot["B"] = [random.choice(ROTATION_ARC_B)]
-    return slot
 
 
 def _fit_result_label(painter, text, max_width, max_height, max_point=11, min_point=8):
@@ -8694,112 +8614,8 @@ def _field_all_screens(fid: str) -> List[str]:
     return sorted(names, key=_screen_sort_key)
 
 
-def _math_correct_slot(active_fields, count: int = None) -> dict:
-    """Pick MATH_CORRECT_PER_FIELD distinct target screens per active field."""
-    n = int(count or MATH_CORRECT_PER_FIELD)
-    active = set(active_fields or [])
-    slot = {}
-    for fid in ("A", "B"):
-        if fid not in active:
-            continue
-        pool = list(_field_all_screens(fid))
-        if not pool:
-            continue
-        k = min(n, len(pool))
-        picked = random.sample(pool, k)
-        random.shuffle(picked)
-        slot[fid] = _named_screens(picked)
-    return slot
 
 
-def _math_correct_equation(op: str) -> Tuple[str, int, int, int]:
-    """Return (display_text, a, b, result) for a true equation."""
-    op = str(op or "sum").lower()
-    sym = MATH_OP_SYMBOL.get(op, "+")
-    if op == "sub":
-        a = random.randint(0, 9)
-        b = random.randint(0, a)
-        result = a - b
-        return f"{a}{sym}{b}={result}", a, b, result
-    if op == "multiply":
-        a = random.randint(1, 9)
-        b = random.randint(1, 9)
-        result = a * b
-        return f"{a}{sym}{b}={result}", a, b, result
-    if op == "divide":
-        b = random.randint(1, 9)
-        result = random.randint(1, 9)
-        a = b * result
-        return f"{a}{sym}{b}={result}", a, b, result
-    # sum (default)
-    a = random.randint(0, 9)
-    b = random.randint(0, 9)
-    result = a + b
-    return f"{a}{sym}{b}={result}", a, b, result
-
-
-def _math_wrong_equation(op: str) -> str:
-    """Same operands style as correct, but an incorrect result."""
-    text, a, b, right = _math_correct_equation(op)
-    sym = MATH_OP_SYMBOL.get(str(op or "sum").lower(), "+")
-    wrong = right
-    attempts = 0
-    while wrong == right and attempts < 20:
-        attempts += 1
-        lo = 0
-        hi = max(18, right + 9)
-        wrong = random.randint(lo, hi)
-    return f"{a}{sym}{b}={wrong}"
-
-
-def _render_math_equation_image(eq_text: str) -> Optional[str]:
-    """Render equation text to a cached PNG (coach-band tile)."""
-    text = str(eq_text or "").strip()
-    if not text:
-        return None
-    try:
-        os.makedirs(MATH_EQ_CACHE_DIR, exist_ok=True)
-    except Exception:
-        return None
-    safe = re.sub(r"[^\w=+×÷−\-]+", "_", text, flags=re.UNICODE)
-    path = os.path.join(MATH_EQ_CACHE_DIR, f"eq_{safe}.png")
-    if os.path.isfile(path):
-        return path
-    try:
-        from PyQt5.QtGui import QImage, QPainter, QColor, QFont, QPen
-        from PyQt5.QtCore import Qt as _Qt
-    except Exception:
-        try:
-            from PyQt5.QtGui import QImage, QPainter, QColor, QFont, QPen
-            from PyQt5.QtCore import Qt as _Qt
-        except Exception as exc:
-            logger.warning("Cannot render math equation (no Qt): %s", exc)
-            return None
-    w, h = 512, 512
-    img = QImage(w, h, QImage.Format_ARGB32)
-    img.fill(QColor(10, 12, 18))
-    painter = QPainter(img)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setRenderHint(QPainter.TextAntialiasing)
-    # Subtle tile frame
-    painter.setPen(QPen(QColor(60, 70, 90), 4))
-    painter.drawRoundedRect(12, 12, w - 24, h - 24, 24, 24)
-    font = QFont("Segoe UI", 72, QFont.Bold)
-    painter.setFont(font)
-    painter.setPen(QColor(255, 220, 80))
-    metrics = painter.fontMetrics()
-    # Shrink font if equation is wide (e.g. 8×9=72)
-    while metrics.width(text) > w - 40 and font.pointSize() > 28:
-        font.setPointSize(font.pointSize() - 4)
-        painter.setFont(font)
-        metrics = painter.fontMetrics()
-    tw = metrics.width(text)
-    th = metrics.height()
-    painter.drawText((w - tw) // 2, (h + th) // 2 - metrics.descent(), text)
-    painter.end()
-    if not img.save(path, "PNG"):
-        return None
-    return path
 
 
 def _ring_value_center_y(height: int) -> int:
@@ -9686,422 +9502,23 @@ def _ensure_wc_motion_bg_video(theme: str, seed: int = 1, base_rgb=None, blockin
     return _schedule_wc_motion_bg_video(theme, seed=seed, base_rgb=base_rgb)
 
 
-def _math_screen_layout(op: str, fid: str) -> Tuple[List[int], dict]:
-    """All field screens show equations; return (correct_screens, screen_images)."""
-    op = str(op or "sum").lower()
-    screens = list(_field_all_screens(fid))
-    if not screens:
-        return [], {}
-    k = min(MATH_CORRECT_PER_FIELD, len(screens))
-    correct = random.sample(screens, k)
-    correct_set = set(_named_screens(correct))
-    screen_images = {}
-    used_texts = set()
-    for sid in screens:
-        if sid in correct_set:
-            text, _, _, _ = _math_correct_equation(op)
-            # Avoid duplicate identical correct texts when possible
-            tries = 0
-            while text in used_texts and tries < 8:
-                text, _, _, _ = _math_correct_equation(op)
-                tries += 1
-        else:
-            text = _math_wrong_equation(op)
-            tries = 0
-            while text in used_texts and tries < 8:
-                text = _math_wrong_equation(op)
-                tries += 1
-        used_texts.add(text)
-        path = _render_math_equation_image(text)
-        if path:
-            screen_images[sid] = path
-    if len(screen_images) < k:
-        return [], {}
-    # Only keep correct targets that actually have images
-    correct_out = [s for s in correct if s in screen_images]
-    if len(correct_out) < k:
-        return [], {}
-    return correct_out, screen_images
-
-
-def _build_math_playlist(
-    op: str,
-    active_fields,
-    gaps: dict = None,
-) -> List[dict]:
-    """5×10 math challenge: equations on all screens, 2 correct targets per field."""
-    op = str(op or "sum").lower()
-    if op not in FOUNDATION_MATH_MODES:
-        return []
-    active = [f for f in ("A", "B") if f in set(active_fields or [])]
-    if not active:
-        return []
-    gaps = gaps or {}
-    playlist = []
-    for test_num in range(1, LABEL_TEST_COUNT + 1):
-        scale = LABEL_TIMING_DECAY ** (test_num - 1)
-        for action_in_set in range(1, LABEL_ACTIONS_PER_TEST + 1):
-            field_screens = {}
-            screen_images = {}
-            for fid in active:
-                correct, imgs = _math_screen_layout(op, fid)
-                if not correct or not imgs:
-                    continue
-                field_screens[fid] = correct
-                screen_images.update(imgs)
-            if not field_screens or not screen_images:
-                continue
-            lit = "_".join(str(s) for s in sorted(
-                (sid for sids in field_screens.values() for sid in sids),
-                key=_screen_sort_key,
-            ))
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": LABEL_ACTIONS_PER_TEST,
-                "is_last_in_set": action_in_set == LABEL_ACTIONS_PER_TEST,
-                "timing_scale": scale,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "math_op": op,
-                "no_fillers": True,
-                "parts": [{
-                    "screens": list(field_screens.get(next(iter(field_screens)), [])),
-                    "path": next(iter(screen_images.values())),
-                    "field": next(iter(field_screens)),
-                }],
-                "field_screens": field_screens,
-                "screen_images": screen_images,
-                "gap_path": (
-                    gaps.get(action_in_set)
-                    if gaps.get(action_in_set) and os.path.isfile(gaps[action_in_set])
-                    else None
-                ),
-                "label": (
-                    f"{op} T{test_num}/{LABEL_TEST_COUNT} "
-                    f"a{action_in_set}/{LABEL_ACTIONS_PER_TEST} "
-                    f"ok_{lit} x{scale:.2f}"
-                ),
-                "path": f"image://{op}/test{test_num}/{action_in_set}",
-                "foundation_sf": op,
-            })
-    return _stamp_finish_balls(playlist)
 
 
 def _spin_arcs_for_fields(field_ids) -> dict:
     return {
-        str(fid).upper(): _rotation_arc_for_field(fid)
+        str(fid).upper(): []
         for fid in (field_ids or [])
         if str(fid).upper() in ("A", "B")
     }
 
 
-def _rabbit_arc_for_field(fid: str) -> List[str]:
-    """Arena order 1→6 for rabbit hops (wraps 6→1)."""
-    return list(RABBIT_ARC_A if str(fid).upper() == "A" else RABBIT_ARC_B)
 
 
-def _rabbit_field_slot(active_fields, action_in_set: int) -> dict:
-    """One rabbit screen per field: action 1→A1/B1, 2→A2/B2, … 7→A1/B1."""
-    active = set(active_fields or [])
-    idx = (max(1, int(action_in_set or 1)) - 1) % 6
-    slot = {}
-    if "A" in active:
-        slot["A"] = [RABBIT_ARC_A[idx]]
-    if "B" in active:
-        slot["B"] = [RABBIT_ARC_B[idx]]
-    return slot
 
 
-def _pil_draw_rabbit_facing_left(draw, cx: int, cy: int, scale: float = 1.0, tuck: float = 0.0):
-    """Simple left-facing rabbit (ears leftward) for hop frames."""
-    try:
-        from PIL import ImageDraw
-    except Exception:
-        return
-    if not isinstance(draw, ImageDraw.ImageDraw):
-        return
-    s = max(0.35, float(scale or 1.0))
-    tuck = max(0.0, min(1.0, float(tuck or 0.0)))
-    body = (245, 245, 250, 255)
-    ear_in = (255, 180, 200, 255)
-    eye = (30, 30, 40, 255)
-    nose = (230, 90, 120, 255)
-    # Body
-    bw, bh = int(90 * s), int(70 * s)
-    draw.ellipse(
-        [cx - bw // 5, cy - bh // 2, cx + bw, cy + bh // 2],
-        fill=body,
-        outline=(200, 200, 210, 255),
-        width=max(1, int(2 * s)),
-    )
-    # Head (left)
-    hx = cx - int(55 * s)
-    hy = cy - int(8 * s)
-    hr = int(38 * s)
-    draw.ellipse([hx - hr, hy - hr, hx + hr, hy + hr], fill=body, outline=(200, 200, 210, 255), width=max(1, int(2 * s)))
-    # Ears pointing up-left
-    for dx, dy in ((-18, -70), (-2, -78)):
-        ex = hx + int(dx * s)
-        ey = hy + int(dy * s)
-        ew, eh = int(16 * s), int(48 * s)
-        draw.ellipse([ex - ew // 2, ey - eh // 2, ex + ew // 2, ey + eh // 2], fill=body)
-        draw.ellipse(
-            [ex - ew // 4, ey - eh // 3, ex + ew // 4, ey + eh // 4],
-            fill=ear_in,
-        )
-    # Eye + nose
-    draw.ellipse(
-        [hx - int(18 * s), hy - int(8 * s), hx - int(6 * s), hy + int(4 * s)],
-        fill=eye,
-    )
-    draw.ellipse(
-        [hx - int(34 * s), hy + int(4 * s), hx - int(22 * s), hy + int(14 * s)],
-        fill=nose,
-    )
-    # Hind legs tucked for jump
-    leg_y = cy + int((28 - 18 * tuck) * s)
-    draw.ellipse(
-        [cx + int(20 * s), leg_y, cx + int(55 * s), leg_y + int(28 * s)],
-        fill=body,
-    )
-    draw.ellipse(
-        [cx - int(5 * s), leg_y + int(4 * s), cx + int(28 * s), leg_y + int(30 * s)],
-        fill=body,
-    )
 
 
-def _render_rabbit_frame(x_frac: float, y_frac: float, tuck: float = 0.0, tag: str = "c") -> Optional[str]:
-    """Rabbit PNG on transparent tile; x_frac 0=left, 0.5=center, 1=right."""
-    try:
-        from PIL import Image, ImageDraw
-    except Exception:
-        return None
-    try:
-        os.makedirs(RABBIT_CACHE_DIR, exist_ok=True)
-    except Exception:
-        return None
-    xf = max(-0.35, min(1.35, float(x_frac)))
-    yf = max(0.15, min(0.85, float(y_frac)))
-    tk = max(0.0, min(1.0, float(tuck or 0.0)))
-    key = f"rabbit_{tag}_x{int(round(xf * 100))}_y{int(round(yf * 100))}_t{int(round(tk * 100))}.png"
-    path = os.path.join(RABBIT_CACHE_DIR, key)
-    if os.path.isfile(path):
-        return path
-    w = h = 512
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    # Soft ground shadow
-    sx = int(w * xf)
-    sy = int(h * 0.78)
-    draw.ellipse([sx - 50, sy - 12, sx + 50, sy + 12], fill=(0, 0, 0, 55))
-    _pil_draw_rabbit_facing_left(draw, sx, int(h * yf), scale=1.15, tuck=tk)
-    try:
-        img.save(path, "PNG")
-    except Exception:
-        return None
-    return path
 
-
-def _rabbit_hold_image() -> Optional[str]:
-    """Centered left-facing rabbit for the hold / goal screen."""
-    return _render_rabbit_frame(0.52, 0.52, tuck=0.15, tag="hold")
-
-
-def _rabbit_hop_frame_paths() -> Tuple[List[str], List[str], Optional[str]]:
-    """Exit (leave left) + enter (arrive from right) + hold image paths."""
-    hold = _rabbit_hold_image()
-    exit_frames = []
-    enter_frames = []
-    n_exit = max(3, int(RABBIT_HOP_EXIT_FRAMES))
-    n_enter = max(3, int(RABBIT_HOP_ENTER_FRAMES))
-    for i in range(n_exit):
-        t = (i + 1) / float(n_exit)
-        # Jump left off the tile; bounce up mid-hop.
-        x = 0.52 - 0.95 * t
-        y = 0.52 - 0.22 * math.sin(math.pi * t)
-        path = _render_rabbit_frame(x, y, tuck=0.35 + 0.4 * t, tag=f"ex{i}")
-        if path:
-            exit_frames.append(path)
-    for i in range(n_enter):
-        t = (i + 1) / float(n_enter)
-        x = 1.25 - 0.73 * t
-        y = 0.52 - 0.22 * math.sin(math.pi * t)
-        path = _render_rabbit_frame(x, y, tuck=0.7 - 0.5 * t, tag=f"en{i}")
-        if path:
-            enter_frames.append(path)
-    return exit_frames, enter_frames, hold
-
-
-def _ensure_rabbit_mode_assets(directory: Optional[str] = None) -> Optional[str]:
-    """Build rabbit art; optionally seed Foundation rabbit/ folder with hold PNG."""
-    hold = _rabbit_hold_image()
-    if not hold:
-        return None
-    _rabbit_hop_frame_paths()
-    if directory:
-        try:
-            os.makedirs(directory, exist_ok=True)
-            dest = os.path.join(directory, "rabbit.png")
-            if not os.path.isfile(dest):
-                import shutil
-                shutil.copy2(hold, dest)
-        except Exception:
-            logger.exception("Could not seed rabbit assets into %s", directory)
-    return hold
-
-
-def _build_rabbit_playlist(
-    active_fields,
-    rabbit_image: Optional[str] = None,
-    gaps: dict = None,
-) -> List[dict]:
-    """Foundation rabbit: hop left 1→2→…→6→1; ball on the lit screen finishes."""
-    active = [f for f in ("A", "B") if f in set(active_fields or [])]
-    hold = rabbit_image or _ensure_rabbit_mode_assets()
-    if not active or not hold:
-        return []
-    exit_frames, enter_frames, hold = _rabbit_hop_frame_paths()
-    if not hold:
-        return []
-    gaps = gaps or {}
-    playlist = []
-    actions = int(RABBIT_ACTIONS_PER_TEST)
-    tests = int(RABBIT_TEST_COUNT)
-    for test_num in range(1, tests + 1):
-        scale = LABEL_TIMING_DECAY ** (test_num - 1)
-        for action_in_set in range(1, actions + 1):
-            slot = _rabbit_field_slot(active, action_in_set) or {}
-            # First action: rabbit appears on screen 1. Later actions hop N-1 → N (6→1).
-            prev_slot = (
-                _rabbit_field_slot(active, action_in_set - 1)
-                if action_in_set > 1
-                else {}
-            )
-            field_screens = {}
-            screen_images = {}
-            rabbit_from = {}
-            rabbit_to = {}
-            for fid in active:
-                targets = _named_screens(slot.get(fid) or [])
-                if not targets:
-                    continue
-                to_sid = targets[0]
-                field_screens[fid] = [to_sid]
-                screen_images[to_sid] = hold
-                rabbit_to[fid] = to_sid
-                prevs = _named_screens((prev_slot or {}).get(fid) or [])
-                if prevs and prevs[0] != to_sid:
-                    rabbit_from[fid] = prevs[0]
-            if not screen_images:
-                continue
-            lit = "_".join(str(s) for s in sorted(screen_images.keys(), key=_screen_sort_key))
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": actions,
-                "is_last_in_set": action_in_set == actions,
-                "timing_scale": scale,
-                "fixed_timing": True,
-                "on_ms": int(round(RABBIT_ON_MS * float(scale))),
-                "gap_ms": 80,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "rabbit": True,
-                "rabbit_fields": list(active),
-                "rabbit_from": dict(rabbit_from),
-                "rabbit_to": dict(rabbit_to),
-                "rabbit_exit_frames": list(exit_frames),
-                "rabbit_enter_frames": list(enter_frames),
-                "parts": [{
-                    "screens": list(screen_images.keys()),
-                    "path": hold,
-                    "field": next(iter(field_screens)),
-                }],
-                "field_screens": field_screens,
-                "screen_images": dict(screen_images),
-                "gap_path": (
-                    gaps.get(action_in_set)
-                    if gaps.get(action_in_set) and os.path.isfile(gaps[action_in_set])
-                    else None
-                ),
-                "label": (
-                    f"rabbit T{test_num}/{tests} "
-                    f"a{action_in_set}/{actions} "
-                    f"hop_{lit}"
-                ),
-                "path": f"image://rabbit/test{test_num}/{action_in_set}",
-                "foundation_sf": "rabbit",
-            })
-    return _stamp_finish_balls(playlist)
-
-
-def _build_rotation_playlist(
-    active_fields,
-    pass_image: str,
-    gaps: dict = None,
-) -> List[dict]:
-    """5×10: spin pass image around the field circle, stop on one screen for On time."""
-    active = [f for f in ("A", "B") if f in set(active_fields or [])]
-    if not active or not pass_image:
-        return []
-    gaps = gaps or {}
-    spin_arcs = _spin_arcs_for_fields(active)
-    playlist = []
-    for test_num in range(1, LABEL_TEST_COUNT + 1):
-        scale = LABEL_TIMING_DECAY ** (test_num - 1)
-        for action_in_set in range(1, LABEL_ACTIONS_PER_TEST + 1):
-            slot = _rotation_field_slot(active) or {}
-            field_screens = {}
-            screen_images = {}
-            for fid in active:
-                sids = _named_screens(slot.get(fid) or [])
-                if not sids:
-                    continue
-                field_screens[fid] = sids
-                for s in sids:
-                    screen_images[s] = pass_image
-            if not screen_images:
-                continue
-            lit = "_".join(str(s) for s in sorted(screen_images.keys(), key=_screen_sort_key))
-            playlist.append({
-                "kind": "labeled_action",
-                "index": len(playlist) + 1,
-                "test_num": test_num,
-                "action_in_set": action_in_set,
-                "actions_in_set": LABEL_ACTIONS_PER_TEST,
-                "is_last_in_set": action_in_set == LABEL_ACTIONS_PER_TEST,
-                "timing_scale": scale,
-                "action_num": action_in_set,
-                "action": "PASS",
-                "rotation": True,
-                "rotation_fields": list(active),
-                "spin_arcs": spin_arcs,
-                "parts": [{
-                    "screens": list(screen_images.keys()),
-                    "path": pass_image,
-                    "field": next(iter(field_screens)),
-                }],
-                "field_screens": field_screens,
-                "screen_images": screen_images,
-                "gap_path": (
-                    gaps.get(action_in_set)
-                    if gaps.get(action_in_set) and os.path.isfile(gaps[action_in_set])
-                    else None
-                ),
-                "label": (
-                    f"rotation T{test_num}/{LABEL_TEST_COUNT} "
-                    f"a{action_in_set}/{LABEL_ACTIONS_PER_TEST} "
-                    f"stop_{lit} x{scale:.2f}"
-                ),
-                "path": f"image://rotation/test{test_num}/{action_in_set}",
-                "foundation_sf": "rotation",
-            })
-    return _stamp_finish_balls(playlist)
 
 
 def _build_foundation_timed_playlist(
@@ -14703,179 +14120,17 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         ).strip()
         mode_low = mode_hint.lower()
         extra_mode = None
-        if mode_low in FOUNDATION_EXTRA_MODES:
-            extra_mode = mode_low
-        else:
-            extra_mode = _detect_foundation_extra_mode(self.video_directory)
-
-        if extra_mode == "omid":
-            self._label_mode = True
-            playlist = _build_omid_playlist(
-                active, directory=self.video_directory,
+        if mode_low in {
+            "digit", "rotation", "rabbit", "omid", "omid_2",
+            "sum", "sub", "multiply", "divide",
+            "sequence", "compound", "color_rule", "go_nogo", "stroop",
+            "spatial", "memory", "move_memory", "tracking", "tactical",
+            "flex", "dual_rule", "peripheral", "emotion", "symbols",
+        }:
+            self._playlist_block_reason = (
+                f"Foundation mode {mode_low} is removed. Use SF-30N, SF-60N, SF-110N, or SF-180N."
             )
-            if playlist:
-                logger.info(
-                    "Foundation omid playlist (same as SF-30N + coded .ssav): "
-                    "%s steps, on=%sms gap=%sms from %s",
-                    len(playlist),
-                    playlist[0].get("on_ms"),
-                    playlist[0].get("gap_ms"),
-                    self.video_directory,
-                )
-                return playlist
-            logger.error(
-                "Omid playlist empty under %s (need pass_pixels.ssav or pass.mp4)",
-                self.video_directory,
-            )
-            self._label_mode = False
-            return []
-
-        if extra_mode == "omid_2":
-            self._label_mode = True
-            playlist = _build_omid_2_playlist(
-                active, directory=self.video_directory,
-            )
-            if playlist:
-                logger.info(
-                    "Foundation omid_2 playlist (SF-30N + coded .player): "
-                    "%s steps, on=%sms gap=%sms from %s",
-                    len(playlist),
-                    playlist[0].get("on_ms"),
-                    playlist[0].get("gap_ms"),
-                    playlist[0].get("screen_player") or self.video_directory,
-                )
-                return playlist
-            logger.error(
-                "Omid_2 playlist empty under %s "
-                "(need teammate_asking.player in omid_2 or static/players)",
-                self.video_directory,
-            )
-            self._label_mode = False
-            return []
-
-        # ---- Foundation digit / rotation / rabbit ----
-        if extra_mode == "rotation":
-            pass_image = _find_any_foundation_pass_image(self.video_directory)
-            if pass_image:
-                self._label_mode = True
-                playlist = _build_rotation_playlist(active, pass_image, gaps=gaps)
-                if playlist:
-                    logger.info(
-                        "Foundation rotation playlist: %s tests x %s actions "
-                        "(spin→stop, image=%s) from %s",
-                        LABEL_TEST_COUNT,
-                        LABEL_ACTIONS_PER_TEST,
-                        os.path.basename(pass_image),
-                        self.video_directory,
-                    )
-                    return playlist
-            logger.error(
-                "Rotation mode selected but no pass image found under %s "
-                "(will NOT fall back to SF-30N degree pairs)",
-                self.video_directory,
-            )
-            self._label_mode = False
-            return []
-        if extra_mode == "rabbit":
-            rabbit_image = _ensure_rabbit_mode_assets(self.video_directory)
-            if not rabbit_image:
-                rabbit_image = _find_any_foundation_pass_image(self.video_directory)
-            if rabbit_image:
-                self._label_mode = True
-                playlist = _build_rabbit_playlist(active, rabbit_image, gaps=gaps)
-                if playlist:
-                    logger.info(
-                        "Foundation rabbit playlist: %s tests x %s actions "
-                        "(hop 1→6→1, image=%s) from %s",
-                        RABBIT_TEST_COUNT,
-                        RABBIT_ACTIONS_PER_TEST,
-                        os.path.basename(rabbit_image),
-                        self.video_directory,
-                    )
-                    return playlist
-            logger.error(
-                "Rabbit mode selected but no rabbit art could be rendered under %s",
-                self.video_directory,
-            )
-            self._label_mode = False
-            return []
-        if extra_mode in FOUNDATION_MATH_MODES:
-            self._label_mode = True
-            playlist = _build_math_playlist(extra_mode, active, gaps=gaps)
-            if playlist:
-                logger.info(
-                    "Foundation %s playlist: %s tests x %s actions "
-                    "(2 correct equations/field) from %s",
-                    extra_mode,
-                    LABEL_TEST_COUNT,
-                    LABEL_ACTIONS_PER_TEST,
-                    self.video_directory,
-                )
-                return playlist
-            logger.error(
-                "Math mode %s playlist empty (equation render failed?) under %s",
-                extra_mode,
-                self.video_directory,
-            )
-            self._label_mode = False
-            return []
-        if extra_mode in FOUNDATION_COGNITIVE_MODES:
-            self._label_mode = True
-            playlist = build_cognitive_playlist(
-                extra_mode,
-                active,
-                gaps=gaps,
-                test_count=LABEL_TEST_COUNT,
-                actions_per_test=LABEL_ACTIONS_PER_TEST,
-                timing_decay=LABEL_TIMING_DECAY,
-            )
-            if playlist:
-                logger.info(
-                    "Foundation cognitive %s playlist: %s steps from %s",
-                    extra_mode,
-                    len(playlist),
-                    self.video_directory,
-                )
-                return playlist
-            logger.error(
-                "Cognitive mode %s playlist empty under %s",
-                extra_mode,
-                self.video_directory,
-            )
-            self._label_mode = False
-            return []
-        if extra_mode == "digit":
-            digit_images = _find_digit_images(self.video_directory)
-            pass_image = _find_any_foundation_pass_image(self.video_directory)
-            pool = digit_images or ([pass_image] if pass_image else [])
-            if pool:
-                self._label_mode = True
-
-                def _digit_image(action_in_set, test_num):
-                    return random.choice(pool)
-
-                playlist = _build_foundation_timed_playlist(
-                    "digit",
-                    active,
-                    image_for_action=_digit_image,
-                    gaps=gaps,
-                    make_slot=lambda *_: _random_field_slot(active),
-                    label_prefix="digit",
-                )
-                if playlist:
-                    logger.info(
-                        "Foundation digit playlist: %s tests x %s actions (%s images) from %s",
-                        LABEL_TEST_COUNT,
-                        LABEL_ACTIONS_PER_TEST,
-                        len(pool),
-                        self.video_directory,
-                    )
-                    return playlist
-            logger.error(
-                "Digit mode selected but no images found under %s "
-                "(will NOT fall back to SF-30N degree pairs)",
-                self.video_directory,
-            )
+            logger.error(self._playlist_block_reason)
             self._label_mode = False
             return []
 
@@ -15729,7 +14984,9 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             and entry.get("encode_images")
         ):
             self._label_phase = "encode"
-        elif isinstance(entry, dict) and entry.get("skip_gap"):
+        elif isinstance(entry, dict) and (
+            entry.get("skip_gap") or entry.get("finish_balls") or entry.get("advance_on_goal")
+        ):
             self._label_phase = "action"
         else:
             self._label_phase = "gap"
@@ -15760,7 +15017,14 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             except Exception as e:
                 logger.error(f"Failed to write video index file: {e}")
             if self.image_canvas:
-                self.image_canvas.clear()
+                # Finish-balls: keep the last picture until the next action paints.
+                # A black clear between actions is a gap, and this test has none.
+                if not (
+                    isinstance(entry, dict)
+                    and (entry.get("finish_balls") or entry.get("skip_gap"))
+                    and int(entry.get("action_in_set") or 1) > 1
+                ):
+                    self.image_canvas.clear()
                 self.image_canvas.show()
                 self.image_canvas.raise_()
             self.is_first_video = False
@@ -15812,7 +15076,12 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             label = entry.get("label", "image action") if isinstance(entry, dict) else "image action"
             logger.info("Starting image action: %s", label)
             if self.image_canvas:
-                self.image_canvas.clear()
+                if not (
+                    isinstance(entry, dict)
+                    and (entry.get("finish_balls") or entry.get("skip_gap"))
+                    and int(entry.get("action_in_set") or 1) > 1
+                ):
+                    self.image_canvas.clear()
                 self.image_canvas.show()
                 self.image_canvas.raise_()
             self.video_start_time = time.time()
@@ -15835,7 +15104,11 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 ):
                     self._label_phase = "encode"
                     self._begin_cognitive_encode(entry)
-                elif isinstance(entry, dict) and entry.get("skip_gap"):
+                elif isinstance(entry, dict) and (
+                    entry.get("skip_gap")
+                    or entry.get("finish_balls")
+                    or entry.get("advance_on_goal")
+                ):
                     self._label_phase = "action"
                     self._apply_label_phase()
                 else:
@@ -17220,7 +16493,10 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             soft = bool(entry.get("finish_balls") or entry.get("advance_on_goal"))
             for fid in arrived:
                 holds[fid] = 0.0
-                self._clear_field_action_now(fid, soft_cue=soft)
+                # Finish-balls: do not black the field. The next action paints
+                # at once, and its goal area arms with that picture.
+                if not soft:
+                    self._clear_field_action_now(fid, soft_cue=soft)
             self._field_hold_until = holds
             self._stop_goal_advance_poll()
             logger.info("Ball reached the goal on %s — that field continues", ", ".join(sorted(arrived)))
@@ -17392,6 +16668,12 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         active = set(self._active_fields())
         if entry.get("combined_field"):
             active = {"A", "B"}
+
+        # Finish-balls has no gap. Content and the goal area start together.
+        if self._label_phase == "gap" and (
+            entry.get("finish_balls") or entry.get("skip_gap") or entry.get("advance_on_goal")
+        ):
+            self._label_phase = "action"
 
         # ---- Gap BEFORE this action: gap_N on slices 2/14/7/9 ----
         if self._label_phase == "gap":
@@ -18048,7 +17330,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if self._spin_images:
             self._spin_pass_image = next(iter(self._spin_images.values()))
         for fid in rotation_fields:
-            arc = _named_screens(spin_arcs.get(fid) or _rotation_arc_for_field(fid))
+            arc = _named_screens(spin_arcs.get(fid) or [])
             if not arc:
                 continue
             targets = _named_screens(stop.get(fid) or [])
@@ -22919,7 +22201,21 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if independent:
             self._finish_independent_step()
             return
-        if self.image_canvas:
+        same_test_next = False
+        try:
+            nxt = self.video_files[self.current_video_index + 1]
+            same_test_next = (
+                isinstance(cur, dict)
+                and isinstance(nxt, dict)
+                and int(nxt.get("test_num") or -1) == int(cur.get("test_num") or 0)
+            )
+        except Exception:
+            same_test_next = False
+        if self.image_canvas and not (
+            isinstance(cur, dict)
+            and (cur.get("finish_balls") or cur.get("skip_gap"))
+            and same_test_next
+        ):
             self.image_canvas.clear()
         # Pass image goes off here. Keypoints clear themselves after the cue-ON
         # countdown (3s / 90 frames). Do not send cue false.
@@ -23609,6 +22905,27 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         merged_sub = str(merged.get("subdirectory") or "").strip()
         slot_sub = str((slot or {}).get("subdirectory") or "").strip()
         subdirectory = merged_sub or slot_sub
+        # Continue opened a new set/band: do not keep High Performance A-T5
+        # on an Elite S0.T1 restart (that skipped the level-up video).
+        merged_level = str(merged.get("level") or "").strip()
+        if (
+            level
+            and slot_level
+            and _main_band_id(level)
+            and _main_band_id(slot_level)
+            and _main_band_id(level) != _main_band_id(slot_level)
+        ):
+            if merged_level and _main_band_id(merged_level) == _main_band_id(level):
+                directory = str(merged.get("directory") or directory or "").strip()
+                subdirectory = merged_sub
+            elif level == slot_level:
+                directory = str(
+                    (slot or {}).get("directory") or directory or ""
+                ).strip()
+                subdirectory = slot_sub or subdirectory
+            else:
+                directory = str(merged.get("directory") or directory or "").strip()
+                subdirectory = merged_sub
         if (
             merged_sub
             and slot_sub
@@ -24116,10 +23433,19 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         # Guard: never continue into a different main band than the set just
         # finished (Entry S1.T1 must not jump to Foundation SF-180N).
         stamp_level = str(stamp.get("level") or seed.get("level") or "").strip()
+        passed_stamp = bool(stamp.get("passed"))
+        forward_level_up = bool(
+            passed_stamp
+            and played_level
+            and stamp_level
+            and _main_band_rank(_main_band_id(stamp_level))
+            > _main_band_rank(_main_band_id(played_level))
+        )
         if (
             played_level
             and stamp_level
             and _main_band_id(played_level) != _main_band_id(stamp_level)
+            and not forward_level_up
         ):
             logger.warning(
                 "Field %s continue stamp band mismatch played=%s stamp=%s — using played set",
@@ -24150,15 +23476,20 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             info["continue_play"] = bool(stamp.get("continue_play"))
         if "passed" in stamp:
             info["passed"] = bool(stamp.get("passed"))
-        # After band guard, keep continue on the played band.
-        if played_level and _main_band_id(played_level) != _main_band_id(
-            str((info or {}).get("level") or "")
-        ):
-            info["level"] = played_level
-            if played_mode:
-                info["subdirectory"] = played_mode
-            if played_dir:
-                info["directory"] = played_dir
+        # After band guard, keep continue on the played band unless this pass
+        # opened the next development band (High Performance → Elite).
+        info_level = str((info or {}).get("level") or "").strip()
+        if played_level and _main_band_id(played_level) != _main_band_id(info_level):
+            if not (
+                bool((info or {}).get("passed"))
+                and _main_band_rank(_main_band_id(info_level))
+                > _main_band_rank(_main_band_id(played_level))
+            ):
+                info["level"] = played_level
+                if played_mode:
+                    info["subdirectory"] = played_mode
+                if played_dir:
+                    info["directory"] = played_dir
         if not self._should_continue_booked_play(info):
             _dual_field_event(
                 "field_continue_skip",

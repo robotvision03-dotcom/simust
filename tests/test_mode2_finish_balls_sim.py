@@ -59,19 +59,20 @@ class Mode2FinishBallsSimTests(unittest.TestCase):
         sim = self._sim()
         self.assertEqual(sim._finish_plan(3, 5, 12), "finish")
 
-    def test_pass_correct_ae_needs_aet_60_to_clear_80(self):
-        """Document why Mode 2 was stuck at 79%: AET 55% + full displacement = 79."""
+    def test_pass_correct_ae_uses_calibrated_scale(self):
         import app as app_mod
 
         row = {
             "action": "PASS",
             "result": "Correct",
-            "movement": 100,
+            "actions_in_set": 10,
             "finish_balls": True,
         }
-        self.assertAlmostEqual(app_mod.finish_balls_action_ae(row, 55.0), 79.0)
-        self.assertAlmostEqual(app_mod.finish_balls_action_ae(row, 60.0), 80.0)
-        self.assertGreaterEqual(app_mod.finish_balls_action_ae(row, 65.0), 80.0)
+        # AET 70% means 30% time used, which is the best time score.
+        self.assertAlmostEqual(app_mod.finish_balls_action_ae(row, 70.0), 91.11111111111111)
+        sim_ae = app_mod.finish_balls_action_ae(row, 55.0)
+        real_ae = app_mod.finish_balls_action_ae(dict(row), 55.0)
+        self.assertAlmostEqual(sim_ae, real_ae)
 
     def test_mode2_clock_is_action_times_travel(self):
         clock = rt.mode2_finish_balls_clock_sec(
@@ -110,21 +111,9 @@ class Mode2FinishBallsSimTests(unittest.TestCase):
                 })
             score = app_mod.finish_balls_clock(rows, mode=2)
             ae = app_mod.finish_balls_efficiency(rows, score["aet_percent"], mode=2)
-            self.assertGreaterEqual(
-                score["aet_percent"],
-                60.0,
-                msg=f"{label}: AET%={score['aet_percent']:.1f} used={score['aet']}",
-            )
-            self.assertGreater(
-                ae,
-                75.0,
-                msg=f"{label}: AE={ae:.1f} AET%={score['aet_percent']:.1f}",
-            )
-            self.assertGreaterEqual(
-                ae,
-                80.0,
-                msg=f"{label}: AE={ae:.1f} AET%={score['aet_percent']:.1f}",
-            )
+            real_ae = app_mod.finish_balls_efficiency(rows, score["aet_percent"], mode=1)
+            self.assertAlmostEqual(ae, real_ae)
+            self.assertGreater(ae, 0.0, msg=f"{label}: AE={ae:.1f}")
 
     def test_mode2_clock_ignores_cumulative_elapsed(self):
         """Missing action_in_set must not fall back to cumulative elapsed (~budget)."""
@@ -163,11 +152,10 @@ class Mode2FinishBallsSimTests(unittest.TestCase):
                 "balls_clock_sec": clock,
             })
         section = app_mod.summarize_results_section_metrics(rows)
-        self.assertGreaterEqual(section["avg_ae"], 75.0)
+        self.assertGreater(section["avg_ae"], 0.0)
         # Five identical tests → final = mean of tests
         final = app_mod._combine_section_metrics([section] * 5)
         self.assertAlmostEqual(final["avg_ae"], section["avg_ae"])
-        self.assertGreaterEqual(final["avg_ae"], 75.0)
 
     def test_timeout_filler_wrongs_do_not_zero_aet(self):
         """Budget-timeout Wrong stamps must not force AET=0 / AE~60 for Mode 2."""
@@ -199,11 +187,13 @@ class Mode2FinishBallsSimTests(unittest.TestCase):
             "ae": 3.0,
         })
         clock = app_mod.finish_balls_clock(rows, mode=2)
-        self.assertGreaterEqual(clock["aet_percent"], 60.0)
+        real_clock = app_mod.finish_balls_clock(rows, mode=1)
+        self.assertEqual(clock["aet"], real_clock["aet"])
+        self.assertEqual(clock["aac"], real_clock["aac"])
         ae = app_mod.finish_balls_efficiency(rows, clock["aet_percent"], mode=2)
-        self.assertGreater(ae, 75.0)
+        self.assertAlmostEqual(ae, app_mod.finish_balls_efficiency(rows, clock["aet_percent"], mode=1))
         section = app_mod.summarize_results_section_metrics(rows)
-        self.assertGreater(section["avg_ae"], 75.0)
+        self.assertAlmostEqual(section["aac"], clock["aac"])
 
     def test_mode2_wallclock_continues_past_first_action(self):
         """Regression: A1 Correct then A6 hung with no heading flip (dropped frames)."""

@@ -306,7 +306,7 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
         )
 
     def test_foundation_sf_pass_opens_next_playlist(self):
-        """SF-30N pass → SF-60N; omid does not level-up; SF-180N → Entry."""
+        """SF-30N pass → SF-60N; SF-180N → Entry."""
         users = {
             "jj": {
                 "role": "player",
@@ -334,29 +334,6 @@ class ManualLockUnlockCurrentLevelTests(unittest.TestCase):
         self.assertIn("SF-60N", prog["unlocked_playlists"])
         self.assertNotIn("SF-60N", prog.get("manually_locked_playlists") or [])
         self.assertEqual(prog["current_playlist"], "SF-60N")
-
-        # omid is an extra — must not unlock SF or Entry.
-        before = list(prog["unlocked_playlists"])
-        apply_session_progress(
-            users,
-            "jj",
-            "L00-Foundation",
-            "omid",
-            {
-                "aac": 100.0,
-                "avg_ae": 90.0,
-                "correct": 10,
-                "late": 0,
-                "wrong": 0,
-                "miss": 0,
-                "force_pass": True,
-            },
-            from_final=True,
-        )
-        self.assertEqual(users["jj"]["progress"]["unlocked_playlists"], before)
-        self.assertNotIn(
-            "L01-Entry/S0.T1", users["jj"]["progress"]["unlocked_levels"]
-        )
 
         users["jj"]["progress"]["unlocked_playlists"] = list(
             simust_progress.FOUNDATION_PLAYLISTS
@@ -535,6 +512,83 @@ class Mode2S1T3UnlockTests(unittest.TestCase):
         # S3.T5 opens S4.T1 — continue into the next World Class component.
         self.assertTrue(info.get("continue_play"))
         self.assertEqual(info.get("level"), "L05-WorldClass/S4.T1")
+
+    def test_sparse_hp_c4t5_pass_continues_to_elite(self):
+        """79% AE on High Performance C4.T5 must continue into Elite S0.T1.
+
+        Sparse unlocks leave CURRENT DEVELOPMENT LEVEL on Entry. Continue after
+        the HP final still has to open the next band so the level-up video can
+        play and Elite starts.
+        """
+        users = {
+            "Nino": {
+                "name": "Nino",
+                "role": "player",
+                "progress": simust_progress.default_progress(),
+            }
+        }
+        users["Nino"]["progress"]["unlocked_levels"] = [
+            "L00-Foundation",
+            "L01-Entry/S0.T1",
+            "L03-HighPerformance/S3.T5",
+            "L04-Elite/S0.T1",
+        ]
+        users["Nino"]["progress"]["unlocked_playlists"] = ["SF-30N"]
+        users["Nino"]["progress"]["current_level"] = "L01-Entry/S0.T1"
+        fields_payload = {
+            "score_field": "A",
+            "admin_test": True,
+            "level": "L03-HighPerformance/S3.T5",
+            "fields": {
+                "A": {
+                    "player_id": "Nino",
+                    "level": "L03-HighPerformance/S3.T5",
+                    "subdirectory": "A-T5",
+                    "directory": "C:/tmp/L03-HighPerformance/A-T5",
+                },
+                "B": {"player_id": "", "level": ""},
+            },
+        }
+        metrics = {
+            "A": {
+                "aac": 100.0,
+                "avg_ae": 79.1,
+                "correct": 60,
+                "late": 0,
+                "wrong": 0,
+                "miss": 0,
+            }
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            pf = os.path.join(tmp, "players_fields.json")
+            with open(pf, "w", encoding="utf-8") as handle:
+                import json
+
+                json.dump(fields_payload, handle)
+            with patch("app.SIMUST_PLAYER_DIRECTORY", tmp), patch(
+                "app.PLAYER_REPORTS_DIR", tmp
+            ), patch("app.load_users", return_value=users), patch(
+                "app.save_users"
+            ), patch("app._booking_seconds_left", return_value=0), patch(
+                "app.simust_push.push_session_async"
+            ), patch("app._realtime_session_active", True):
+                write_simulation_fields({"A": False, "B": False})
+                write_simulator_score_mode(1)
+                info = apply_final_results_progress(
+                    metrics, score_field="A", save_reports=False
+                )
+            with open(pf, "r", encoding="utf-8") as handle:
+                stamped = json.load(handle)
+        self.assertTrue(info.get("passed"))
+        self.assertTrue(info.get("continue_play"))
+        self.assertEqual(info.get("level"), "L04-Elite/S0.T1")
+        self.assertIn(
+            "L04-Elite/S0.T1", users["Nino"]["progress"]["unlocked_levels"]
+        )
+        self.assertEqual(
+            (stamped.get("fields") or {}).get("A", {}).get("level"),
+            "L04-Elite/S0.T1",
+        )
 
     def test_final_unlocks_even_if_admin_test_skipped_can_play(self):
         users = {

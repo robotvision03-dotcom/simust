@@ -22,7 +22,119 @@ class FinishBallsTests(unittest.TestCase):
         self.assertTrue(rows[0]["advance_on_goal"])
         self.assertTrue(rows[0]["skip_gap"])
         self.assertTrue(rows[0]["finish_balls"])
+        self.assertEqual(rows[0]["gap_ms"], 0)
         self.assertEqual(rows[0]["efficiency_max_sec"], 30.0)
+
+    def test_realtime_play_shows_content_without_a_gap(self):
+        step = {
+            "kind": "labeled_action",
+            "label": "finish",
+            "test_num": 1,
+            "action_in_set": 1,
+            "actions_in_set": 10,
+            "on_ms": 3000,
+            "finish_balls": True,
+            "skip_gap": True,
+            "advance_on_goal": True,
+            "budget_ms": 30000,
+            "screen_images": {"A1": "pass"},
+            "field_screens": {"A": ["A1"]},
+        }
+        started = []
+
+        class Window(player.SmartPlayerWindow):
+            def _apply_label_phase(self):
+                started.append(self._label_phase)
+
+        window = Window.__new__(Window)
+        window.video_files = [step]
+        window.current_video_index = 0
+        window.operator_paused = False
+        window.image_based = True
+        window._label_mode = True
+        window.image_canvas = None
+        window.play_delay_timer = None
+        window.check_timer = type("T", (), {"start": lambda self: None})()
+        window.completion_label = type("L", (), {"hide": lambda self: None})()
+        window.progress_label = type("L", (), {"hide": lambda self: None})()
+        window.playlist_finished = False
+        window.waiting_for_results = False
+        window.total_videos = 1
+        window._update_status_file = lambda *a, **k: None
+        window.video_start_time = 0
+        window._start_playback()
+        self.assertEqual(window._label_phase, "action")
+        self.assertEqual(started, ["action"])
+        window._label_phase = "gap"
+        window._active_fields = lambda: ["A"]
+        window.display_phase = "action"
+        window._action_phase = "label"
+        window.operator_paused = False
+        # If a gap phase is requested, finish-balls still paints the action.
+        try:
+            player.SmartPlayerWindow._apply_label_phase(window)
+        except Exception:
+            # Canvas and images are absent in this unit check; the phase must
+            # already have left the gap before painting.
+            pass
+        self.assertEqual(window._label_phase, "action")
+
+    def test_correct_finish_keeps_the_screen_until_the_next_action(self):
+        clears = []
+        loaded = []
+
+        class Canvas:
+            def clear(self):
+                clears.append(1)
+
+            def show(self):
+                return None
+
+            def raise_(self):
+                return None
+
+        window = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
+        window.display_phase = "action"
+        window._action_phase = "label"
+        window.operator_paused = False
+        window.video_files = [
+            {
+                "kind": "labeled_action",
+                "test_num": 1,
+                "action_in_set": 1,
+                "finish_balls": True,
+                "skip_gap": True,
+                "field_screens": {"A": ["A1"]},
+            },
+            {
+                "kind": "labeled_action",
+                "test_num": 1,
+                "action_in_set": 2,
+                "finish_balls": True,
+                "skip_gap": True,
+                "field_screens": {"A": ["A2"]},
+            },
+        ]
+        window.current_video_index = 0
+        window._goal_arrived = True
+        window._pass_shown_at = None
+        window._pass_on_ms = 0
+        window._flash_seq = 0
+        window._action_cue_wall = 0.0
+        window.image_canvas = Canvas()
+        window._label_mode = True
+        window._stop_goal_advance_poll = lambda: None
+        window._stop_action_timer = lambda: None
+        window._cancel_next_screen_hint = lambda *a, **k: None
+        window._clear_held_results = lambda: None
+        window.check_timer = type("T", (), {"stop": lambda self: None})()
+        window._hide_waiting_overlay = lambda: None
+        window._load_video = lambda index: loaded.append(index)
+        window.video_end_called = False
+        window.waiting_for_results = False
+        window._finish_label_action()
+        self.assertEqual(clears, [])
+        self.assertEqual(loaded, [1])
 
     def test_opening_card_shows_the_total_clock(self):
         text = player._level_card_text(
@@ -127,25 +239,49 @@ class FinishBallsTests(unittest.TestCase):
             {"result": "Correct", "finish_balls": True, "balls_budget_sec": 30, "balls_clock_sec": 10},
             {"result": "Late", "finish_balls": True, "balls_budget_sec": 30},
         ])
-        self.assertEqual(score["aac"], 100.0)
+        self.assertEqual(score["aac"], 50.0)
+
+    def test_calibrated_ae_anchors(self):
+        from app import calibrated_action_ae
+        best = calibrated_action_ae(
+            {"action": "GOAL", "result": "Correct"},
+            time_used_percent=30.0,
+            travel_m=5.0,
+            action_count=10,
+        )
+        worst = calibrated_action_ae(
+            {"action": "PRESS", "result": "Wrong"},
+            time_used_percent=100.0,
+            travel_m=20.0,
+            action_count=10,
+        )
+        self.assertAlmostEqual(best, 100.0)
+        self.assertAlmostEqual(worst, 40.0 * (30.0 / 90.0))
 
     def test_efficiency_uses_aet_in_the_action_formula(self):
-        # Correct pass, player still, AET 50 → 0.40×70 + 0.30×100 + 0.20×50 = 68
-        correct = {"action": "PASS", "result": "Correct", "movement": 0}
-        self.assertAlmostEqual(finish_balls_action_ae(correct, 50), 68.0)
-        # Same pass marked wrong, AET 0 → 0.40×70 − 25 = 3
-        wrong = {"action": "PASS", "result": "Wrong", "movement": 0}
-        self.assertAlmostEqual(finish_balls_action_ae(wrong, 0), 3.0)
-        # A missed ball uses the whole clock, so both actions share AET 0.
+        # PASS, Correct, 50% of the clock used, no travel.
+        # Time used 50 → time score (50/70)*100. Movement 0 m is inside the best band.
+        correct = {"action": "PASS", "result": "Correct", "actions_in_set": 10}
+        time_score = (50.0 / 70.0) * 100.0
+        expected = 0.40 * (70.0 / 90.0 * 100.0) + 0.30 * 100.0 + 0.20 * time_score + 0.10 * 100.0
+        self.assertAlmostEqual(finish_balls_action_ae(correct, 50), expected)
+        # Wrong uses accuracy 0. Full clock, best travel.
+        wrong = {"action": "PASS", "result": "Wrong", "actions_in_set": 10}
+        wrong_expected = 0.40 * (70.0 / 90.0 * 100.0) + 0.10 * 100.0
+        self.assertAlmostEqual(finish_balls_action_ae(wrong, 0), wrong_expected)
         rows = [
-            {"action": "PASS", "result": "Correct", "movement": 0, "finish_balls": True,
-             "balls_budget_sec": 30, "balls_clock_sec": 10},
-            {"action": "PASS", "result": "Wrong", "movement": 40, "finish_balls": True,
-             "balls_budget_sec": 30, "balls_clock_sec": 30},
+            {"action": "PASS", "result": "Correct", "finish_balls": True,
+             "balls_budget_sec": 30, "balls_clock_sec": 10, "actions_in_set": 2},
+            {"action": "PASS", "result": "Wrong", "finish_balls": True,
+             "balls_budget_sec": 30, "balls_clock_sec": 30, "actions_in_set": 2},
         ]
         clock = finish_balls_clock(rows)
         self.assertEqual(clock["aet_percent"], 0.0)
-        self.assertAlmostEqual(finish_balls_efficiency(rows, clock["aet_percent"]), 32.5)
+        self.assertAlmostEqual(
+            finish_balls_efficiency(rows, clock["aet_percent"]),
+            (finish_balls_action_ae(rows[0], 0.0, travel_m=0.0, action_count=2)
+             + finish_balls_action_ae(rows[1], 0.0, travel_m=0.0, action_count=2)) / 2.0,
+        )
 
     def test_real_mode_timeout_leftovers_burn_budget_and_formula_ae(self):
         """Real S3: unplayed T1a* Wrongs count — used=budget, AE from formula (not ~88)."""
@@ -163,8 +299,8 @@ class FinishBallsTests(unittest.TestCase):
         self.assertEqual(clock["aet_percent"], 0.0)
         self.assertAlmostEqual(clock["aac"], 100.0 / 3.0)
         ae = finish_balls_efficiency(rows, clock["aet_percent"], mode=1)
-        # Must not stick at Mode-2-like ~88
-        self.assertLess(ae, 50.0)
+        self.assertAlmostEqual(ae, finish_balls_efficiency(rows, clock["aet_percent"], mode=2))
+        self.assertLess(ae, 70.0)
 
     def test_mode2_timeout_fillers_excluded_from_aet(self):
         rows = [
@@ -179,8 +315,10 @@ class FinishBallsTests(unittest.TestCase):
              "balls_budget_sec": 60, "balls_clock_sec": 60, "ae": 3.0},
         ]
         clock = finish_balls_clock(rows, mode=2)
-        self.assertEqual(clock["aet"], 24.0)
-        self.assertAlmostEqual(clock["aet_percent"], (1.0 - 24.0 / 60.0) * 100.0)
+        real_clock = finish_balls_clock(rows, mode=1)
+        self.assertEqual(clock["aet"], real_clock["aet"])
+        self.assertEqual(clock["aet"], 60.0)
+        self.assertEqual(clock["aac"], real_clock["aac"])
 
     def test_ten_of_twelve_never_reports_full_accuracy(self):
         """World Class / Elite: 10 Correct of 12 must not show 100% AAC."""
@@ -244,6 +382,51 @@ class FinishBallsTests(unittest.TestCase):
         overlaid = _overlay_shared_score_metrics(alone, merged)
         self.assertAlmostEqual(overlaid["aac"], (10 / 12) * 100.0)
         self.assertLess(overlaid["aac"], 100.0)
+
+    def test_missing_last_foundation_ball_looks_like_the_same_thirty_second_board(self):
+        """Wall rings must not score a 10-action test before the 10th row is saved."""
+        from app import field_video_rows_complete, summarize_results_section_metrics
+
+        rows = []
+        for i, clock in enumerate((4.45, 8.55, 9.85, 11.34, 12.49, 13.80, 14.98, 15.82, 17.37), start=1):
+            rows.append({
+                "id": f"S{i}",
+                "action": "PASS",
+                "result": "Correct",
+                "finish_balls": True,
+                "actions_in_set": 10,
+                "balls_budget_sec": 30.0,
+                "balls_clock_sec": clock,
+                "video_index": 1,
+                "total_distance": 0,
+            })
+        self.assertFalse(field_video_rows_complete(rows, 1))
+        early = summarize_results_section_metrics(rows)
+        self.assertEqual(early["correct"], 9)
+        self.assertEqual(early["wrong"], 1)
+        self.assertAlmostEqual(early["aac"], 90.0)
+        self.assertAlmostEqual(early["aet"], 30.0)
+        self.assertAlmostEqual(early["avg_ae"], 68.1111111111111)
+
+        rows.append({
+            "id": "S10",
+            "action": "PASS",
+            "result": "Correct",
+            "finish_balls": True,
+            "actions_in_set": 10,
+            "balls_budget_sec": 30.0,
+            "balls_clock_sec": 18.76,
+            "video_index": 1,
+            "total_distance": 0,
+        })
+        self.assertTrue(field_video_rows_complete(rows, 1))
+        done = summarize_results_section_metrics(rows)
+        self.assertEqual(done["correct"], 10)
+        self.assertEqual(done["wrong"], 0)
+        self.assertAlmostEqual(done["aac"], 100.0)
+        self.assertAlmostEqual(done["aet"], 18.76)
+        self.assertNotAlmostEqual(done["avg_ae"], early["avg_ae"])
+        self.assertLess(done["aet"], 30.0)
 
 
 if __name__ == "__main__":

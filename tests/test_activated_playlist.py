@@ -20,7 +20,7 @@ class ActivatedPlaylistTests(unittest.TestCase):
 
     def test_set1_test1_passes_lowest_then_clears_it(self):
         playlist = player._build_activated_playlist(1, ["A", "B"])
-        self.assertEqual(len(playlist), 30)
+        self.assertEqual(len(playlist), 50)
         first = playlist[0]
         self.assertEqual(first["test_num"], 1)
         self.assertEqual(first["field_screens"]["A"], ["A1"])
@@ -45,7 +45,7 @@ class ActivatedPlaylistTests(unittest.TestCase):
             sid = step["field_screens"]["A"][0]
             text = step["screen_images"][sid].split(":")[1]
             goals.append(text)
-        self.assertEqual(goals, ["01", "3", "06", "7", "08", "11"])
+        self.assertEqual(goals, ["01", "3", "06", "7", "08", "11", "01", "3", "06", "7"])
 
     def test_test3_keeps_the_same_numbers_when_shuffled(self):
         def reverse(seq):
@@ -89,11 +89,11 @@ class ActivatedPlaylistTests(unittest.TestCase):
             playlist = player._build_high_performance_playlist(1, ["A", "B"])
         finally:
             player.random.sample = original
-        self.assertEqual(len(playlist), 30)
+        self.assertEqual(len(playlist), 50)
         self.assertIn("img:1:", playlist[0]["screen_images"]["A1"])
         self.assertEqual(playlist[0]["screen_images"]["A1"], playlist[0]["screen_images"]["B1"])
         color_1 = playlist[0]["screen_images"]["A1"].rsplit(":", 1)[-1]
-        color_2 = playlist[6]["screen_images"]["A1"].rsplit(":", 1)[-1]
+        color_2 = playlist[10]["screen_images"]["A1"].rsplit(":", 1)[-1]
         self.assertNotEqual(color_1, color_2)
         colors = {step["screen_images"][next(iter(step["screen_images"]))].rsplit(":", 1)[-1]
                   for step in playlist if step["action_in_set"] == 1}

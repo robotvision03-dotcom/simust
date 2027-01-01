@@ -966,7 +966,7 @@
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.2/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="/static/i18n.js?v=20260916a"></script>
-    <script src="/static/coach_guide.js?v=20261222b"></script>
+    <script src="/static/coach_guide.js?v=20270101b"></script>
 
     <script>
         // Replace all optional chaining (?.) with safe checks to avoid syntax errors
@@ -1301,7 +1301,7 @@
             var pooled = totalCorrect + totalLate + totalWrong + totalMiss;
             return {
                 ae: aeWeight ? aeWeighted / aeWeight : 0,
-                acc: pooled ? ((totalCorrect + totalLate) / pooled * 100) : 0
+                acc: pooled ? (totalCorrect / pooled * 100) : 0
             };
         };
 
@@ -1635,33 +1635,26 @@
             return null;
         };
 
-        // Subdirectories for Foundation — SF paid unlock chain + extras (omid, …)
+        // Subdirectories for Foundation — SF unlock chain only.
         // /get-levels refreshes this from folders on the lab disk.
         var LEVEL_SUBDIRS = {
             'L00-Foundation': [
-                'SF-30N', 'SF-60N', 'SF-110N', 'SF-180N',
-                'digit', 'rotation', 'rabbit', 'omid', 'omid_2'
+                'SF-30N', 'SF-60N', 'SF-110N', 'SF-180N'
             ]
         };
         var FOUNDATION_PLAYLISTS = ['SF-30N', 'SF-60N', 'SF-110N', 'SF-180N'];
-        var FOUNDATION_EXTRA_PLAYLISTS = ['digit', 'rotation', 'rabbit', 'omid', 'omid_2'];
+        var FOUNDATION_EXTRA_PLAYLISTS = [];
         var applyFoundationSubdirs = function(subdirs, extras) {
             if (Array.isArray(subdirs) && subdirs.length) {
-                LEVEL_SUBDIRS['L00-Foundation'] = subdirs.slice();
                 FOUNDATION_PLAYLISTS = subdirs.filter(function(name) {
                     return String(name || '').indexOf('SF-') === 0;
                 });
                 if (!FOUNDATION_PLAYLISTS.length) {
                     FOUNDATION_PLAYLISTS = ['SF-30N', 'SF-60N', 'SF-110N', 'SF-180N'];
                 }
+                LEVEL_SUBDIRS['L00-Foundation'] = FOUNDATION_PLAYLISTS.slice();
             }
-            if (Array.isArray(extras)) {
-                FOUNDATION_EXTRA_PLAYLISTS = extras.slice();
-            } else if (Array.isArray(subdirs) && subdirs.length) {
-                FOUNDATION_EXTRA_PLAYLISTS = subdirs.filter(function(name) {
-                    return FOUNDATION_PLAYLISTS.indexOf(name) === -1;
-                });
-            }
+            FOUNDATION_EXTRA_PLAYLISTS = [];
         };
         var LEVEL_MAIN_BUTTONS = [
             { id: 'L00-Foundation', label: 'Foundation', bg: '#7dffa8', fg: '#0c1c12' },
@@ -3130,7 +3123,9 @@
             var totalDistance = stats.total_distance || 0;
             var avgAe = stats.avg_ae || 0;
 
-            var aac = total > 0 ? ((correct + late) / total * 100) : 0;
+            var aac = (stats.aac !== undefined && stats.aac !== null && stats.aac !== '')
+                ? Number(stats.aac)
+                : (total > 0 ? (correct / total * 100) : 0);
 
             // Prefer backend ET ring; else compute 1-(avg goal/avg session) from non-Wrong actions
             if (aetPercent === undefined || aetPercent === null) {
@@ -3251,7 +3246,7 @@
                         React.createElement('div', { className: "label" }, "Action Accuracy"),
                         React.createElement('div', { className: "value text-green-400" }, aac.toFixed(0) +
                             "%"),
-                        React.createElement('div', { className: "sub" }, "(Correct+Late)/Total"),
+                        React.createElement('div', { className: "sub" }, "Correct/Total"),
                         React.createElement(MetricRingChart, { value: aac, color: '#2ecc71', label: '', sub: '' })
                     ),
                     React.createElement('div', { className: "metric-ring" },
@@ -3275,15 +3270,11 @@
                     ),
                     React.createElement('div', { className: "panel p-3 text-center" },
                         React.createElement('div', { className: "text-gray-400 text-xs uppercase" },
-                            "Correct / Late / Wrong / Miss"),
+                            "Correct / Wrong"),
                         React.createElement('div', { className: "text-lg font-bold" },
                             React.createElement('span', { className: "text-green-400" }, correct),
                             ' / ',
-                            React.createElement('span', { className: "text-yellow-400" }, late),
-                            ' / ',
-                            React.createElement('span', { className: "text-red-400" }, wrong),
-                            ' / ',
-                            React.createElement('span', { className: "text-blue-400" }, miss)
+                            React.createElement('span', { className: "text-red-400" }, wrong + late + miss)
                         )
                     ),
                     React.createElement('div', { className: "panel p-3 text-center" },
@@ -7660,7 +7651,9 @@
                 if (total === 0) return;
                 var correct = stats.correct || 0;
                 var late = stats.late || 0;
-                var acc = ((correct + late) / total) * 100;
+                var acc = (stats.aac !== undefined && stats.aac !== null && stats.aac !== '')
+                    ? Number(stats.aac)
+                    : ((correct / total) * 100);
                 var ae = stats.avg_ae || 0;
                 var isFoundation = currentLevelId.toLowerCase().indexOf('foundation') !== -1 || currentLevelId === 'L00-Foundation';
                 var thresholdAE = isFoundation ? 65 : 70;
@@ -9747,9 +9740,24 @@
                     var locked = (playLockedFieldLevelsRef.current && playLockedFieldLevelsRef.current[fid]) || {};
                     var lockLvl = String(locked.level || "").trim();
                     var lockSub = String(locked.subdirectory || "").trim();
-                    // Play click stamp wins for the whole live session, even if
-                    // status later reports CURRENT DEVELOPMENT LEVEL (World Class C2.T1).
+                    var bandRank = function(levelId) {
+                        var text = String(levelId || "");
+                        var bands = ["L00-Foundation", "L01-Entry", "L02-Activated", "L03-HighPerformance", "L04-Elite", "L05-WorldClass"];
+                        for (var i = 0; i < bands.length; i++) {
+                            if (text.indexOf(bands[i]) === 0) return i;
+                        }
+                        return -1;
+                    };
+                    // Play click stamp wins while the same set is live. After
+                    // finals continue / band level-up, follow the new Play stamp.
                     if ((run[fid] || busy) && lockLvl) {
+                        if (lvl && lvl !== lockLvl && bandRank(lvl) >= bandRank(lockLvl) && bandRank(lvl) >= 0) {
+                            next[fid] = { level: lvl, subdirectory: sub };
+                            var advanced = Object.assign({}, playLockedFieldLevelsRef.current || {});
+                            advanced[fid] = { level: lvl, subdirectory: sub };
+                            playLockedFieldLevelsRef.current = advanced;
+                            return;
+                        }
                         next[fid] = { level: lockLvl, subdirectory: lockSub };
                         return;
                     }

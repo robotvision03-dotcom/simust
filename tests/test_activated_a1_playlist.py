@@ -54,19 +54,19 @@ class ActivatedA1PlaylistTests(unittest.TestCase):
         text = player._level_card_text(
             "L02-Activated/S1.T1",
             "",
-            {"test_num": 2, "on_ms": 3000, "actions_in_set": 6, "budget_ms": 18000, "finish_balls": True},
+            {"test_num": 2, "on_ms": 3000, "actions_in_set": 10, "budget_ms": 30000, "finish_balls": True},
             [],
         )
-        self.assertEqual(text.split("\n"), ["Numbers", "C1.T1", "6 Actions"])
+        self.assertEqual(text.split("\n"), ["Numbers", "C1.T1", "10 Actions"])
         self.assertNotIn("Activated", text)
         self.assertNotIn("18.00", text)
         a1 = player._level_card_text(
             "L02-Activated/S2.T2",
             "",
-            {"test_num": 5, "on_ms": 2700, "actions_in_set": 6},
+            {"test_num": 5, "on_ms": 2700, "actions_in_set": 10},
             [],
         )
-        self.assertEqual(a1.split("\n"), ["Divergent", "C2.T2", "6 Actions"])
+        self.assertEqual(a1.split("\n"), ["Divergent", "C2.T2", "10 Actions"])
 
     def test_opening_logos_exist_for_all_bands(self):
         expected = {
@@ -95,7 +95,7 @@ class ActivatedA1PlaylistTests(unittest.TestCase):
 
         player.random.randint = randint
         playlist = player._build_activated_a1_playlist(1, ["A", "B"])
-        self.assertEqual(len(playlist), 30)
+        self.assertEqual(len(playlist), 50)
         first = playlist[0]
         self.assertEqual(first["on_ms"], player._entry_series_timing_ms(1)[0])
         self.assertAlmostEqual(first["on_ms"] / 1000.0, 3.0, delta=0.05)

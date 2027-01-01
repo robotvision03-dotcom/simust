@@ -132,14 +132,16 @@ class ElitePlaylistTests(unittest.TestCase):
             self.assertEqual(fg, str(tuple(digit)))
             self.assertEqual(bg, str(tuple(background)))
 
-    def test_timing_starts_at_4_5_and_gap_stays_half_a_second(self):
+    def test_timing_starts_at_4_5_and_finish_balls_has_no_gap(self):
         first = player._build_elite_playlist(1, "elite")
         second = player._build_elite_playlist(2, "elite")
         fifth = player._build_elite_playlist(5, "world-class")
         self.assertEqual(first[0]["on_ms"], 4500)
-        self.assertEqual(first[0]["gap_ms"], 500)
-        self.assertEqual(second[0]["gap_ms"], 500)
-        self.assertEqual(fifth[0]["gap_ms"], 500)
+        self.assertEqual(first[0]["gap_ms"], 0)
+        self.assertEqual(second[0]["gap_ms"], 0)
+        self.assertEqual(fifth[0]["gap_ms"], 0)
+        self.assertTrue(first[0]["skip_gap"])
+        self.assertTrue(first[0]["finish_balls"])
         self.assertLess(second[0]["on_ms"], first[0]["on_ms"])
         self.assertAlmostEqual(second[0]["on_ms"] / first[0]["on_ms"], 0.9, delta=0.02)
         self.assertGreaterEqual(fifth[0]["on_ms"], 2500)
@@ -165,7 +167,7 @@ class ElitePlaylistTests(unittest.TestCase):
         self.assertEqual(window._phase_active, ["A", "B"])
         self.assertEqual(len(playlist[0]["screen_images"]), 12)
         self.assertEqual(playlist[0]["on_ms"], 4050)
-        self.assertEqual(playlist[0]["gap_ms"], 500)
+        self.assertEqual(playlist[0]["gap_ms"], 0)
         window._active_fields = lambda: ["A", "B"]
         window._phase_field_levels = {
             "A": "L05-WorldClass/S1.T2",
@@ -175,7 +177,7 @@ class ElitePlaylistTests(unittest.TestCase):
         self.assertEqual(len(playlist), 60)
         self.assertTrue(window._label_mode)
         self.assertEqual(playlist[0]["on_ms"], 4050)
-        self.assertEqual(playlist[0]["gap_ms"], 500)
+        self.assertEqual(playlist[0]["gap_ms"], 0)
 
     def test_world_class_changes_colors_every_action(self):
         playlist = player._build_elite_playlist(1, "world-class")
@@ -218,8 +220,9 @@ class ElitePlaylistTests(unittest.TestCase):
                 step["field_screens"][next(iter(step["field_screens"]))][0]
             )
         for line in by_test.values():
-            self.assertEqual(len(line), 12)
+            self.assertEqual(len(line), 15)
             self.assertEqual(set(line), set(player._elite_screen_ids()))
+            self.assertEqual(set(line[:12]), set(player._elite_screen_ids()))
 
 
 if __name__ == "__main__":

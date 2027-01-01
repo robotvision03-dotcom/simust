@@ -225,6 +225,46 @@ class LevelUpVideoTests(unittest.TestCase):
         self.assertEqual(hit[1], "L03-HighPerformance")
         self.assertEqual(os.path.basename(hit[2]), "activated_to_high_performance.mp4")
 
+    def test_hp_c4t5_pass_plays_elite_level_up_video(self):
+        cls = player.SmartPlayerWindow
+        fake = _fake(
+            _level_up_video_played=False,
+            _foundation_level_up_played=False,
+            _phase_index=0,
+            _run_phases=[
+                {
+                    "subdirectory": "A-T5",
+                    "mode_id": "L03-HighPerformance/S3.T5",
+                    "directory": r"C:\simust\L03-HighPerformance\A-T5",
+                    "label": "L03-HighPerformance/S3.T5",
+                    "field_levels": {"A": "L03-HighPerformance/S3.T5"},
+                }
+            ],
+            _after_final={
+                "passed": True,
+                "level": "L04-Elite/S0.T1",
+                "subdirectory": "",
+                "directory": r"C:\simust\L04-Elite\A-T1",
+            },
+            mode_id="L03-HighPerformance/S3.T5",
+            video_directory=r"C:\simust\L03-HighPerformance\A-T5",
+            _phase_subdirectory="A-T5",
+            _phase_field_levels={"A": "L03-HighPerformance/S3.T5"},
+            _field_opening_playlists={},
+        )
+        fake._phase_context_bits = types.MethodType(cls._phase_context_bits, fake)
+        fake._phase_main_band = types.MethodType(cls._phase_main_band, fake)
+        fake._continue_main_band = types.MethodType(cls._continue_main_band, fake)
+        fake._phase_was_foundation_sf180 = types.MethodType(
+            cls._phase_was_foundation_sf180, fake
+        )
+        fake._level_up_transition = types.MethodType(cls._level_up_transition, fake)
+        hit = fake._level_up_transition(dict(fake._after_final))
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit[0], "L03-HighPerformance")
+        self.assertEqual(hit[1], "L04-Elite")
+        self.assertEqual(os.path.basename(hit[2]), "high_Performance_to_elite.mp4")
+
     def test_admin_manual_play_continues_without_booking(self):
         """Admin password play (no reservation) must still continue after finals."""
         cls = player.SmartPlayerWindow

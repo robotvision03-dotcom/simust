@@ -304,6 +304,54 @@ class EliteDualContinueTests(unittest.TestCase):
             self.assertTrue(merged.get("continue_play"))
             self.assertGreater(float(merged.get("seconds_left") or 0), 30)
 
+    def test_live_continue_keeps_elite_folder_when_slot_still_high_performance(self):
+        """Pass on HP C4.T5 must not inherit A-T5 when continue opens Elite."""
+        cam = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "players_fields.json")
+            level_txt = os.path.join(tmp, "current_level.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "score_field": "A",
+                        "admin_test": True,
+                        "level": "L03-HighPerformance/S3.T5",
+                        "fields": {
+                            "A": {
+                                "player_id": "Nino",
+                                "level": "L03-HighPerformance/S3.T5",
+                                "directory": "C:/tmp/L03-HighPerformance/A-T5",
+                                "subdirectory": "A-T5",
+                            }
+                        },
+                    },
+                    handle,
+                )
+            with open(level_txt, "w", encoding="utf-8") as handle:
+                handle.write("L03-HighPerformance/S3.T5")
+            with patch.object(player, "PLAYERS_FIELDS_FILE", path), patch.object(
+                player, "CURRENT_LEVEL_FILE", level_txt
+            ), patch.object(
+                player, "_read_players_fields_payload",
+                side_effect=lambda: json.load(open(path, encoding="utf-8")),
+            ), patch.object(
+                cam, "_booking_seconds_left_for_field", return_value=None
+            ):
+                merged = cam._live_continue_info(
+                    {
+                        "passed": True,
+                        "continue_play": True,
+                        "admin_test": True,
+                        "level": "L04-Elite/S0.T1",
+                        "subdirectory": "",
+                        "directory": "C:/tmp/L04-Elite/A-T1",
+                        "score_field": "A",
+                    }
+                )
+            self.assertEqual(merged.get("level"), "L04-Elite/S0.T1")
+            self.assertTrue(str(merged.get("directory") or "").endswith("A-T1"))
+            self.assertNotEqual(str(merged.get("subdirectory") or "").upper(), "A-T5")
+
 
 if __name__ == "__main__":
     unittest.main()
