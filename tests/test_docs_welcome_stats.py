@@ -35,8 +35,10 @@ class DocsWelcomeStatsTests(unittest.TestCase):
         self.assertIn("Per-video board", guide)
         self.assertIn("Final board", guide)
         self.assertIn("Every action the same type, for example all PASS or all GOAL", guide)
-        self.assertIn("The execution clock starts when the answer screens appear.", guide)
+        self.assertIn("The execution clock starts when the answer screens appear and records the clock when the ball reaches the goal.", guide)
         self.assertIn("the final board averages those boards", guide)
+        self.assertIn("Level computing scenarios", guide)
+        self.assertIn("Used time is the answer clock at each goal.", guide)
 
     def test_docs_use_content_labels_not_series_s(self):
         with open(os.path.join(ROOT, "static", "coach_guide.js"), encoding="utf-8") as fh:

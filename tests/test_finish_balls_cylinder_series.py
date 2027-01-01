@@ -257,6 +257,13 @@ class ImageCueStaleWindowTests(unittest.TestCase):
         self.assertAlmostEqual(hit_a.get("budget_total_sec"), 120.0)
         self.assertAlmostEqual(hit_b.get("budget_total_sec"), 120.0)
 
+    def test_sum_goal_clock_is_answer_elapsed_plus_goal_time(self):
+        """Reference display stays out. The stamp is the answer clock at the goal."""
+        # 12 answers, last answer screen at 7.89 s, goal 0.60 s later.
+        clock = rt.finish_balls_answer_clock_sec(7.89, 0.60)
+        self.assertAlmostEqual(clock, 8.49)
+        self.assertLess(clock, 9.45)
+
     def test_plain_cue_still_expires_at_five_seconds(self):
         cue = {
             "active": True,

@@ -1150,7 +1150,7 @@
           type: "table",
           headers: ["Screen", "Ring", "What it shows"],
           rows: [
-            ["A1 / B1", "Execution time", "Used time / test clock, for example 9.00s / 30.00s"],
+            ["A1 / B1", "Execution time", "Answer time at the last Correct goal / test clock, for example 8.50s / 120.00s"],
             ["A2 / B2", "Accuracy (ACC)", "Correct finishes divided by the actions in the test"],
             ["A3 / B3", "Action Preference", "Right / Left share on dual-goal Players actions. Other Components show the band logo."],
             ["A4 / B4", "First Action Preference", "Side of the first Correct dual-goal finish. Other Components show the band logo."],
@@ -1195,7 +1195,7 @@
         {
           type: "p",
           text:
-            "On Sum tests, the reference number is shown first. That display, and the short blank after it, stay outside the answer clock. The execution clock starts when the answer screens appear. Each goal finish records that answer time.",
+            "On Sum tests, the reference number is shown first. That display, and the short blank after it, stay outside the answer clock. The execution clock starts when the answer screens appear and records the clock when the ball reaches the goal. Used time is that goal clock. The reference seconds and the camera delay stay outside it.",
         },
         {
           type: "table",
@@ -1349,6 +1349,34 @@
           kind: "tip",
           html:
             "<strong>Example final.</strong> Per-video AE values 62, 70, 80, 75, and 68 average to 71. Foundation unlocks the next set at final AE 65% or higher. Entry through World Class unlock at final AE 70% or higher. Unlock uses final AE only.",
+        },
+        {
+          type: "h2",
+          text: "Level computing scenarios",
+        },
+        {
+          type: "p",
+          text:
+            "Level-up uses the final AE of the set. These scenarios show how the same rules change the board.",
+        },
+        {
+          type: "table",
+          headers: ["Scenario", "What the board uses", "Level result"],
+          rows: [
+            ["All actions the same type, for example Elite Sum all PASS", "Priority 10. ACC, answer time, and metres still count.", "Measured AE is lower than a mixed test. Unlock still needs final AE 70%, or 65% on Foundation."],
+            ["Mixed types, for example GOAL and PASS in one test", "GOAL 90 and PASS 70. Priority changes the AE.", "A strong mixed board can sit above the unlock line."],
+            ["Elite Sum answers after a 3 s reference", "Used time is the answer clock at each goal. The 3 s reference is left out.", "A 12-goal test can finish near 8 s of answers on a 120 s clock. Time score stays 100 because less than 30% of the clock was used."],
+            ["Any Wrong, or the clock ends with actions left", "Used time becomes the full test clock. Unfinished actions are Wrong.", "ACC falls and the time score becomes 0."],
+            ["Simulator Mode 2, all PASS, measured AE about 54%", "The measured board is kept, then AE is raised to 76% on the simulated half.", "76% is above the 70% unlock line, so the set can level up."],
+            ["Real play or Mode 1", "Measured AE. Mode 1 only replaces movement with 10–15 m when there is a Correct finish.", "Unlock uses that measured final AE."],
+            ["Elite or World Class, player selected on Field A", "The final and the level-up use Field A. Field B still shows its own lane.", "Only the selected player’s score field opens the next set."],
+          ],
+        },
+        {
+          type: "callout",
+          kind: "",
+          html:
+            "<strong>Why AE can drop a little.</strong> An all-PASS Mode 2 board used to measure about 81% while PASS priority was 70. With priority 10 the measured AE is about 54%. Mode 2 then shows 76%, which is a small drop from 81% and still above the unlock line.",
         },
         {
           type: "h2",

@@ -11854,6 +11854,14 @@ def _build_create_video_results_sync(data, directory, video_index, spawn_display
                 section = clear_ap_fac_metrics(section)
             # Shared ACC/AET stay on both halves. AE uses this field's metres.
             section = apply_calibrated_section_ae(section, combined_rows or video_results)
+            # Recalibrated AE can fall to about 54% on an all-PASS test. Mode 2
+            # still has to stay above 75% on each simulated half.
+            section = apply_mode2_ae_floor(
+                section,
+                combined_rows or video_results,
+                field_id=fid,
+                session_folder=fdir,
+            )
         save_section_metrics_entry(fdir, video_index, section)
         panels[fid] = build_results_ring_panel(section, field=fid, level_id=level_hint)
         if primary_rows is None or fid == primary_fid:

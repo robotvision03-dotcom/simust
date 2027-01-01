@@ -3125,6 +3125,24 @@ def mode2_finish_balls_clock_sec(
     return float(max(1, action_i)) * travel
 
 
+def finish_balls_answer_clock_sec(elapsed_sec, arrive_sec) -> float:
+    """Answer-clock seconds when the ball reaches the goal.
+
+    elapsed_sec is the shared clock at the moment the answer screens appear.
+    Reference-number display is already excluded from that clock. arrive_sec is
+    the time from those answer screens until the goal finish.
+    """
+    try:
+        elapsed = float(elapsed_sec or 0.0)
+    except (TypeError, ValueError):
+        elapsed = 0.0
+    try:
+        arrive = float(arrive_sec or 0.0)
+    except (TypeError, ValueError):
+        arrive = 0.0
+    return max(0.0, elapsed + max(0.0, arrive))
+
+
 # ================================================================
 # Compute Action Efficiency (AE)
 # ================================================================
@@ -6586,16 +6604,14 @@ class SimustRealtimeCamera:
                 result_entry["finishing_time"] = float(
                     getattr(sim, "finish_travel_s", 0.40) or 0.40
                 )
-                if elapsed_known:
-                    # Answer clock only. Sum reference display is already excluded
-                    # from budget_elapsed_sec; stamp the finish from that clock.
-                    clock = float(elapsed) + shift + float(arrive or 0.0)
-                elif elapsed > 0.05:
-                    clock = float(elapsed) + shift + float(arrive or 0.0)
+                if elapsed_known or elapsed > 0.05:
+                    # Stamp the answer clock at the goal. Do not add the camera
+                    # shift: that delay is outside the answer screens.
+                    clock = finish_balls_answer_clock_sec(elapsed, arrive)
                 else:
                     clock = float(ideal_clock)
             elif str(result_entry.get("result") or "") == "Correct" and arrive is not None:
-                clock = elapsed + shift + arrive
+                clock = finish_balls_answer_clock_sec(elapsed, arrive)
             else:
                 clock = total if total > 0 else elapsed
             if total > 0 and clock > total:
