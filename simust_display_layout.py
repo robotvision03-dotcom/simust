@@ -35,6 +35,14 @@ COACH_BAND_HEIGHT = CABINET_HEIGHT
 # so pictures stay inside the cabinet the calibrator already checked.
 CONTENT_WIDTH_RATIO = 0.92
 
+# Bottom 10% of each cabinet screen stays unused. Content is scaled into the top 90%.
+SCREEN_BOTTOM_UNUSED = 0.10
+
+
+def usable_screen_height(height: int) -> int:
+    """Pixel height left after the unused bottom band."""
+    return max(1, int(round(int(height) * (1.0 - float(SCREEN_BOTTOM_UNUSED)))))
+
 # Extra nudge after the 254px grid. Negative x moves left. Negative y moves up.
 # Field B uses the same nudge pattern as Field A so Foundation pass images
 # (and other scaled content) render at the same size on both halves.
