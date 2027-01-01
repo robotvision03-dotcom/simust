@@ -49,6 +49,15 @@ else
 fi
 "@
     ssh $VpsHost $remote
+    Write-Host "==> Copying Players Docs media to $VpsHost"
+    $imageDir = Join-Path $Root "static\Players-Images"
+    $videoDir = Join-Path $Root "static\Players-Videos"
+    if (-not (Test-Path $imageDir) -or -not (Test-Path $videoDir)) {
+        throw "Players Docs media folders are missing under static/."
+    }
+    ssh $VpsHost "mkdir -p /opt/simust/static/Players-Images /opt/simust/static/Players-Videos"
+    scp -r "$imageDir\*" "${VpsHost}:/opt/simust/static/Players-Images/"
+    scp -r "$videoDir\*" "${VpsHost}:/opt/simust/static/Players-Videos/"
 }
 
 function Build-Apk($Dir, $Label) {

@@ -1343,6 +1343,84 @@
     return n.id;
   });
 
+  function splitDocSrc(src) {
+    var raw = String(src || "");
+    var hashAt = raw.indexOf("#");
+    if (hashAt < 0) return { url: raw, hash: "" };
+    return { url: raw.slice(0, hashAt), hash: raw.slice(hashAt + 1) };
+  }
+
+  function DocsEmbed(props) {
+    var parts = splitDocSrc(props.src);
+    var htmlState = useState("");
+    var html = htmlState[0];
+    var setHtml = htmlState[1];
+    var failState = useState(false);
+    var failed = failState[0];
+    var setFailed = failState[1];
+    var frameRef = useRef(null);
+
+    useEffect(
+      function () {
+        var cancelled = false;
+        setHtml("");
+        setFailed(false);
+        if (!parts.url) {
+          setFailed(true);
+          return undefined;
+        }
+        fetch(parts.url, { credentials: "same-origin", cache: "no-store" })
+          .then(function (res) {
+            if (!res.ok) throw new Error("doc " + res.status);
+            return res.text();
+          })
+          .then(function (text) {
+            if (!cancelled) setHtml(text);
+          })
+          .catch(function () {
+            if (!cancelled) setFailed(true);
+          });
+        return function () {
+          cancelled = true;
+        };
+      },
+      [parts.url]
+    );
+
+    function scrollToHash() {
+      if (!parts.hash || !frameRef.current) return;
+      try {
+        var doc = frameRef.current.contentDocument;
+        var target = doc && doc.getElementById(parts.hash);
+        if (target) target.scrollIntoView();
+      } catch (e1) {}
+    }
+
+    var frameProps = {
+      ref: frameRef,
+      className: "coach-guide-iframe",
+      title: props.title || "Documentation",
+      loading: "lazy",
+      referrerPolicy: props.referrerPolicy || "no-referrer-when-downgrade",
+      allow: "fullscreen",
+      onLoad: scrollToHash,
+      style: {
+        width: "100%",
+        height: props.height || "78vh",
+        minHeight: "520px",
+        border: "1px solid #334155",
+        borderRadius: "10px",
+        background: "#0f172a",
+      },
+    };
+    // srcDoc keeps the formations page visible even when the public host
+    // sends X-Frame-Options: DENY and a normal iframe is refused.
+    if (html) frameProps.srcDoc = html;
+    else if (failed) frameProps.src = props.src;
+    else frameProps.src = "about:blank";
+    return h("iframe", frameProps);
+  }
+
   function renderBlocks(blocks) {
     return (blocks || []).map(function (b, idx) {
       if (b.type === "p") {
@@ -1409,22 +1487,12 @@
         );
       }
       if (b.type === "iframe") {
-        return h("iframe", {
+        return h(DocsEmbed, {
           key: idx,
-          className: "coach-guide-iframe",
           src: b.src,
           title: b.title || "Documentation",
-          loading: "lazy",
-          referrerPolicy: b.referrerPolicy || "no-referrer-when-downgrade",
-          allow: "fullscreen",
-          style: {
-            width: "100%",
-            height: b.height || "78vh",
-            minHeight: "520px",
-            border: "1px solid #334155",
-            borderRadius: "10px",
-            background: "#0f172a",
-          },
+          height: b.height,
+          referrerPolicy: b.referrerPolicy,
         });
       }
       if (b.type === "table") {

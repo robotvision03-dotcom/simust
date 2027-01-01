@@ -13,8 +13,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Bump both for every Play upload.
-        versionCode = 33
-        versionName = "1.3.29"
+        versionCode = 34
+        versionName = "1.3.30"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 

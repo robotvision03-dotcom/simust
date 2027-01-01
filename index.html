@@ -456,6 +456,44 @@
         .btn-unlock:hover { transform: scale(1.01); box-shadow: 0 0 20px rgba(46,204,113,0.35); }
         .btn-unlock:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; background: #1a2d4a; color: #8fa0b6; }
         .login-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #07111f; display: flex; align-items: center; justify-content: center; z-index: 2000; overflow-y: auto; padding: 28px 16px; }
+        .login-back { position: absolute; top: 20px; inset-inline-start: 24px; background: transparent; border: 1px solid var(--line); color: #dce7f5; border-radius: 6px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
+        .simust-hub, .simust-platform {
+            position: fixed; inset: 0; z-index: 1800;
+            background-color: #f5f8fb;
+            background-image: radial-gradient(circle at 50% 15%, rgba(39, 108, 229, 0.043), rgba(0, 0, 0, 0) 30%);
+            color: #071324;
+            display: flex; align-items: center; justify-content: center;
+            padding: 18px;
+        }
+        .simust-hub-grid {
+            width: min(520px, 92vw);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .simust-hub-tile {
+            aspect-ratio: 1 / 1;
+            border: 1px solid rgba(7, 19, 36, 0.12);
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            font-family: Arial, Helvetica, sans-serif;
+            font-weight: 800;
+            cursor: pointer;
+            padding: 12px;
+            text-align: center;
+        }
+        .simust-hub-tile .hub-name { font-size: clamp(28px, 8vw, 54px); line-height: 1; letter-spacing: -0.04em; }
+        .simust-hub-academy { background: #0b1c34; color: #7ca8f8; }
+        .simust-hub-go { background: #d6b34b; color: #211a05; }
+        .simust-hub-do { background: #87ba7d; color: #0b2412; }
+        .simust-hub-play { background: #e7edf4; color: #071324; cursor: default; }
+        .simust-hub-play .hub-soon { margin-top: 12px; font-size: clamp(12px, 2.6vw, 16px); letter-spacing: 0.06em; }
+        .simust-platform-card { width: min(520px, 92vw); text-align: center; }
+        .simust-platform-card h1 { font-size: 42px; margin-bottom: 10px; }
+        .simust-platform-card p { color: #334155; font-size: 16px; margin-bottom: 22px; }
+        .simust-platform-back { background: #071324; color: #f5f8fb; border: none; border-radius: 6px; padding: 12px 18px; font-weight: 800; cursor: pointer; }
+        html.simust-android .simust-hub, html.simust-android .simust-platform { padding: 12px; }
+        html.simust-android .simust-hub-grid { width: min(420px, 94vw); gap: 8px; }
         .lang-dropdown { position: relative; display: inline-block; }
         .lang-dropdown-toggle { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; background: #07111f; border: 1px solid var(--line); border-radius: 8px; color: var(--gold); cursor: pointer; padding: 0; }
         .lang-dropdown-toggle:hover, .lang-dropdown.open .lang-dropdown-toggle { border-color: var(--gold); background: rgba(214,179,75,0.12); }
@@ -966,7 +1004,7 @@
     <script src="https://cdn.jsdelivr.net/npm/axios@1.6.2/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="/static/i18n.js?v=20260916a"></script>
-    <script src="/static/coach_guide.js?v=20270101b"></script>
+    <script src="/static/coach_guide.js?v=20270101c"></script>
 
     <script>
         // Replace all optional chaining (?.) with safe checks to avoid syntax errors
@@ -2332,6 +2370,42 @@
             );
         };
 
+        var HubScreen = function(props) {
+            var onOpen = props.onOpen || function() {};
+            var tile = function(kind, label, extra) {
+                return React.createElement('button', {
+                    type: 'button',
+                    className: 'simust-hub-tile simust-hub-' + kind,
+                    onClick: function() { if (kind !== 'play') onOpen(kind); }
+                },
+                    React.createElement('span', { className: 'hub-name' }, label),
+                    extra || null
+                );
+            };
+            return React.createElement('div', { className: 'simust-hub' },
+                React.createElement('div', { className: 'simust-hub-grid' },
+                    tile('academy', 'ACADEMY'),
+                    tile('go', 'GO'),
+                    tile('do', 'DO'),
+                    tile('play', 'PLAY', React.createElement('span', { className: 'hub-soon' }, 'COMING SOON'))
+                )
+            );
+        };
+
+        var PlatformScreen = function(props) {
+            return React.createElement('div', { className: 'simust-platform' },
+                React.createElement('div', { className: 'simust-platform-card' },
+                    React.createElement('h1', null, props.title),
+                    React.createElement('p', null, props.note),
+                    React.createElement('button', {
+                        type: 'button',
+                        className: 'simust-platform-back',
+                        onClick: props.onBack
+                    }, 'Back')
+                )
+            );
+        };
+
         var LoginScreen = function(props) {
             var onLogin = props.onLogin;
             var error = props.error || '';
@@ -2352,6 +2426,11 @@
             };
 
             return React.createElement('div', { className: "login-overlay" },
+                props.onBack ? React.createElement('button', {
+                    type: 'button',
+                    className: 'login-back',
+                    onClick: props.onBack
+                }, 'Back') : null,
                 React.createElement(LanguageSwitcher, {
                     lang: props.lang,
                     onLangChange: props.onLangChange,
@@ -5718,6 +5797,9 @@
             var loginErrorState = useState('');
             var loginError = loginErrorState[0];
             var setLoginError = loginErrorState[1];
+            var hubViewState = useState('home');
+            var hubView = hubViewState[0];
+            var setHubView = hubViewState[1];
             var labOnlineState = useState(window.SIMUST_PUBLIC
                 ? (window.SIMUST_APP_CONFIG && window.SIMUST_APP_CONFIG.lab_online === true ? true
                     : window.SIMUST_APP_CONFIG && window.SIMUST_APP_CONFIG.lab_online === false ? false
@@ -6141,6 +6223,7 @@
                 setUsername('');
                 setRole('user');
                 setActiveTab("main");
+                setHubView('home');
                 if (realtimeRunning) {
                     stopPlayback();
                 }
@@ -9465,6 +9548,7 @@
                             } catch (e) {}
                             setLoggedIn(false);
                             setUsername('');
+                            setHubView('academy');
                             setLoginError('Session expired. Sign in again.');
                         }
                     });
@@ -9612,13 +9696,45 @@
             // RENDER
             // =====================================================================
 
+            if (hubView === 'home') {
+                return React.createElement(HubScreen, {
+                    onOpen: function(kind) {
+                        if (kind === 'go') {
+                            var host = '';
+                            try { host = String(location.hostname || ''); } catch (eGo) {}
+                            var launch = (host === '127.0.0.1' || host === 'localhost')
+                                ? '/elders/go'
+                                : 'http://127.0.0.1:8000/elders/go';
+                            window.location.href = launch;
+                            return;
+                        }
+                        setHubView(kind);
+                    }
+                });
+            }
+            if (hubView === 'go') {
+                window.location.href = '/elders/go';
+                return React.createElement(PlatformScreen, {
+                    title: 'GO',
+                    note: 'Opening the Elders project.',
+                    onBack: function() { setHubView('home'); }
+                });
+            }
+            if (hubView === 'do') {
+                return React.createElement(PlatformScreen, {
+                    title: 'DO',
+                    note: 'Fitness platform. This project will open here.',
+                    onBack: function() { setHubView('home'); }
+                });
+            }
             if (!loggedIn) {
                 return React.createElement(LoginScreen, {
                     onLogin: handleLogin,
                     error: loginError,
                     lang: lang,
                     onLangChange: changeLang,
-                    t: t
+                    t: t,
+                    onBack: function() { setHubView('home'); }
                 });
             }
 

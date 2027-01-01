@@ -4033,6 +4033,53 @@ def _atexit_stop_owned_realtime() -> None:
 
 atexit.register(_atexit_stop_owned_realtime)
 
+ELDERS_DIR = os.environ.get("SIMUST_ELDERS_DIR", r"C:\Users\siama\Documents\elders")
+ELDERS_PORT = int(os.environ.get("SIMUST_ELDERS_PORT", "5055"))
+ELDERS_URL = f"http://127.0.0.1:{ELDERS_PORT}"
+_elders_process = None
+_elders_lock = threading.Lock()
+
+
+def _elders_ready(timeout: float = 1.5) -> bool:
+    try:
+        with urllib.request.urlopen(ELDERS_URL, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200) or 200) < 500
+    except Exception:
+        return False
+
+
+def _start_elders_project() -> None:
+    """Start the local Elders app from Documents/elders when GO is opened."""
+    global _elders_process
+    script = os.path.join(ELDERS_DIR, "app.py")
+    if not os.path.isfile(script):
+        raise FileNotFoundError(f"Elders project not found: {script}")
+    if _elders_ready():
+        return
+    if _elders_process is not None and _elders_process.poll() is None:
+        return
+    log_path = os.path.join(ELDERS_DIR, "elders_launch.log")
+    log_file = open(log_path, "ab")
+    _elders_process = _popen_no_console(
+        [sys.executable, script],
+        cwd=ELDERS_DIR,
+        stdout=log_file,
+        stderr=log_file,
+    )
+
+
+def _wait_for_elders(timeout: float = 90.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if _elders_ready():
+            return True
+        proc = _elders_process
+        if proc is not None and proc.poll() is not None:
+            return False
+        time.sleep(0.4)
+    return _elders_ready()
+
+
 def get_video_duration(video_path: str) -> float:
     try:
         cap = cv2.VideoCapture(video_path)
@@ -4314,6 +4361,44 @@ async def mesh_volume_viewer_js():
     if not os.path.isfile(path):
         raise HTTPException(404, "mesh_volume_viewer.js not found")
     return FileResponse(path, media_type="application/javascript")
+
+
+@app.get("/elders/go")
+async def open_elders_project():
+    """Hub GO: start the local Elders project and open its UI."""
+    if PUBLIC_MODE:
+        raise HTTPException(403, "GO opens the Elders project on the training machine.")
+    try:
+        with _elders_lock:
+            _start_elders_project()
+            ready = _wait_for_elders()
+    except Exception as exc:
+        logger.exception("Could not start Elders project")
+        return Response(
+            content=(
+                "<!DOCTYPE html><html><body style='font-family:Segoe UI,sans-serif;padding:32px'>"
+                "<h1>GO could not open Elders</h1>"
+                f"<p>{exc}</p>"
+                "<p><a href='/operator'>Back to operator</a></p>"
+                "</body></html>"
+            ),
+            media_type="text/html; charset=utf-8",
+            status_code=500,
+        )
+    if not ready:
+        return Response(
+            content=(
+                "<!DOCTYPE html><html><body style='font-family:Segoe UI,sans-serif;padding:32px'>"
+                "<h1>GO is starting Elders</h1>"
+                "<p>The Elders project did not become ready on "
+                f"{ELDERS_URL}. Check Documents\\\\elders\\\\elders_launch.log.</p>"
+                "<p><a href='/operator'>Back to operator</a></p>"
+                "</body></html>"
+            ),
+            media_type="text/html; charset=utf-8",
+            status_code=503,
+        )
+    return RedirectResponse(url=ELDERS_URL, status_code=302)
 
 
 @app.get("/operator", response_class=FileResponse)
