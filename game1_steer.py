@@ -1,8 +1,8 @@
 """Game 1 steering from left/right arm pose.
 
-Lower the left arm to steer left.
-Raise the right arm to steer right.
-The two wrists are compared so a resting pose with both arms level stays straight.
+No tracked body keeps the car straight in the center.
+Raise the left arm to step left. Lower it to return to center.
+Raise the right arm to step right. Lower it to return to center.
 """
 
 from __future__ import annotations
@@ -19,10 +19,8 @@ MP_L_SHOULDER, MP_R_SHOULDER = 11, 12
 MP_L_WRIST, MP_R_WRIST = 15, 16
 MP_L_HIP, MP_R_HIP = 23, 24
 
-CONF_MIN = 0.25
-LEFT_DOWN = 0.22
-RIGHT_UP = 0.06
-SIDE_GAP = 0.10
+CONF_MIN = 0.40
+ARM_UP = 0.16
 
 
 def _pt(raw: Any) -> Optional[Point]:
@@ -61,28 +59,28 @@ def steer_from_arms(
     left_hip: Optional[Point] = None,
     right_hip: Optional[Point] = None,
 ) -> Dict[str, Any]:
-    """Steer from arm height. Image y grows downward."""
+    """Steer from raised arms. Image y grows downward."""
     if not (left_shoulder and left_wrist and right_shoulder and right_wrist):
         return {
             "steer": "straight",
-            "left_down": 0.0,
+            "left_up": 0.0,
             "right_up": 0.0,
             "ready": False,
         }
     torso = _torso(left_shoulder, right_shoulder, left_hip, right_hip)
-    left_down = (left_wrist[1] - left_shoulder[1]) / torso
+    left_up = (left_shoulder[1] - left_wrist[1]) / torso
     right_up = (right_shoulder[1] - right_wrist[1]) / torso
-    left_below_right = (left_wrist[1] - right_wrist[1]) / torso
+    left_raised = left_up >= ARM_UP
+    right_raised = right_up >= ARM_UP
     steer = "straight"
-    if right_up >= RIGHT_UP and left_below_right >= SIDE_GAP:
-        steer = "right"
-    elif left_down >= LEFT_DOWN and left_below_right >= SIDE_GAP:
+    if left_raised and not right_raised:
         steer = "left"
+    elif right_raised and not left_raised:
+        steer = "right"
     return {
         "steer": steer,
-        "left_down": round(float(left_down), 3),
+        "left_up": round(float(left_up), 3),
         "right_up": round(float(right_up), 3),
-        "gap": round(float(left_below_right), 3),
         "ready": True,
     }
 

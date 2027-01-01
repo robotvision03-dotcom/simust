@@ -3,22 +3,25 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f8fb" />
-    <title>Game 1 · Car steer</title>
+    <meta name="theme-color" content="#071324" />
+    <title>Game 1 · Night Circuit</title>
     <style>
         :root {
-            --bg: #f5f8fb;
-            --ink: #071324;
-            --muted: #334155;
-            --line: rgba(7, 19, 36, 0.12);
+            --bg: #070b14;
+            --ink: #f4f7fb;
+            --muted: #9fb0c5;
+            --line: rgba(244, 247, 251, 0.12);
+            --panel: rgba(12, 18, 32, 0.88);
         }
         * { box-sizing: border-box; }
         body {
             margin: 0;
             min-height: 100vh;
-            font-family: Arial, Helvetica, sans-serif;
+            font-family: "Segoe UI", Arial, sans-serif;
             color: var(--ink);
-            background: var(--bg);
+            background:
+                radial-gradient(ellipse at top, #16325c 0%, transparent 48%),
+                linear-gradient(180deg, #070b14, #0b1220);
         }
         header {
             display: flex;
@@ -28,74 +31,92 @@
             padding: 14px 18px;
             border-bottom: 1px solid var(--line);
         }
-        .brand { font-weight: 800; font-size: 24px; letter-spacing: -0.04em; }
+        .brand { font-weight: 800; font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; }
         a.back, button {
             border: 0;
-            border-radius: 6px;
-            padding: 10px 14px;
+            border-radius: 999px;
+            padding: 10px 16px;
             font-weight: 800;
             cursor: pointer;
             text-decoration: none;
-            background: #0b1c34;
+            background: linear-gradient(180deg, #2d6cdf, #163e8a);
             color: #f5f8fb;
         }
         main {
             display: grid;
-            grid-template-columns: 1.4fr 0.8fr;
+            grid-template-columns: 1.55fr 0.75fr;
             gap: 14px;
             padding: 14px;
         }
-        canvas, video, .pose-wrap {
+        #game-wrap, video, .pose-wrap, canvas {
             width: 100%;
-            background: #0b1c34;
-            border-radius: 10px;
+            background: #05070d;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 18px 40px rgba(0,0,0,.35);
         }
-        #game { height: min(72vh, 640px); display: block; }
+        #game-wrap { position: relative; height: min(74vh, 680px); }
+        #game { display: block; width: 100%; height: 100%; }
+        .hud {
+            position: absolute;
+            left: 16px;
+            top: 14px;
+            right: 16px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-shadow: 0 2px 10px rgba(0,0,0,.6);
+        }
         .pose-wrap { position: relative; overflow: hidden; min-height: 240px; }
-        video, #pose-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        video, #pose-overlay, #elders-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         #pose-overlay { pointer-events: none; }
         .side { display: grid; gap: 10px; align-content: start; }
         .card {
-            background: #fff;
+            background: var(--panel);
             border: 1px solid var(--line);
-            border-radius: 10px;
-            padding: 12px;
+            border-radius: 16px;
+            padding: 14px;
         }
-        .card h2 { margin: 0 0 8px; font-size: 18px; }
+        .card h2 { margin: 0 0 8px; font-size: 16px; letter-spacing: 0.04em; }
         .card p, .card li { color: var(--muted); margin: 0; }
-        .steer {
-            font-size: 28px;
-            font-weight: 800;
-            letter-spacing: -0.04em;
-        }
-        .left { color: #0b1c34; }
-        .right { color: #3f7a38; }
+        .card ul { padding-left: 18px; display: grid; gap: 6px; }
+        .steer { font-size: 28px; font-weight: 800; letter-spacing: 0.08em; }
+        .left { color: #7ec8ff; }
+        .right { color: #ffd166; }
         @media (max-width: 860px) {
             main { grid-template-columns: 1fr; }
-            #game { height: 52vh; }
+            #game-wrap { height: 54vh; }
         }
     </style>
 </head>
 <body>
     <header>
-        <div class="brand">Game 1 · Car</div>
+        <div class="brand">Game 1 · Night Circuit</div>
         <a class="back" id="back-link" href="/elders/">Elders</a>
     </header>
     <main>
-        <canvas id="game" width="720" height="640"></canvas>
+        <div id="game-wrap">
+            <canvas id="game"></canvas>
+            <div class="hud">
+                <span id="hud-dist">DIST 0</span>
+                <span id="hud-lane">CENTER</span>
+            </div>
+        </div>
         <div class="side">
             <div class="card">
                 <h2>Steer with your arms</h2>
                 <ul>
-                    <li>Lower the left arm to steer left.</li>
-                    <li>Raise the right arm to steer right.</li>
+                    <li>No person in front of the camera keeps the car in the center.</li>
+                    <li>Raise the left arm to step one lane left.</li>
+                    <li>Raise the right arm to step one lane right.</li>
+                    <li>Lower the arm to return to the center lane.</li>
                     <li>The car moves forward at a constant speed.</li>
-                    <li>Obstacles on the road make you steer left and right.</li>
-                    <li>No accelerator or brake.</li>
                 </ul>
             </div>
             <div class="card">
-                <div class="steer" id="steer-label">Straight</div>
+                <div class="steer" id="steer-label">Center</div>
                 <p id="pose-status">Starting camera and pose estimation…</p>
             </div>
             <div class="pose-wrap">
@@ -106,28 +127,27 @@
             <button type="button" id="restart-btn">Restart</button>
         </div>
     </main>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
     <script>
         var canvas = document.getElementById('game');
-        var ctx = canvas.getContext('2d');
         var video = document.getElementById('cam');
         var overlay = document.getElementById('pose-overlay');
         var overlayCtx = overlay.getContext('2d');
         var steer = 'straight';
         var poseReady = false;
-        var car = { x: 0.5, y: 0.82, dist: 0 };
+        var car = { x: 0.5, y: 0.84, dist: 0 };
         var obstacles = [
-            { x: 0.30, y: -0.18, w: 0.22, h: 0.12 },
-            { x: 0.70, y: -0.52, w: 0.22, h: 0.12 },
-            { x: 0.30, y: -0.86, w: 0.22, h: 0.12 },
-            { x: 0.50, y: -1.20, w: 0.22, h: 0.12 },
-            { x: 0.70, y: -1.54, w: 0.22, h: 0.12 }
+            { x: 0.50, y: -0.16, w: 0.18, h: 0.10 },
+            { x: 0.30, y: -0.48, w: 0.18, h: 0.10 },
+            { x: 0.70, y: -0.80, w: 0.18, h: 0.10 },
+            { x: 0.50, y: -1.12, w: 0.18, h: 0.10 },
+            { x: 0.30, y: -1.44, w: 0.18, h: 0.10 }
         ];
         var serverWorld = false;
-        var roadOffset = 0;
         var lastTs = 0;
         var SPEED = 0.28;
-        var STEER_RATE = 0.42;
+        var scene, camera, renderer, carMesh, obstacleMeshes = [], roadMarks = [];
 
         function setStatus(text) {
             document.getElementById('pose-status').textContent = text;
@@ -135,37 +155,176 @@
         function setSteer(next) {
             steer = next || 'straight';
             var label = document.getElementById('steer-label');
-            label.textContent = steer === 'left' ? 'Left' : steer === 'right' ? 'Right' : 'Straight';
+            label.textContent = steer === 'left' ? 'Left lane' : steer === 'right' ? 'Right lane' : 'Center';
             label.className = 'steer' + (steer === 'left' ? ' left' : steer === 'right' ? ' right' : '');
+        }
+        function laneX(value) {
+            if (steer === 'left' && !serverWorld) return 0.30;
+            if (steer === 'right' && !serverWorld) return 0.70;
+            if (!serverWorld) return 0.50;
+            return value;
+        }
+
+        function darkSafe() {
+            return new THREE.MeshStandardMaterial({ color: 0x111318, metalness: 0.55, roughness: 0.35 });
+        }
+
+        function makeCar() {
+            var group = new THREE.Group();
+            var bodyMat = new THREE.MeshStandardMaterial({ color: 0x1d6fe0, metalness: 0.78, roughness: 0.22 });
+            var glassMat = new THREE.MeshStandardMaterial({ color: 0x9ad7ff, metalness: 0.25, roughness: 0.06, transparent: true, opacity: 0.78 });
+            var darkMat = darkSafe();
+            var body = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.38, 3.35), bodyMat);
+            body.position.y = 0.46;
+            var hood = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.16, 1.05), bodyMat);
+            hood.position.set(0, 0.68, 1.05);
+            var cabin = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.46, 1.35), glassMat);
+            cabin.position.set(0, 0.92, -0.12);
+            var roof = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.08, 1.15), bodyMat);
+            roof.position.set(0, 1.16, -0.12);
+            var trunk = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.18, 0.85), bodyMat);
+            trunk.position.set(0, 0.68, -1.18);
+            var spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.08, 0.28), darkSafe());
+            spoiler.position.set(0, 0.92, -1.55);
+            group.add(body, hood, cabin, roof, trunk, spoiler);
+            [[-0.78, 1.05], [0.78, 1.05], [-0.78, -1.05], [0.78, -1.05]].forEach(function(p) {
+                var wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.28, 18), darkMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(p[0], 0.32, p[1]);
+                group.add(wheel);
+            });
+            var lampMat = new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xffe08a, emissiveIntensity: 1.4 });
+            [-0.52, 0.52].forEach(function(x) {
+                var lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.08), lampMat);
+                lamp.position.set(x, 0.46, 1.78);
+                group.add(lamp);
+            });
+            return group;
+        }
+
+        function makeObstacle() {
+            var group = new THREE.Group();
+            var crate = new THREE.Mesh(
+                new THREE.BoxGeometry(1.5, 1.1, 1.5),
+                new THREE.MeshStandardMaterial({ color: 0xc4452d, metalness: 0.15, roughness: 0.55 })
+            );
+            crate.position.y = 0.55;
+            var band = new THREE.Mesh(
+                new THREE.BoxGeometry(1.56, 0.18, 1.56),
+                new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0x8a6a12, emissiveIntensity: 0.35 })
+            );
+            band.position.y = 0.58;
+            group.add(crate, band);
+            return group;
+        }
+
+        function initScene() {
+            var wrap = document.getElementById('game-wrap');
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.shadowMap.enabled = true;
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x07111f);
+            scene.fog = new THREE.Fog(0x0b1a2e, 18, 62);
+            camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120);
+            camera.position.set(0, 2.15, 7.4);
+            camera.lookAt(0, 0.85, -6);
+
+            scene.add(new THREE.HemisphereLight(0x9ecbff, 0x1b3a22, 0.85));
+            var sun = new THREE.DirectionalLight(0xffe2b8, 1.15);
+            sun.position.set(8, 14, 6);
+            sun.castShadow = true;
+            scene.add(sun);
+
+            var ground = new THREE.Mesh(
+                new THREE.PlaneGeometry(80, 160),
+                new THREE.MeshStandardMaterial({ color: 0x1d4a2c, roughness: 0.95 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            var road = new THREE.Mesh(
+                new THREE.PlaneGeometry(9.2, 160),
+                new THREE.MeshStandardMaterial({ color: 0x232833, roughness: 0.72, metalness: 0.08 })
+            );
+            road.rotation.x = -Math.PI / 2;
+            road.position.y = 0.01;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            for (var i = 0; i < 28; i++) {
+                var mark = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.18, 2.2),
+                    new THREE.MeshBasicMaterial({ color: 0xf0c94a })
+                );
+                mark.rotation.x = -Math.PI / 2;
+                mark.position.set(0, 0.03, -i * 4.2);
+                scene.add(mark);
+                roadMarks.push(mark);
+            }
+            for (var t = 0; t < 18; t++) {
+                [-7.4, 7.4].forEach(function(x) {
+                    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.1, 8), new THREE.MeshStandardMaterial({ color: 0x5a3b24 }));
+                    var crown = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10), new THREE.MeshStandardMaterial({ color: 0x1f6a38 }));
+                    trunk.position.set(x, 0.55, -t * 7);
+                    crown.position.set(x, 1.45, -t * 7);
+                    scene.add(trunk, crown);
+                });
+            }
+            carMesh = makeCar();
+            carMesh.rotation.y = Math.PI;
+            carMesh.scale.set(1.15, 1.15, 1.15);
+            carMesh.traverse(function(obj) { if (obj.isMesh) obj.castShadow = true; });
+            scene.add(carMesh);
+            resizeScene();
+            window.addEventListener('resize', resizeScene);
+        }
+
+        function resizeScene() {
+            var wrap = document.getElementById('game-wrap');
+            var w = wrap.clientWidth || 720;
+            var h = wrap.clientHeight || 640;
+            renderer.setSize(w, h, false);
+            camera.aspect = w / Math.max(1, h);
+            camera.updateProjectionMatrix();
+        }
+
+        function syncObstacles() {
+            while (obstacleMeshes.length < obstacles.length) {
+                var mesh = makeObstacle();
+                scene.add(mesh);
+                obstacleMeshes.push(mesh);
+            }
+            obstacles.forEach(function(obs, i) {
+                var mesh = obstacleMeshes[i];
+                var z = 6 - Number(obs.y || 0) * 28;
+                mesh.position.set((Number(obs.x || 0.5) - 0.5) * 8.2, 0, z);
+                mesh.visible = obs.y > -0.2 && obs.y < 1.15;
+            });
         }
 
         function point(lm) {
-            if (!lm || (lm.visibility != null && lm.visibility < 0.25)) return null;
+            if (!lm || (lm.visibility != null && lm.visibility < 0.40)) return null;
             return { x: lm.x, y: lm.y, visibility: lm.visibility == null ? 1 : lm.visibility };
         }
-
-        function steerFromMediaPipe(landmarks) {
-            var ls = point(landmarks[11]);
-            var rs = point(landmarks[12]);
-            var lw = point(landmarks[15]);
-            var rw = point(landmarks[16]);
-            var lh = point(landmarks[23]);
-            var rh = point(landmarks[24]);
+        function steerFromRaisedArms(ls, rs, lw, rw, lh, rh, torsoFallback) {
             if (!ls || !rs || !lw || !rw) {
                 poseReady = false;
                 return 'straight';
             }
             poseReady = true;
             var shY = (ls.y + rs.y) * 0.5;
-            var torso = (lh && rh) ? Math.max(0.08, Math.abs(((lh.y + rh.y) * 0.5) - shY)) : 0.22;
-            var leftDown = (lw.y - ls.y) / torso;
+            var torso = (lh && rh) ? Math.max(torsoFallback, Math.abs(((lh.y + rh.y) * 0.5) - shY)) : torsoFallback;
+            var leftUp = (ls.y - lw.y) / torso;
             var rightUp = (rs.y - rw.y) / torso;
-            var leftBelowRight = (lw.y - rw.y) / torso;
-            if (rightUp >= 0.06 && leftBelowRight >= 0.10) return 'right';
-            if (leftDown >= 0.22 && leftBelowRight >= 0.10) return 'left';
+            if (leftUp >= 0.16 && rightUp < 0.16) return 'left';
+            if (rightUp >= 0.16 && leftUp < 0.16) return 'right';
             return 'straight';
         }
-
+        function steerFromMediaPipe(landmarks) {
+            return steerFromRaisedArms(point(landmarks[11]), point(landmarks[12]), point(landmarks[15]), point(landmarks[16]), point(landmarks[23]), point(landmarks[24]), 0.22);
+        }
         function drawPose(landmarks) {
             overlay.width = video.videoWidth || 640;
             overlay.height = video.videoHeight || 480;
@@ -195,18 +354,17 @@
 
         function resetGame() {
             car.x = 0.5;
-            car.y = 0.82;
+            car.y = 0.84;
             car.dist = 0;
-            roadOffset = 0;
+            setSteer('straight');
             obstacles = [
-                { x: 0.30, y: -0.18, w: 0.22, h: 0.12 },
-                { x: 0.70, y: -0.52, w: 0.22, h: 0.12 },
-                { x: 0.30, y: -0.86, w: 0.22, h: 0.12 },
-                { x: 0.50, y: -1.20, w: 0.22, h: 0.12 },
-                { x: 0.70, y: -1.54, w: 0.22, h: 0.12 }
+                { x: 0.50, y: -0.16, w: 0.18, h: 0.10 },
+                { x: 0.30, y: -0.48, w: 0.18, h: 0.10 },
+                { x: 0.70, y: -0.80, w: 0.18, h: 0.10 },
+                { x: 0.50, y: -1.12, w: 0.18, h: 0.10 },
+                { x: 0.30, y: -1.44, w: 0.18, h: 0.10 }
             ];
         }
-
         function applyServerWorld(world) {
             if (!world || !world.car) {
                 serverWorld = false;
@@ -214,68 +372,40 @@
             }
             serverWorld = true;
             car.x = Number(world.car.x || 0.5);
-            car.y = Number(world.car.y || 0.82);
+            car.y = Number(world.car.y || 0.84);
             car.dist = Number(world.distance || 0);
             if (world.steer) setSteer(world.steer);
             obstacles = world.obstacles || obstacles;
         }
 
         function drawGame(dt) {
-            var w = canvas.width;
-            var h = canvas.height;
-            roadOffset = (roadOffset + SPEED * dt * 180) % 80;
             if (!serverWorld) {
                 car.dist += SPEED * dt * 40;
-                if (steer === 'left') car.x -= STEER_RATE * dt;
-                if (steer === 'right') car.x += STEER_RATE * dt;
-                car.x = Math.max(0.18, Math.min(0.82, car.x));
+                var target = laneX(car.x);
+                car.x += (target - car.x) * Math.min(1, dt * 6);
                 obstacles.forEach(function(obs) {
                     obs.y += SPEED * dt;
-                    if (obs.y - obs.h > 1.05) {
-                        obs.y = -0.20;
-                        obs.x = obs.x > 0.5 ? 0.30 : 0.70;
+                    if (obs.y - obs.h > 1.08) {
+                        obs.y = -0.18;
+                        obs.x = obs.x > 0.6 ? 0.30 : (obs.x < 0.4 ? 0.70 : 0.50);
                     }
                 });
             }
-
-            ctx.fillStyle = '#87ba7d';
-            ctx.fillRect(0, 0, w, h);
-            ctx.fillStyle = '#334155';
-            ctx.fillRect(w * 0.16, 0, w * 0.68, h);
-            ctx.strokeStyle = '#f5f8fb';
-            ctx.lineWidth = 6;
-            ctx.setLineDash([28, 22]);
-            ctx.lineDashOffset = -roadOffset;
-            ctx.beginPath();
-            ctx.moveTo(w * 0.5, 0);
-            ctx.lineTo(w * 0.5, h);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            obstacles.forEach(function(obs) {
-                var ox = obs.x * w;
-                var oy = obs.y * h;
-                var ow = (obs.w || 0.22) * w;
-                var oh = (obs.h || 0.12) * h;
-                ctx.fillStyle = '#d6b34b';
-                ctx.fillRect(ox - ow * 0.5, oy - oh * 0.5, ow, oh);
+            if (!window.THREE || !renderer) return;
+            carMesh.position.x += (((car.x - 0.5) * 8.2) - carMesh.position.x) * Math.min(1, dt * 8);
+            carMesh.position.z = 4.2;
+            camera.position.x += (carMesh.position.x * 0.42 - camera.position.x) * Math.min(1, dt * 4);
+            camera.position.y = 2.15;
+            camera.position.z = 7.4;
+            camera.lookAt(carMesh.position.x * 0.35, 0.85, -6);
+            roadMarks.forEach(function(mark) {
+                mark.position.z += SPEED * dt * 28;
+                if (mark.position.z > 10) mark.position.z -= 28 * 4.2;
             });
-
-            var cx = car.x * w;
-            var cy = (car.y || 0.82) * h;
-            ctx.fillStyle = '#0b1c34';
-            ctx.fillRect(cx - 28, cy - 46, 56, 84);
-            ctx.fillStyle = '#7ca8f8';
-            ctx.fillRect(cx - 20, cy - 34, 40, 22);
-            ctx.fillStyle = '#d6b34b';
-            ctx.fillRect(cx - 34, cy - 28, 10, 18);
-            ctx.fillRect(cx + 24, cy - 28, 10, 18);
-            ctx.fillRect(cx - 34, cy + 18, 10, 18);
-            ctx.fillRect(cx + 24, cy + 18, 10, 18);
-
-            ctx.fillStyle = '#f5f8fb';
-            ctx.font = '700 18px Arial';
-            ctx.fillText('Distance ' + Math.floor(car.dist), 18, 28);
+            syncObstacles();
+            renderer.render(scene, camera);
+            document.getElementById('hud-dist').textContent = 'DIST ' + Math.floor(car.dist);
+            document.getElementById('hud-lane').textContent = car.x < 0.4 ? 'LEFT' : (car.x > 0.6 ? 'RIGHT' : 'CENTER');
         }
 
         function loop(ts) {
@@ -302,10 +432,11 @@
                     try {
                         var res = await fetch('/api/game1/pose', { method: 'POST', body: blob });
                         var data = await res.json();
-                        setSteer(data.steer || 'straight');
-                        setStatus(data.ready ? ('Pose ready · ' + (data.steer || 'straight')) : 'Stand in view so both arms are visible.');
+                        if (!serverWorld) setSteer(data.ready ? (data.steer || 'straight') : 'straight');
+                        setStatus(data.ready ? ('Pose ready · ' + (data.steer || 'straight')) : 'Stand in view so both arms are visible. The car stays in the center.');
                     } catch (err) {
-                        setStatus('Pose estimation is waiting.');
+                        if (!serverWorld) setSteer('straight');
+                        setStatus('Pose estimation is waiting. The car stays in the center.');
                     }
                 }
                 setTimeout(tick, 120);
@@ -334,12 +465,12 @@
                 drawPose(landmarks);
                 if (!landmarks) {
                     poseReady = false;
-                    setSteer('straight');
-                    setStatus('Stand in view so both arms are visible.');
+                    if (!serverWorld) setSteer('straight');
+                    setStatus('No body in view. The car stays in the center.');
                     return;
                 }
-                setSteer(steerFromMediaPipe(landmarks));
-                setStatus(poseReady ? 'Pose tracking your arms.' : 'Show both arms to the camera.');
+                if (!serverWorld) setSteer(steerFromMediaPipe(landmarks));
+                setStatus(poseReady ? 'Raise left arm for left, right arm for right. Lower the arm to return to center.' : 'Show both arms to the camera.');
             });
             var stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
             video.srcObject = stream;
@@ -351,38 +482,30 @@
                 requestAnimationFrame(pump);
             }
             pump();
-            setStatus('Camera on. Lower left arm for left, raise right arm for right.');
+            setStatus('Camera on. Raise left arm for left, raise right arm for right.');
         }
 
         document.getElementById('restart-btn').onclick = resetGame;
+        if (window.THREE) initScene();
         resetGame();
         requestAnimationFrame(loop);
+
         function cocoPoint(raw) {
             if (!raw || raw.length < 2) return null;
-            if (raw.length >= 3 && Number(raw[2]) < 0.25) return null;
+            if (raw.length >= 3 && Number(raw[2]) < 0.40) return null;
             return { x: Number(raw[0]), y: Number(raw[1]) };
         }
         function steerFromArms(arms) {
             if (!arms) return 'straight';
-            var ls = cocoPoint(arms.left_shoulder);
-            var rs = cocoPoint(arms.right_shoulder);
-            var lw = cocoPoint(arms.left_wrist);
-            var rw = cocoPoint(arms.right_wrist);
-            var lh = cocoPoint(arms.left_hip);
-            var rh = cocoPoint(arms.right_hip);
-            if (!ls || !rs || !lw || !rw) {
-                poseReady = false;
-                return 'straight';
-            }
-            poseReady = true;
-            var shY = (ls.y + rs.y) * 0.5;
-            var torso = (lh && rh) ? Math.max(8, Math.abs(((lh.y + rh.y) * 0.5) - shY)) : 80;
-            var leftDown = (lw.y - ls.y) / torso;
-            var rightUp = (rs.y - rw.y) / torso;
-            var leftBelowRight = (lw.y - rw.y) / torso;
-            if (rightUp >= 0.06 && leftBelowRight >= 0.10) return 'right';
-            if (leftDown >= 0.22 && leftBelowRight >= 0.10) return 'left';
-            return 'straight';
+            return steerFromRaisedArms(
+                cocoPoint(arms.left_shoulder),
+                cocoPoint(arms.right_shoulder),
+                cocoPoint(arms.left_wrist),
+                cocoPoint(arms.right_wrist),
+                cocoPoint(arms.left_hip),
+                cocoPoint(arms.right_hip),
+                80
+            );
         }
         async function startEldersPose() {
             var probe = await fetch('/elders/status', { cache: 'no-store' });
@@ -391,7 +514,7 @@
             var videoEl = document.getElementById('cam');
             if (videoEl) videoEl.style.display = 'none';
             if (frame) frame.style.display = 'block';
-            setStatus('Using Elders pose estimation. Lower left arm for left, raise right arm for right.');
+            setStatus('Using Elders pose. No body keeps the car in the center.');
             async function tick() {
                 try {
                     var res = await fetch('/elders/status', { cache: 'no-store' });
@@ -403,11 +526,12 @@
                     });
                     if (data.game1 && data.game1_world) {
                         applyServerWorld(data.game1_world);
-                        setStatus('Elders Game 1 · car x ' + Number((data.game1_world.car || {}).x || 0).toFixed(2) + ' · ' + (data.game1_world.steer || 'straight') + (data.sim_phase ? (' · ' + data.sim_phase) : ''));
+                        var who = data.game1_world.person ? 'player' : 'no body';
+                        setStatus('Elders Game 1 · ' + who + ' · car x ' + Number((data.game1_world.car || {}).x || 0).toFixed(2) + ' · ' + (data.game1_world.steer || 'straight') + (data.sim_phase ? (' · ' + data.sim_phase) : ''));
                     } else {
                         serverWorld = false;
-                        setSteer(steerFromArms(arms));
-                        setStatus(arms ? ('Elders pose · ' + (steer || 'straight')) : 'Stand in the Elders camera view so both arms are visible.');
+                        setSteer(arms ? steerFromArms(arms) : 'straight');
+                        setStatus(arms ? ('Elders pose · ' + (steer || 'straight')) : 'No body in the Elders camera. The car stays in the center.');
                     }
                     if (frame) frame.src = '/elders/frame.jpg?t=' + Date.now();
                 } catch (err) {
