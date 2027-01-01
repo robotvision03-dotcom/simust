@@ -6541,9 +6541,6 @@ class SimustRealtimeCamera:
                     arrive = float(raw_arrive)
             except (TypeError, ValueError):
                 arrive = None
-            # Cue ON is 17 frames before the session clock. The shared
-            # stopwatch starts at the first screen, so add that delay once.
-            shift = 17.0 / 20.0
             if mode2_sim:
                 # Mode 2: Correct + ideal clock for unlock AE only.
                 # balls_clock_sec must be real shared-clock time (last ball in
