@@ -5682,7 +5682,7 @@
                 var path = (location.pathname || '').replace(/\/+$/, '') || '/';
                 if (host === 'my.simust.com') return '';
                 if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return '';
-                if (path === '/' || path === '/login' || path === '/register' || path === '/dashboard') return '';
+                if (path === '/' || path === '/login' || path === '/academy' || path === '/register' || path === '/dashboard') return '';
                 return '/my-simust';
             })();
             var SESSION_KEY = 'simust-user';
@@ -5715,13 +5715,13 @@
                 var path = (location.pathname || '').replace(/\/+$/, '') || '/';
                 if (path.indexOf('/register') !== -1 || location.hash === '#register') return 'register';
                 if (path.indexOf('/dashboard') !== -1 || location.hash === '#dashboard') return 'dashboard';
-                if (path.indexOf('/login') !== -1 || location.hash === '#login') return 'login';
+                if (path.indexOf('/academy') !== -1 || path.indexOf('/login') !== -1 || location.hash === '#login') return 'login';
                 return 'home';
             }
 
             function setPortalUrl(page, replace) {
                 var next = PORTAL_ROOT;
-                if (page === 'login') next = PORTAL_ROOT + '/login';
+                if (page === 'login') next = PORTAL_ROOT + '/academy';
                 else if (page === 'register') next = PORTAL_ROOT + '/register';
                 else if (page === 'dashboard') next = PORTAL_ROOT + '/dashboard';
                 var current = (location.pathname || '').replace(/\/+$/, '') || '/';
@@ -9081,7 +9081,7 @@
 
             var openingPage = portalPageFromLocation();
             if (location.pathname === '/my_simust.html') {
-                var dest = readSessionUser() ? (PORTAL_ROOT + '/dashboard') : (PORTAL_ROOT + '/login');
+                var dest = readSessionUser() ? (PORTAL_ROOT + '/dashboard') : (PORTAL_ROOT + '/academy');
                 try { history.replaceState(null, '', dest); } catch (_) {}
                 openingPage = readSessionUser() ? 'dashboard' : 'login';
             }

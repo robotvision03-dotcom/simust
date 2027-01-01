@@ -9755,12 +9755,13 @@
             if (hubView === 'home') {
                 return React.createElement(HubScreen, {
                     onOpen: function(kind) {
-                        if (kind === 'do') {
-                            var launch = '/elders/go';
+                        var hubPath = (location.pathname || '').replace(/\/+$/, '') || '/';
+                        if (kind === 'do' || (kind === 'academy' && hubPath === '/login')) {
+                            var launch = kind === 'academy' ? '/academy' : '/do';
                             try {
                                 var base = String(window.SIMUST_ASSET_BASE || location.origin || '').replace(/\/$/, '');
-                                if (base) launch = base + '/elders/go';
-                            } catch (eDo) {}
+                                if (base) launch = base + launch;
+                            } catch (eHub) {}
                             window.location.href = launch;
                             return;
                         }
@@ -9775,11 +9776,19 @@
                     onBack: function() { setHubView('home'); }
                 });
             }
+            if (hubView === 'academy' && ((location.pathname || '').replace(/\/+$/, '') || '/') === '/login') {
+                window.location.href = '/academy';
+                return React.createElement(PlatformScreen, {
+                    title: 'ACADEMY',
+                    note: 'Opening the Academy portal.',
+                    onBack: function() { setHubView('home'); }
+                });
+            }
             if (hubView === 'do') {
-                window.location.href = '/elders/go';
+                window.location.href = '/do';
                 return React.createElement(PlatformScreen, {
                     title: 'DO',
-                    note: 'Opening the Elders project.',
+                    note: 'Opening the Elders profile page.',
                     onBack: function() { setHubView('home'); }
                 });
             }

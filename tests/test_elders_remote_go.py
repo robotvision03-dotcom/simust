@@ -18,12 +18,13 @@ class EldersRemoteGoTests(unittest.TestCase):
         with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as fh:
             text = fh.read()
         self.assertNotIn("http://127.0.0.1:8000/elders/go", text)
-        self.assertIn("if (kind === 'do')", text)
-        self.assertIn("/elders/go", text)
+        self.assertIn("hubPath === '/login'", text)
+        self.assertIn("/academy", text)
+        self.assertIn("'/do'", text)
         self.assertIn("SIMUST_ASSET_BASE", text)
         self.assertIn("This project is empty for now.", text)
         self.assertNotIn("if (kind === 'go')", text)
-        self.assertIn("Opening the Elders project.", text)
+        self.assertIn("Opening the Elders profile page.", text)
 
     def test_rewrite_keeps_elders_calls_on_this_host(self):
         html = (

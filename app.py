@@ -65,6 +65,7 @@ import simust_progress
 import simust_push
 import simust_remote
 import simust_elders_proxy
+import elders_profiles
 from simust_display_layout import (
     CHART_CENTER_Y,
     RESULTS_BAND_DROP,
@@ -4791,7 +4792,7 @@ async def app_config():
     return {
         "public_mode": PUBLIC_MODE,
         "operator_path": "/operator",
-        "player_path": "/login",
+        "player_path": "/academy",
         "foundation_subdirs": foundation_subdirs,
         "foundation_extra_playlists": foundation_extras,
         "levels": levels,
@@ -13302,16 +13303,130 @@ async def my_simust_root():
 @app.get("/my-simust/{page}", response_class=FileResponse)
 async def my_simust_view(page: str):
     """Public views: /my-simust/login, /register, /dashboard."""
-    if page not in ("login", "register", "dashboard"):
+    if page not in ("login", "academy", "register", "dashboard"):
         raise HTTPException(404, "Not found")
     return _my_simust_page()
 
 @app.get("/login", response_class=FileResponse)
+async def hub_login_page():
+    """Public and lab entry: the operator hub. ACADEMY then opens the My SIMUST portal."""
+    return FileResponse(
+        "index.html",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
+
+
+@app.get("/academy", response_class=FileResponse)
 @app.get("/register", response_class=FileResponse)
 @app.get("/dashboard", response_class=FileResponse)
 async def my_simust_host_pages():
-    """Short paths for my.simust.com (GET only; POST /login and POST /register stay the API)."""
+    """Academy portal pages. GET /login is the hub; POST /login stays the sign-in API."""
     return _my_simust_page()
+
+
+@app.get("/do", response_class=FileResponse)
+async def do_elders_page():
+    """DO hub page: register, search, and track elder profiles."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "do.html")
+    if not os.path.isfile(path):
+        raise HTTPException(404, "DO page not found")
+    return FileResponse(
+        path,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
+
+
+async def _elders_status_dict() -> dict:
+    if PUBLIC_MODE:
+        status = simust_remote.get_status() or {}
+        if not status.get("lab_online"):
+            raise HTTPException(503, "The training lab is offline. Open SIMUST on the lab PC.")
+        job_id = simust_elders_proxy.enqueue_job("GET", "/status")
+        result = await asyncio.to_thread(simust_elders_proxy.wait_result, job_id, 12.0)
+        if not result:
+            raise HTTPException(503, "Elders is starting on the training lab.")
+        raw = result.get("body") or b"{}"
+        try:
+            data = json.loads(raw.decode("utf-8") or "{}")
+        except json.JSONDecodeError as exc:
+            raise HTTPException(502, "Could not read Elders status") from exc
+        return data if isinstance(data, dict) else {}
+    if not _elders_ready(0.4):
+        try:
+            ready = await asyncio.to_thread(_start_and_wait_elders, 40.0)
+        except Exception as exc:
+            raise HTTPException(503, str(exc)) from exc
+        if not ready:
+            raise HTTPException(503, "The Elders project did not become ready.")
+    status_code, _ctype, raw = await asyncio.to_thread(_elders_http, "GET", "/status")
+    if status_code >= 400:
+        raise HTTPException(503, "Could not read Elders status")
+    try:
+        data = json.loads((raw or b"{}").decode("utf-8") or "{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(502, "Could not read Elders status") from exc
+    return data if isinstance(data, dict) else {}
+
+
+@app.get("/api/do/elders")
+async def do_search_elders(q: str = ""):
+    return {"ok": True, "elders": elders_profiles.search_elders(q)}
+
+
+@app.post("/api/do/elders")
+async def do_register_elder(request: Request):
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(400, "Invalid JSON") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Invalid JSON")
+    try:
+        rec = elders_profiles.register_elder(payload)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "elder": rec}
+
+
+@app.get("/api/do/elders/{elder_id}")
+async def do_elder_profile(elder_id: str):
+    profile = elders_profiles.elder_profile(elder_id)
+    if not profile:
+        raise HTTPException(404, "Elder not found")
+    return profile
+
+
+@app.post("/api/do/elders/{elder_id}/track")
+async def do_track_elder(elder_id: str):
+    if not elders_profiles.get_elder(elder_id):
+        raise HTTPException(404, "Elder not found")
+    status = await _elders_status_dict()
+    screens = status.get("screens") or {}
+    person = any(bool((rec or {}).get("person")) for rec in screens.values()) if isinstance(screens, dict) else False
+    if not person:
+        return {
+            "ok": True,
+            "message": "No elder in the coach zone yet. Start the live coach and stand in view.",
+            "status": {"running": bool(status.get("running")), "message": status.get("message") or ""},
+        }
+    try:
+        summary = elders_profiles.record_sample(elder_id, screens, direction=bool(status.get("direction")))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    activity = summary.get("last_activity") or "tracking"
+    return {"ok": True, "message": "Tracking · " + str(activity), "session": summary}
+
+
+@app.post("/api/do/elders/{elder_id}/end")
+async def do_end_elder_session(elder_id: str):
+    summary = elders_profiles.end_session(elder_id)
+    return {"ok": True, "session": summary}
 
 
 @app.get("/privacy", response_class=FileResponse)

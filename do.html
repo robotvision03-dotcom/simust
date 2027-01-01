@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5f8fb" />
+    <title>DO · Elders</title>
+    <script src="/static/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #f5f8fb;
+            --ink: #071324;
+            --muted: #334155;
+            --do: #87ba7d;
+            --do-ink: #0b2412;
+            --academy: #0b1c34;
+            --line: rgba(7, 19, 36, 0.12);
+            --card: #ffffff;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: Arial, Helvetica, sans-serif;
+            color: var(--ink);
+            background-color: var(--bg);
+            background-image: radial-gradient(circle at 50% 15%, rgba(39, 108, 229, 0.043), rgba(0, 0, 0, 0) 30%);
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding: 18px 22px;
+            border-bottom: 1px solid var(--line);
+        }
+        .brand { font-weight: 800; letter-spacing: -0.04em; font-size: 28px; color: var(--do-ink); }
+        .brand span { color: var(--academy); }
+        a.back, button, .btn {
+            border: 0;
+            border-radius: 6px;
+            padding: 10px 14px;
+            font-weight: 800;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        a.back { background: var(--academy); color: #f5f8fb; }
+        main { width: min(1080px, 94vw); margin: 0 auto; padding: 22px 0 40px; }
+        h1 { margin: 0 0 8px; font-size: 34px; letter-spacing: -0.04em; }
+        p.lead { margin: 0 0 18px; color: var(--muted); }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 16px;
+        }
+        label { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 4px; }
+        input, textarea {
+            width: 100%;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 10px;
+            font: inherit;
+            background: #fff;
+        }
+        button.primary { background: var(--do); color: var(--do-ink); width: 100%; margin-top: 12px; }
+        button.ghost { background: #e7edf4; color: var(--ink); }
+        .error { color: #9f1239; min-height: 1.2em; font-size: 14px; }
+        .results { display: grid; gap: 8px; margin-top: 12px; }
+        .result {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            align-items: center;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 10px 12px;
+            background: #f8fbf7;
+        }
+        .result strong { display: block; }
+        .result small { color: var(--muted); }
+        .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
+        .metric { background: var(--do); color: var(--do-ink); border-radius: 8px; padding: 12px; }
+        .metric b { display: block; font-size: 26px; }
+        .hidden { display: none; }
+        canvas { width: 100%; max-height: 280px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+        th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+        @media (max-width: 800px) {
+            .grid, .metrics { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand">DO <span>· Elders</span></div>
+        <a class="back" href="/login">Hub</a>
+    </header>
+    <main>
+        <section id="home-view">
+            <h1>Elders profiles</h1>
+            <p class="lead">Register an elder, search the DO list, and follow stand, sit, and bend trends from the live coach.</p>
+            <div class="grid">
+                <form class="card" id="register-form">
+                    <h2>Register elder</h2>
+                    <label for="elder-id">Elder id</label>
+                    <input id="elder-id" required placeholder="e.g. elena01" />
+                    <label for="elder-name">Name</label>
+                    <input id="elder-name" required />
+                    <label for="elder-surname">Surname</label>
+                    <input id="elder-surname" required />
+                    <label for="elder-age">Age</label>
+                    <input id="elder-age" required inputmode="numeric" placeholder="50–120" />
+                    <label for="elder-notes">Notes</label>
+                    <textarea id="elder-notes" rows="3" placeholder="Optional care or session note"></textarea>
+                    <div class="error" id="register-error"></div>
+                    <button class="primary" type="submit">Register</button>
+                </form>
+                <div class="card">
+                    <h2>Search elders</h2>
+                    <label for="search-q">Name, surname, or id</label>
+                    <input id="search-q" placeholder="Search" />
+                    <button class="primary" type="button" id="search-btn">Search</button>
+                    <div class="results" id="search-results"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="profile-view" class="hidden">
+            <button class="ghost" type="button" id="back-search">Back to search</button>
+            <h1 id="profile-name">Elder</h1>
+            <p class="lead" id="profile-meta"></p>
+            <div class="metrics">
+                <div class="metric"><span>Sessions</span><b id="m-sessions">0</b></div>
+                <div class="metric"><span>Stand</span><b id="m-stand">0</b></div>
+                <div class="metric"><span>Sit</span><b id="m-sit">0</b></div>
+                <div class="metric"><span>Bend</span><b id="m-bend">0</b></div>
+            </div>
+            <div class="card">
+                <h2>Trend</h2>
+                <canvas id="trend-chart" height="140"></canvas>
+            </div>
+            <div class="card" style="margin-top:14px">
+                <h2>Sessions</h2>
+                <p class="lead" id="track-status">Open the live coach, then track this elder while pose is running.</p>
+                <button class="primary" type="button" id="track-btn">Track live coach</button>
+                <a class="btn ghost" href="/elders/go" style="margin-top:8px">Open live coach</a>
+                <table>
+                    <thead><tr><th>Started</th><th>Stand</th><th>Sit</th><th>Bend</th><th>Last activity</th></tr></thead>
+                    <tbody id="session-rows"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script>
+        var chart = null;
+        var currentId = '';
+        var trackTimer = null;
+
+        function showProfile(show) {
+            document.getElementById('home-view').classList.toggle('hidden', show);
+            document.getElementById('profile-view').classList.toggle('hidden', !show);
+        }
+
+        async function api(path, opts) {
+            var res = await fetch(path, Object.assign({ cache: 'no-store' }, opts || {}));
+            var data = await res.json().catch(function() { return {}; });
+            if (!res.ok) throw new Error(data.detail || data.message || 'Request failed');
+            return data;
+        }
+
+        function renderResults(rows) {
+            var box = document.getElementById('search-results');
+            box.innerHTML = '';
+            if (!rows.length) {
+                box.innerHTML = '<p class="lead">No elders match this search.</p>';
+                return;
+            }
+            rows.forEach(function(row) {
+                var el = document.createElement('div');
+                el.className = 'result';
+                el.innerHTML = '<div><strong>' + row.name + ' ' + row.surname + '</strong><small>' + row.id + ' · age ' + row.age + '</small></div>';
+                var btn = document.createElement('button');
+                btn.className = 'ghost';
+                btn.type = 'button';
+                btn.textContent = 'Open';
+                btn.onclick = function() { openProfile(row.id); };
+                el.appendChild(btn);
+                box.appendChild(el);
+            });
+        }
+
+        async function search() {
+            var q = document.getElementById('search-q').value || '';
+            var data = await api('/api/do/elders?q=' + encodeURIComponent(q));
+            renderResults(data.elders || []);
+        }
+
+        function drawTrend(trend) {
+            var labels = (trend || []).map(function(row) { return row.label; });
+            var stand = (trend || []).map(function(row) { return row.stand; });
+            var sit = (trend || []).map(function(row) { return row.sit; });
+            var bend = (trend || []).map(function(row) { return row.bend; });
+            if (chart) chart.destroy();
+            chart = new Chart(document.getElementById('trend-chart'), {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Stand', data: stand, borderColor: '#0b1c34', tension: 0.25 },
+                        { label: 'Sit', data: sit, borderColor: '#3f7a38', tension: 0.25 },
+                        { label: 'Bend', data: bend, borderColor: '#d6b34b', tension: 0.25 }
+                    ]
+                },
+                options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+            });
+        }
+
+        function renderSessions(rows) {
+            var body = document.getElementById('session-rows');
+            body.innerHTML = '';
+            (rows || []).slice().reverse().forEach(function(row) {
+                var tr = document.createElement('tr');
+                tr.innerHTML = '<td>' + (row.started || '') + '</td><td>' + row.stand + '</td><td>' + row.sit + '</td><td>' + row.bend + '</td><td>' + (row.last_activity || '') + '</td>';
+                body.appendChild(tr);
+            });
+        }
+
+        async function openProfile(id) {
+            currentId = id;
+            var data = await api('/api/do/elders/' + encodeURIComponent(id));
+            var elder = data.elder || {};
+            document.getElementById('profile-name').textContent = (elder.name || '') + ' ' + (elder.surname || '');
+            document.getElementById('profile-meta').textContent = elder.id + ' · age ' + elder.age + (elder.notes ? ' · ' + elder.notes : '');
+            document.getElementById('track-status').textContent = 'Open the live coach, then track this elder while pose is running.';
+            document.getElementById('m-sessions').textContent = (data.totals || {}).sessions || 0;
+            document.getElementById('m-stand').textContent = (data.totals || {}).stand || 0;
+            document.getElementById('m-sit').textContent = (data.totals || {}).sit || 0;
+            document.getElementById('m-bend').textContent = (data.totals || {}).bend || 0;
+            drawTrend(data.trend || []);
+            renderSessions(data.sessions || []);
+            showProfile(true);
+        }
+
+        async function trackOnce() {
+            if (!currentId) return;
+            var data = await api('/api/do/elders/' + encodeURIComponent(currentId) + '/track', { method: 'POST' });
+            document.getElementById('track-status').textContent = data.message || 'Tracking';
+            await openProfile(currentId);
+        }
+
+        document.getElementById('register-form').addEventListener('submit', async function(ev) {
+            ev.preventDefault();
+            var err = document.getElementById('register-error');
+            err.textContent = '';
+            try {
+                var created = await api('/api/do/elders', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        id: document.getElementById('elder-id').value,
+                        name: document.getElementById('elder-name').value,
+                        surname: document.getElementById('elder-surname').value,
+                        age: document.getElementById('elder-age').value,
+                        notes: document.getElementById('elder-notes').value
+                    })
+                });
+                document.getElementById('register-form').reset();
+                await search();
+                await openProfile(created.elder.id);
+            } catch (e) {
+                err.textContent = e.message || 'Could not register';
+            }
+        });
+        document.getElementById('search-btn').onclick = function() { search().catch(function(e) { alert(e.message); }); };
+        document.getElementById('search-q').addEventListener('keydown', function(ev) {
+            if (ev.key === 'Enter') search().catch(function(e) { alert(e.message); });
+        });
+        document.getElementById('back-search').onclick = function() {
+            if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
+            currentId = '';
+            showProfile(false);
+            search().catch(function() {});
+        };
+        document.getElementById('track-btn').onclick = function() {
+            trackOnce().catch(function(e) {
+                document.getElementById('track-status').textContent = e.message || 'Could not track';
+            });
+            if (trackTimer) clearInterval(trackTimer);
+            trackTimer = setInterval(function() {
+                trackOnce().catch(function() {});
+            }, 2000);
+        };
+        search().catch(function() {});
+    </script>
+</body>
+</html>

@@ -122,7 +122,7 @@ object Prefs {
 
     fun getLaunchUrl(context: Context): String {
         return when (getMode(context)) {
-            MODE_PLAYER -> withAppFlag(context, getPublicHost(context) + "/login")
+            MODE_PLAYER -> withAppFlag(context, getPublicHost(context) + "/academy")
             MODE_LAB -> withAppFlag(context, getLabHost(context))
             else -> withAppFlag(context, getPublicHost(context) + "/operator")
         }

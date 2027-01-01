@@ -86,7 +86,7 @@ object Prefs {
             PATH_DASHBOARD -> "/dashboard"
             PATH_REGISTER -> "/register"
             PATH_OPERATOR -> "/operator"
-            else -> "/login"
+            else -> "/academy"
         }
         return withAppFlag(getPublicHost(context) + path)
     }
@@ -96,7 +96,7 @@ object Prefs {
             PATH_DASHBOARD -> "/dashboard"
             PATH_REGISTER -> "/register"
             PATH_OPERATOR -> "/operator"
-            else -> "/login"
+            else -> "/academy"
         }
         return withAppFlag(getPublicHost(context) + suffix)
     }
