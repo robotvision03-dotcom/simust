@@ -1,4 +1,4 @@
-"""GO must open Elders on the operator host, including the remote relay."""
+"""DO must open Elders on the operator host, including the remote relay."""
 
 from __future__ import annotations
 
@@ -14,12 +14,16 @@ import simust_remote  # noqa: E402
 
 
 class EldersRemoteGoTests(unittest.TestCase):
-    def test_hub_go_does_not_open_phone_localhost(self):
+    def test_hub_do_opens_elders_and_go_stays_empty(self):
         with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as fh:
             text = fh.read()
         self.assertNotIn("http://127.0.0.1:8000/elders/go", text)
+        self.assertIn("if (kind === 'do')", text)
         self.assertIn("/elders/go", text)
         self.assertIn("SIMUST_ASSET_BASE", text)
+        self.assertIn("This project is empty for now.", text)
+        self.assertNotIn("if (kind === 'go')", text)
+        self.assertIn("Opening the Elders project.", text)
 
     def test_rewrite_keeps_elders_calls_on_this_host(self):
         html = (

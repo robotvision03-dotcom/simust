@@ -4128,7 +4128,7 @@ def _elders_ready(timeout: float = 1.5) -> bool:
 
 
 def _start_elders_project() -> None:
-    """Start the local Elders app from Documents/elders when GO is opened."""
+    """Start the local Elders app from Documents/elders when DO is opened."""
     global _elders_process
     script = os.path.join(ELDERS_DIR, "app.py")
     if not os.path.isfile(script):
@@ -4279,7 +4279,7 @@ def _elders_relay_loop() -> None:
                 try:
                     _start_and_wait_elders(40)
                 except Exception:
-                    logger.exception("Could not start Elders for a remote GO")
+                    logger.exception("Could not start Elders for a remote DO")
             for job in jobs:
                 try:
                     _answer_elders_job(job)
@@ -4636,7 +4636,7 @@ async def mesh_volume_viewer_js():
 
 @app.get("/elders/go")
 async def open_elders_project():
-    """Hub GO: start the Elders project and open its UI on this host."""
+    """Hub DO: start the Elders project and open its UI on this host."""
     if PUBLIC_MODE:
         status = simust_remote.get_status() or {}
         if not status.get("lab_online"):

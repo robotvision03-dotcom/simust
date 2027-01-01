@@ -9755,12 +9755,12 @@
             if (hubView === 'home') {
                 return React.createElement(HubScreen, {
                     onOpen: function(kind) {
-                        if (kind === 'go') {
+                        if (kind === 'do') {
                             var launch = '/elders/go';
                             try {
                                 var base = String(window.SIMUST_ASSET_BASE || location.origin || '').replace(/\/$/, '');
                                 if (base) launch = base + '/elders/go';
-                            } catch (eGo) {}
+                            } catch (eDo) {}
                             window.location.href = launch;
                             return;
                         }
@@ -9769,17 +9769,17 @@
                 });
             }
             if (hubView === 'go') {
-                window.location.href = '/elders/go';
                 return React.createElement(PlatformScreen, {
                     title: 'GO',
-                    note: 'Opening the Elders project.',
+                    note: 'This project is empty for now.',
                     onBack: function() { setHubView('home'); }
                 });
             }
             if (hubView === 'do') {
+                window.location.href = '/elders/go';
                 return React.createElement(PlatformScreen, {
                     title: 'DO',
-                    note: 'Fitness platform. This project will open here.',
+                    note: 'Opening the Elders project.',
                     onBack: function() { setHubView('home'); }
                 });
             }

@@ -2,7 +2,7 @@
 
 The phone cannot open 127.0.0.1 on the training PC. Local operator traffic is
 proxied to the Elders app. The public operator queues each Elders request and
-the lab pulls it, so GO can start and show the project over the internet.
+the lab pulls it, so DO can start and show the project over the internet.
 """
 
 from __future__ import annotations
