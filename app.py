@@ -9947,6 +9947,7 @@ def finish_balls_clock(results_list, mode=None):
 
 
 AE_PRIORITY_MAX = 90.0
+AE_SINGLE_TYPE_PRIORITY = 10.0
 AE_TIME_BEST_USED = 30.0
 AE_MOVE_BEST_M_PER_10 = 5.0
 AE_MOVE_WORST_M_PER_10 = 20.0
@@ -9956,8 +9957,23 @@ def _clamp_score(value, lo=0.0, hi=100.0):
     return max(lo, min(hi, float(value)))
 
 
+def _row_action_type(row) -> str:
+    return str((row or {}).get("action") or "PASS").strip().upper() or "PASS"
+
+
+def section_priority_value(row, results_list=None) -> float:
+    """Mixed action tests keep GOAL/PASS/… priorities. One action type uses 10."""
+    rows = [item for item in (results_list or []) if isinstance(item, dict)]
+    if not rows:
+        rows = [row] if isinstance(row, dict) else []
+    types = {_row_action_type(item) for item in rows}
+    if len(types) <= 1:
+        return AE_SINGLE_TYPE_PRIORITY
+    return ae_priority_value(row)
+
+
 def ae_priority_value(row) -> float:
-    action = str((row or {}).get("action") or "PASS").strip().upper()
+    action = _row_action_type(row)
     priority = {"GOAL": 90.0, "PASS": 70.0, "TARGET": 50.0, "PRESS": 30.0}.get(action, 50.0)
     screen = str((row or {}).get("winning_screen") or "").strip().upper()
     if len(screen) >= 2 and screen[0] in ("A", "B") and not screen[1].isdigit():
@@ -10003,9 +10019,9 @@ def ae_movement_score(travel_m, action_count) -> float:
     return _clamp_score((worst_m - travel) / span * 100.0)
 
 
-def calibrated_action_ae(row, time_used_percent, travel_m, action_count) -> float:
-    """AE calibrated so GOAL, 100% ACC, 30% time used, and best travel score 100."""
-    priority_score = ae_priority_value(row) / AE_PRIORITY_MAX * 100.0
+def calibrated_action_ae(row, time_used_percent, travel_m, action_count, results_list=None) -> float:
+    """AE calibrated so a mixed-test GOAL, 100% ACC, 30% time used, and best travel score 100."""
+    priority_score = section_priority_value(row, results_list) / AE_PRIORITY_MAX * 100.0
     result = str((row or {}).get("result") or (row or {}).get("Result") or "").strip().lower()
     accuracy = 100.0 if result == "correct" else 0.0
     ae = (
@@ -10089,7 +10105,10 @@ def apply_calibrated_section_ae(metrics, results_list):
     travel = _section_travel_m(results_list, metrics)
     action_count = int(metrics.get("total_actions") or len(rows))
     time_used = _section_time_used_percent(metrics)
-    scores = [calibrated_action_ae(row, time_used, travel, action_count) for row in rows]
+    scores = [
+        calibrated_action_ae(row, time_used, travel, action_count, results_list=rows)
+        for row in rows
+    ]
     avg = sum(scores) / len(scores)
     metrics["avg_ae"] = float(avg)
     metrics["ae_display"] = f"{avg:.0f}%" if avg > 0 else "-"
@@ -10110,7 +10129,7 @@ def finish_balls_action_ae(row, aet_percent, travel_m=None, action_count=None):
             action_count = int((row or {}).get("actions_in_set") or 10)
         except (TypeError, ValueError):
             action_count = 10
-    return calibrated_action_ae(row, time_used, travel_m, action_count)
+    return calibrated_action_ae(row, time_used, travel_m, action_count, results_list=[row] if row else [])
 
 
 def finish_balls_efficiency(results_list, aet_percent, mode=None):
@@ -10125,7 +10144,7 @@ def finish_balls_efficiency(results_list, aet_percent, mode=None):
     except (TypeError, ValueError):
         time_used = 100.0
     scores = [
-        calibrated_action_ae(row, time_used, travel, action_count)
+        calibrated_action_ae(row, time_used, travel, action_count, results_list=rows)
         for row in rows
     ]
     return sum(scores) / len(scores)

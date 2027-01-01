@@ -243,31 +243,47 @@ class FinishBallsTests(unittest.TestCase):
 
     def test_calibrated_ae_anchors(self):
         from app import calibrated_action_ae
+        mixed = [
+            {"action": "GOAL", "result": "Correct"},
+            {"action": "PASS", "result": "Correct"},
+        ]
         best = calibrated_action_ae(
             {"action": "GOAL", "result": "Correct"},
             time_used_percent=30.0,
             travel_m=5.0,
             action_count=10,
+            results_list=mixed,
         )
         worst = calibrated_action_ae(
             {"action": "PRESS", "result": "Wrong"},
             time_used_percent=100.0,
             travel_m=20.0,
             action_count=10,
+            results_list=[
+                {"action": "PRESS", "result": "Wrong"},
+                {"action": "PASS", "result": "Correct"},
+            ],
+        )
+        single = calibrated_action_ae(
+            {"action": "GOAL", "result": "Correct"},
+            time_used_percent=30.0,
+            travel_m=5.0,
+            action_count=10,
         )
         self.assertAlmostEqual(best, 100.0)
         self.assertAlmostEqual(worst, 40.0 * (30.0 / 90.0))
+        self.assertAlmostEqual(single, 0.40 * (10.0 / 90.0 * 100.0) + 60.0)
 
     def test_efficiency_uses_aet_in_the_action_formula(self):
         # PASS, Correct, 50% of the clock used, no travel.
         # Time used 50 → time score (50/70)*100. Movement 0 m is inside the best band.
         correct = {"action": "PASS", "result": "Correct", "actions_in_set": 10}
         time_score = (50.0 / 70.0) * 100.0
-        expected = 0.40 * (70.0 / 90.0 * 100.0) + 0.30 * 100.0 + 0.20 * time_score + 0.10 * 100.0
+        expected = 0.40 * (10.0 / 90.0 * 100.0) + 0.30 * 100.0 + 0.20 * time_score + 0.10 * 100.0
         self.assertAlmostEqual(finish_balls_action_ae(correct, 50), expected)
         # Wrong uses accuracy 0. Full clock, best travel.
         wrong = {"action": "PASS", "result": "Wrong", "actions_in_set": 10}
-        wrong_expected = 0.40 * (70.0 / 90.0 * 100.0) + 0.10 * 100.0
+        wrong_expected = 0.40 * (10.0 / 90.0 * 100.0) + 0.10 * 100.0
         self.assertAlmostEqual(finish_balls_action_ae(wrong, 0), wrong_expected)
         rows = [
             {"action": "PASS", "result": "Correct", "finish_balls": True,
@@ -406,7 +422,10 @@ class FinishBallsTests(unittest.TestCase):
         self.assertEqual(early["wrong"], 1)
         self.assertAlmostEqual(early["aac"], 90.0)
         self.assertAlmostEqual(early["aet"], 30.0)
-        self.assertAlmostEqual(early["avg_ae"], 68.1111111111111)
+        # All PASS: priority is 10. Nine Correct and one missing Wrong, full clock, 0 m.
+        correct_ae = 0.40 * (10.0 / 90.0 * 100.0) + 0.30 * 100.0 + 0.10 * 100.0
+        wrong_ae = 0.40 * (10.0 / 90.0 * 100.0) + 0.10 * 100.0
+        self.assertAlmostEqual(early["avg_ae"], (9.0 * correct_ae + wrong_ae) / 10.0)
 
         rows.append({
             "id": "S10",
@@ -490,6 +509,51 @@ class FinishBallsTests(unittest.TestCase):
         self.assertEqual(board["avg_ae"], 0.0)
         self.assertEqual(board["aet"], 0.0)
         self.assertEqual(board["total_distance"], 0.0)
+
+    def test_mixed_actions_keep_goal_and_pass_priorities(self):
+        from app import apply_calibrated_section_ae
+
+        mixed = [
+            {"action": "GOAL", "result": "Correct", "actions_in_set": 2},
+            {"action": "PASS", "result": "Correct", "actions_in_set": 2},
+        ]
+        board = apply_calibrated_section_ae(
+            {"aet": 9.0, "aet_session_display": "30.00s", "total_actions": 2, "total_distance": 0.0},
+            mixed,
+        )
+        goal = 0.40 * 100.0 + 30.0 + 20.0 + 10.0
+        pass_ae = 0.40 * (70.0 / 90.0 * 100.0) + 30.0 + 20.0 + 10.0
+        self.assertAlmostEqual(board["avg_ae"], (goal + pass_ae) / 2.0)
+
+        same = [
+            {"action": "PASS", "result": "Correct", "actions_in_set": 2},
+            {"action": "PASS", "result": "Correct", "actions_in_set": 2},
+        ]
+        flat = apply_calibrated_section_ae(
+            {"aet": 9.0, "aet_session_display": "30.00s", "total_actions": 2, "total_distance": 0.0},
+            same,
+        )
+        flat_ae = 0.40 * (10.0 / 90.0 * 100.0) + 30.0 + 20.0 + 10.0
+        self.assertAlmostEqual(flat["avg_ae"], flat_ae)
+
+    def test_sum_reference_display_does_not_advance_the_answer_clock(self):
+        window = player.SmartPlayerWindow.__new__(player.SmartPlayerWindow)
+        window._budget_started_at = 100.0
+        window._budget_pause_at = None
+        window._budget_test = 1
+        window._label_phase = "action"
+        entry = {"budget_ms": 120000, "test_num": 1}
+        window._pause_budget_for_reference()
+        paused_at = window._budget_pause_at
+        self.assertIsNotNone(paused_at)
+        window._label_phase = "encode"
+        # Encode must not start or consume the answer clock.
+        remain = player.SmartPlayerWindow._budget_remaining_ms(window, entry)
+        self.assertEqual(remain, int(round(120000 - (paused_at - 100.0) * 1000.0)))
+        window._budget_pause_at = paused_at
+        window._resume_budget_after_reference()
+        self.assertIsNone(window._budget_pause_at)
+        self.assertGreater(window._budget_started_at, 100.0)
 
 
 if __name__ == "__main__":

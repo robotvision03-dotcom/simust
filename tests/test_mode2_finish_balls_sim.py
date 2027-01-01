@@ -69,7 +69,11 @@ class Mode2FinishBallsSimTests(unittest.TestCase):
             "finish_balls": True,
         }
         # AET 70% means 30% time used, which is the best time score.
-        self.assertAlmostEqual(app_mod.finish_balls_action_ae(row, 70.0), 91.11111111111111)
+        # One PASS action is a single-type test, so priority is 10.
+        self.assertAlmostEqual(
+            app_mod.finish_balls_action_ae(row, 70.0),
+            0.40 * (10.0 / 90.0 * 100.0) + 60.0,
+        )
         sim_ae = app_mod.finish_balls_action_ae(row, 55.0)
         real_ae = app_mod.finish_balls_action_ae(dict(row), 55.0)
         self.assertAlmostEqual(sim_ae, real_ae)

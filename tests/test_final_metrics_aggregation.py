@@ -74,7 +74,8 @@ class FinalMetricsAggregationTests(unittest.TestCase):
                 "ae_display": "43%", "correct": 2, "late": 2, "wrong": 2, "miss": 3,
                 "total_actions": 9,
             })
-            final = simust_app.aggregate_final_section_metrics(all_results, session_folder=tmp)
+            with patch.object(simust_app, "apply_mode2_ae_floor", side_effect=lambda metrics, *a, **k: metrics):
+                final = simust_app.aggregate_final_section_metrics(all_results, session_folder=tmp)
         # Displacement prefers saved boards 3 / 3 / 11 → average (not sum 17).
         self.assertEqual(final["distance_m_display"], round((3 + 3 + 11) / 3.0))
         self.assertAlmostEqual(final["total_distance"], (3 + 3 + 11) / 3.0)
@@ -102,7 +103,8 @@ class FinalMetricsAggregationTests(unittest.TestCase):
              "session_duration": "1.20", "ae": 50, "total_distance": 54.4},
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            final = simust_app.aggregate_final_section_metrics(all_results, session_folder=tmp)
+            with patch.object(simust_app, "apply_mode2_ae_floor", side_effect=lambda metrics, *a, **k: metrics):
+                final = simust_app.aggregate_final_section_metrics(all_results, session_folder=tmp)
         # Display metres averaged: (37+42+54)/3
         self.assertEqual(final["distance_m_display"], round((37 + 42 + 54) / 3.0))
         self.assertAlmostEqual(final["total_distance"], (37 + 42 + 54) / 3.0)

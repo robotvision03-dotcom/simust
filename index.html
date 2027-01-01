@@ -8621,17 +8621,9 @@
                                         realtimeMonitorInterval.current = setTimeout(checkStatus, 400);
                                         return;
                                     }
-                                if (Date.now() - waitStartedAt > 45000) {
-                                    failLabStart("Lab did not start Realtime Play. Check the green Lab online banner, that app.py is running on the training PC, and lab.env (SIMUST_PUSH_URL + SIMUST_PUSH_KEY).");
-                                    return;
-                                }
                                     // Fast poll while waiting for long-poll delivery + player boot.
                                     realtimeMonitorInterval.current = setTimeout(checkStatus, 350);
                                 }).catch(function() {
-                                    if (Date.now() - waitStartedAt > 45000) {
-                                        failLabStart("Lab did not start Realtime Play. Check the green Lab online banner, that app.py is running on the training PC, and lab.env (SIMUST_PUSH_URL + SIMUST_PUSH_KEY).");
-                                        return;
-                                    }
                                     if (realtimeRunningRef.current && !sessionSavedRef.current) {
                                         realtimeMonitorInterval.current = setTimeout(checkStatus, 400);
                                     }

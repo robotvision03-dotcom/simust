@@ -12694,6 +12694,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         self._pass_shown_at = None
         self._pass_on_ms = 0
         self._budget_started_at = None
+        self._budget_pause_at = None
         self._budget_test = None
         self._gap_result_timer = None
         self._goal_advance_timer = None
@@ -15216,15 +15217,42 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 pass
             self._gap_result_timer = None
 
+    def _budget_elapsed_sec(self) -> float:
+        """Answer-clock seconds. Reference-number display does not advance this."""
+        started = getattr(self, "_budget_started_at", None)
+        if not started:
+            return 0.0
+        pause_at = getattr(self, "_budget_pause_at", None)
+        now = float(pause_at) if pause_at else time.perf_counter()
+        return max(0.0, now - float(started))
+
+    def _pause_budget_for_reference(self) -> None:
+        """Stop the execution clock while the Sum reference number is on screen."""
+        if getattr(self, "_budget_started_at", None) and not getattr(self, "_budget_pause_at", None):
+            self._budget_pause_at = time.perf_counter()
+
+    def _resume_budget_after_reference(self) -> None:
+        """Start or continue the execution clock when the answer screens appear."""
+        pause_at = getattr(self, "_budget_pause_at", None)
+        started = getattr(self, "_budget_started_at", None)
+        if pause_at and started:
+            self._budget_started_at = float(started) + (time.perf_counter() - float(pause_at))
+        self._budget_pause_at = None
+
     def _budget_remaining_ms(self, entry) -> int:
         """Milliseconds left in this test's shared clock."""
         budget = int(entry.get("budget_ms") or 0)
         test_num = int(entry.get("test_num") or 0)
+        if getattr(self, "_label_phase", "") == "encode":
+            if getattr(self, "_budget_test", None) != test_num:
+                return budget
+            return int(round(budget - self._budget_elapsed_sec() * 1000.0))
         if getattr(self, "_budget_test", None) != test_num or not getattr(self, "_budget_started_at", None):
             self._budget_started_at = time.perf_counter()
+            self._budget_pause_at = None
             self._budget_test = test_num
             self._budget_closed_test = None
-        elapsed = (time.perf_counter() - float(self._budget_started_at)) * 1000.0
+        elapsed = self._budget_elapsed_sec() * 1000.0
         return int(round(budget - elapsed))
 
     def _label_action_delay_ms(self, entry) -> int:
@@ -15848,7 +15876,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         budget_total = None
         if entry.get("budget_ms"):
             started = getattr(self, "_budget_started_at", None)
-            budget_elapsed = 0.0 if not started else max(0.0, time.perf_counter() - started)
+            budget_elapsed = 0.0 if not started else self._budget_elapsed_sec()
             budget_total = float(entry.get("budget_ms") or 0) / 1000.0
         _write_image_action_cue(
             True,
@@ -16694,6 +16722,8 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             entry.get("finish_balls") or entry.get("skip_gap") or entry.get("advance_on_goal")
         ):
             self._label_phase = "action"
+        if self._label_phase == "action":
+            self._resume_budget_after_reference()
 
         # ---- Gap BEFORE this action: gap_N on slices 2/14/7/9 ----
         if self._label_phase == "gap":
@@ -17114,7 +17144,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
                 budget_total = float(primary.get("budget_total_sec") or 0.0)
         elif entry.get("finish_balls") and entry.get("budget_ms"):
             started = getattr(self, "_budget_started_at", None)
-            budget_elapsed = 0.0 if not started else max(0.0, time.perf_counter() - started)
+            budget_elapsed = 0.0 if not started else self._budget_elapsed_sec()
             budget_total = float(entry.get("budget_ms") or 0) / 1000.0
         _write_image_action_cue(
             True,
@@ -17229,6 +17259,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
         if not wanted:
             wanted = set(self._active_fields())
         self._encode_fields = set(wanted)
+        self._pause_budget_for_reference()
         if self.image_canvas:
             self.image_canvas.show()
             self.image_canvas.raise_()
@@ -24897,7 +24928,7 @@ class SmartPlayerWindow(QtWidgets.QMainWindow):
             value = self._maybe_attr(name)
             if value:
                 setattr(self, name, float(value) + dt)
-        for name in ("_pass_shown_at", "_budget_started_at"):
+        for name in ("_pass_shown_at", "_budget_started_at", "_budget_pause_at"):
             value = self._maybe_attr(name)
             if value:
                 setattr(self, name, float(value) + dt_perf)
