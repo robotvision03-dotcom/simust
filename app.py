@@ -66,6 +66,7 @@ import simust_push
 import simust_remote
 import simust_elders_proxy
 import elders_profiles
+import game1_steer
 from simust_display_layout import (
     CHART_CENTER_Y,
     RESULTS_BAND_DROP,
@@ -13325,6 +13326,84 @@ async def hub_login_page():
 async def my_simust_host_pages():
     """Academy portal pages. GET /login is the hub; POST /login stays the sign-in API."""
     return _my_simust_page()
+
+
+def _page_file(name: str) -> FileResponse:
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    if not os.path.isfile(path):
+        raise HTTPException(404, name + " not found")
+    return FileResponse(
+        path,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
+
+
+_GAME1_POSE = {"model": None}
+
+
+def _game1_pose_model():
+    if _GAME1_POSE["model"] is None:
+        from ultralytics import YOLO
+
+        candidates = [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "yolov8n-pose.pt"),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "elders", "yolov8n-pose.pt"),
+            "yolov8n-pose.pt",
+        ]
+        weights = next((path for path in candidates if os.path.isfile(path)), "yolov8n-pose.pt")
+        _GAME1_POSE["model"] = YOLO(weights)
+    return _GAME1_POSE["model"]
+
+
+@app.get("/play", response_class=FileResponse)
+async def play_page():
+    """PLAY hub page with the Game 1 button."""
+    return _page_file("play.html")
+
+
+@app.get("/game1", response_class=FileResponse)
+async def game1_page():
+    """Game 1: pose-steered car. Constant speed, arm steering only."""
+    return _page_file("game1.html")
+
+
+@app.post("/api/game1/pose")
+async def game1_pose(request: Request):
+    """Return left/right/straight from a JPEG of the player."""
+    if PUBLIC_MODE or cv2 is None:
+        raise HTTPException(503, "Use the in-browser camera pose on this host.")
+    import numpy as np
+
+    body = await request.body()
+    if not body:
+        raise HTTPException(400, "Empty frame")
+    arr = np.frombuffer(body, dtype=np.uint8)
+    frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if frame is None:
+        raise HTTPException(400, "Could not read frame")
+    try:
+        model = await asyncio.to_thread(_game1_pose_model)
+        results = await asyncio.to_thread(model.predict, frame, verbose=False, imgsz=640)
+    except Exception as exc:
+        raise HTTPException(503, "Pose estimation is not available: " + str(exc)) from exc
+    points = []
+    if results:
+        keypoints = getattr(results[0], "keypoints", None)
+        if keypoints is not None and getattr(keypoints, "xy", None) is not None and len(keypoints.xy):
+            xy = keypoints.xy[0].tolist()
+            conf = None
+            if getattr(keypoints, "conf", None) is not None and len(keypoints.conf):
+                conf = keypoints.conf[0].tolist()
+            height, width = frame.shape[:2]
+            for i, pair in enumerate(xy):
+                score = float(conf[i]) if conf is not None and i < len(conf) else 1.0
+                points.append((float(pair[0]) / max(1, width), float(pair[1]) / max(1, height), score))
+    out = game1_steer.steer_from_keypoints(points, "coco")
+    out["ok"] = True
+    return out
 
 
 @app.get("/do", response_class=FileResponse)

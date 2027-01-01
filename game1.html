@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5f8fb" />
+    <title>Game 1 · Car steer</title>
+    <style>
+        :root {
+            --bg: #f5f8fb;
+            --ink: #071324;
+            --muted: #334155;
+            --line: rgba(7, 19, 36, 0.12);
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: Arial, Helvetica, sans-serif;
+            color: var(--ink);
+            background: var(--bg);
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--line);
+        }
+        .brand { font-weight: 800; font-size: 24px; letter-spacing: -0.04em; }
+        a.back, button {
+            border: 0;
+            border-radius: 6px;
+            padding: 10px 14px;
+            font-weight: 800;
+            cursor: pointer;
+            text-decoration: none;
+            background: #0b1c34;
+            color: #f5f8fb;
+        }
+        main {
+            display: grid;
+            grid-template-columns: 1.4fr 0.8fr;
+            gap: 14px;
+            padding: 14px;
+        }
+        canvas, video, .pose-wrap {
+            width: 100%;
+            background: #0b1c34;
+            border-radius: 10px;
+        }
+        #game { height: min(72vh, 640px); display: block; }
+        .pose-wrap { position: relative; overflow: hidden; min-height: 240px; }
+        video, #pose-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        #pose-overlay { pointer-events: none; }
+        .side { display: grid; gap: 10px; align-content: start; }
+        .card {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 12px;
+        }
+        .card h2 { margin: 0 0 8px; font-size: 18px; }
+        .card p, .card li { color: var(--muted); margin: 0; }
+        .steer {
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: -0.04em;
+        }
+        .left { color: #0b1c34; }
+        .right { color: #3f7a38; }
+        @media (max-width: 860px) {
+            main { grid-template-columns: 1fr; }
+            #game { height: 52vh; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand">Game 1 · Car</div>
+        <a class="back" href="/play">PLAY</a>
+    </header>
+    <main>
+        <canvas id="game" width="720" height="640"></canvas>
+        <div class="side">
+            <div class="card">
+                <h2>Steer with your arms</h2>
+                <ul>
+                    <li>Lower the left arm to steer left.</li>
+                    <li>Raise the right arm to steer right.</li>
+                    <li>The car moves forward at a constant speed.</li>
+                    <li>No accelerator or brake.</li>
+                </ul>
+            </div>
+            <div class="card">
+                <div class="steer" id="steer-label">Straight</div>
+                <p id="pose-status">Starting camera and pose estimation…</p>
+            </div>
+            <div class="pose-wrap">
+                <video id="cam" playsinline muted></video>
+                <canvas id="pose-overlay"></canvas>
+            </div>
+            <button type="button" id="restart-btn">Restart</button>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script>
+        var canvas = document.getElementById('game');
+        var ctx = canvas.getContext('2d');
+        var video = document.getElementById('cam');
+        var overlay = document.getElementById('pose-overlay');
+        var overlayCtx = overlay.getContext('2d');
+        var steer = 'straight';
+        var poseReady = false;
+        var car = { x: 0.5, dist: 0 };
+        var roadOffset = 0;
+        var lastTs = 0;
+        var SPEED = 0.28;
+        var STEER_RATE = 0.42;
+
+        function setStatus(text) {
+            document.getElementById('pose-status').textContent = text;
+        }
+        function setSteer(next) {
+            steer = next || 'straight';
+            var label = document.getElementById('steer-label');
+            label.textContent = steer === 'left' ? 'Left' : steer === 'right' ? 'Right' : 'Straight';
+            label.className = 'steer' + (steer === 'left' ? ' left' : steer === 'right' ? ' right' : '');
+        }
+
+        function point(lm) {
+            if (!lm || (lm.visibility != null && lm.visibility < 0.25)) return null;
+            return { x: lm.x, y: lm.y, visibility: lm.visibility == null ? 1 : lm.visibility };
+        }
+
+        function steerFromMediaPipe(landmarks) {
+            var ls = point(landmarks[11]);
+            var rs = point(landmarks[12]);
+            var lw = point(landmarks[15]);
+            var rw = point(landmarks[16]);
+            var lh = point(landmarks[23]);
+            var rh = point(landmarks[24]);
+            if (!ls || !rs || !lw || !rw) {
+                poseReady = false;
+                return 'straight';
+            }
+            poseReady = true;
+            var shY = (ls.y + rs.y) * 0.5;
+            var torso = (lh && rh) ? Math.max(0.08, Math.abs(((lh.y + rh.y) * 0.5) - shY)) : 0.22;
+            var leftDown = (lw.y - ls.y) / torso;
+            var rightUp = (rs.y - rw.y) / torso;
+            var leftBelowRight = (lw.y - rw.y) / torso;
+            if (rightUp >= 0.06 && leftBelowRight >= 0.10) return 'right';
+            if (leftDown >= 0.22 && leftBelowRight >= 0.10) return 'left';
+            return 'straight';
+        }
+
+        function drawPose(landmarks) {
+            overlay.width = video.videoWidth || 640;
+            overlay.height = video.videoHeight || 480;
+            overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+            if (!landmarks) return;
+            function mark(i, color) {
+                var p = landmarks[i];
+                if (!p) return;
+                overlayCtx.fillStyle = color;
+                overlayCtx.beginPath();
+                overlayCtx.arc(p.x * overlay.width, p.y * overlay.height, 6, 0, Math.PI * 2);
+                overlayCtx.fill();
+            }
+            overlayCtx.strokeStyle = '#87ba7d';
+            overlayCtx.lineWidth = 3;
+            [[11, 15], [12, 16], [11, 12]].forEach(function(pair) {
+                var a = landmarks[pair[0]], b = landmarks[pair[1]];
+                if (!a || !b) return;
+                overlayCtx.beginPath();
+                overlayCtx.moveTo(a.x * overlay.width, a.y * overlay.height);
+                overlayCtx.lineTo(b.x * overlay.width, b.y * overlay.height);
+                overlayCtx.stroke();
+            });
+            mark(15, '#7ca8f8');
+            mark(16, '#d6b34b');
+        }
+
+        function resetGame() {
+            car.x = 0.5;
+            car.dist = 0;
+            roadOffset = 0;
+        }
+
+        function drawGame(dt) {
+            var w = canvas.width;
+            var h = canvas.height;
+            roadOffset = (roadOffset + SPEED * dt * 180) % 80;
+            car.dist += SPEED * dt * 40;
+            if (steer === 'left') car.x -= STEER_RATE * dt;
+            if (steer === 'right') car.x += STEER_RATE * dt;
+            car.x = Math.max(0.18, Math.min(0.82, car.x));
+
+            ctx.fillStyle = '#87ba7d';
+            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(w * 0.16, 0, w * 0.68, h);
+            ctx.strokeStyle = '#f5f8fb';
+            ctx.lineWidth = 6;
+            ctx.setLineDash([28, 22]);
+            ctx.lineDashOffset = -roadOffset;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.5, 0);
+            ctx.lineTo(w * 0.5, h);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            var cx = car.x * w;
+            var cy = h * 0.78;
+            ctx.fillStyle = '#0b1c34';
+            ctx.fillRect(cx - 28, cy - 46, 56, 84);
+            ctx.fillStyle = '#7ca8f8';
+            ctx.fillRect(cx - 20, cy - 34, 40, 22);
+            ctx.fillStyle = '#d6b34b';
+            ctx.fillRect(cx - 34, cy - 28, 10, 18);
+            ctx.fillRect(cx + 24, cy - 28, 10, 18);
+            ctx.fillRect(cx - 34, cy + 18, 10, 18);
+            ctx.fillRect(cx + 24, cy + 18, 10, 18);
+
+            ctx.fillStyle = '#f5f8fb';
+            ctx.font = '700 18px Arial';
+            ctx.fillText('Distance ' + Math.floor(car.dist), 18, 28);
+        }
+
+        function loop(ts) {
+            if (!lastTs) lastTs = ts;
+            var dt = Math.min(0.05, (ts - lastTs) / 1000);
+            lastTs = ts;
+            drawGame(dt);
+            requestAnimationFrame(loop);
+        }
+
+        async function startBackendFallback() {
+            setStatus('Using lab pose estimation.');
+            var stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+            video.srcObject = stream;
+            await video.play();
+            var grab = document.createElement('canvas');
+            var gctx = grab.getContext('2d');
+            async function tick() {
+                if (video.videoWidth) {
+                    grab.width = video.videoWidth;
+                    grab.height = video.videoHeight;
+                    gctx.drawImage(video, 0, 0);
+                    var blob = await new Promise(function(resolve) { grab.toBlob(resolve, 'image/jpeg', 0.7); });
+                    try {
+                        var res = await fetch('/api/game1/pose', { method: 'POST', body: blob });
+                        var data = await res.json();
+                        setSteer(data.steer || 'straight');
+                        setStatus(data.ready ? ('Pose ready · ' + (data.steer || 'straight')) : 'Stand in view so both arms are visible.');
+                    } catch (err) {
+                        setStatus('Pose estimation is waiting.');
+                    }
+                }
+                setTimeout(tick, 120);
+            }
+            tick();
+        }
+
+        async function startMediaPipe() {
+            if (!window.Pose) {
+                await startBackendFallback();
+                return;
+            }
+            var pose = new Pose({
+                locateFile: function(file) {
+                    return 'https://cdn.jsdelivr.net/npm/@mediapipe/pose/' + file;
+                }
+            });
+            pose.setOptions({
+                modelComplexity: 0,
+                smoothLandmarks: true,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            pose.onResults(function(results) {
+                var landmarks = results.poseLandmarks;
+                drawPose(landmarks);
+                if (!landmarks) {
+                    poseReady = false;
+                    setSteer('straight');
+                    setStatus('Stand in view so both arms are visible.');
+                    return;
+                }
+                setSteer(steerFromMediaPipe(landmarks));
+                setStatus(poseReady ? 'Pose tracking your arms.' : 'Show both arms to the camera.');
+            });
+            var stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+            video.srcObject = stream;
+            await video.play();
+            async function pump() {
+                if (video.readyState >= 2) {
+                    try { await pose.send({ image: video }); } catch (err) {}
+                }
+                requestAnimationFrame(pump);
+            }
+            pump();
+            setStatus('Camera on. Lower left arm for left, raise right arm for right.');
+        }
+
+        document.getElementById('restart-btn').onclick = resetGame;
+        resetGame();
+        requestAnimationFrame(loop);
+        startMediaPipe().catch(function(err) {
+            setStatus('Camera or pose could not start: ' + (err && err.message ? err.message : err));
+            startBackendFallback().catch(function(err2) {
+                setStatus('Could not start pose estimation: ' + (err2 && err2.message ? err2.message : err2));
+            });
+        });
+    </script>
+</body>
+</html>

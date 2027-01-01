@@ -492,7 +492,7 @@
         .simust-hub-academy { background: #0b1c34; color: #7ca8f8; }
         .simust-hub-go { background: #d6b34b; color: #211a05; }
         .simust-hub-do { background: #87ba7d; color: #0b2412; }
-        .simust-hub-play { background: #e7edf4; color: #071324; cursor: default; }
+        .simust-hub-play { background: #e7edf4; color: #071324; }
         .simust-hub-play .hub-soon { margin-top: 12px; font-size: clamp(12px, 2.6vw, 16px); letter-spacing: 0.06em; }
         .simust-platform-card { width: min(520px, 92vw); text-align: center; }
         .simust-platform-card h1 { font-size: 42px; margin-bottom: 10px; }
@@ -2382,7 +2382,7 @@
                 return React.createElement('button', {
                     type: 'button',
                     className: 'simust-hub-tile simust-hub-' + kind,
-                    onClick: function() { if (kind !== 'play') onOpen(kind); }
+                    onClick: function() { onOpen(kind); }
                 },
                     React.createElement('span', { className: 'hub-name' }, label),
                     extra || null
@@ -2393,7 +2393,7 @@
                     tile('academy', 'ACADEMY'),
                     tile('go', 'GO'),
                     tile('do', 'DO'),
-                    tile('play', 'PLAY', React.createElement('span', { className: 'hub-soon' }, 'COMING SOON'))
+                    tile('play', 'PLAY')
                 )
             );
         };
@@ -9756,8 +9756,8 @@
                 return React.createElement(HubScreen, {
                     onOpen: function(kind) {
                         var hubPath = (location.pathname || '').replace(/\/+$/, '') || '/';
-                        if (kind === 'do' || (kind === 'academy' && hubPath === '/login')) {
-                            var launch = kind === 'academy' ? '/academy' : '/do';
+                        if (kind === 'play' || kind === 'do' || (kind === 'academy' && hubPath === '/login')) {
+                            var launch = kind === 'academy' ? '/academy' : kind === 'play' ? '/play' : (hubPath === '/login' ? '/do' : '/elders/go');
                             try {
                                 var base = String(window.SIMUST_ASSET_BASE || location.origin || '').replace(/\/$/, '');
                                 if (base) launch = base + launch;
@@ -9784,11 +9784,20 @@
                     onBack: function() { setHubView('home'); }
                 });
             }
+            if (hubView === 'play') {
+                window.location.href = '/play';
+                return React.createElement(PlatformScreen, {
+                    title: 'PLAY',
+                    note: 'Opening Game 1.',
+                    onBack: function() { setHubView('home'); }
+                });
+            }
             if (hubView === 'do') {
-                window.location.href = '/do';
+                var doPath = ((location.pathname || '').replace(/\/+$/, '') || '/') === '/login' ? '/do' : '/elders/go';
+                window.location.href = doPath;
                 return React.createElement(PlatformScreen, {
                     title: 'DO',
-                    note: 'Opening the Elders profile page.',
+                    note: doPath === '/do' ? 'Opening the Elders profile page.' : 'Opening the Elders project.',
                     onBack: function() { setHubView('home'); }
                 });
             }
