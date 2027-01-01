@@ -44,6 +44,15 @@ import requests
 warnings.filterwarnings('ignore', category=FutureWarning)
 
 
+def display_content_action_id(block_id) -> str:
+    """Saved-video overlay label: action S5 is shown as content C5."""
+    text = str(block_id or "").strip()
+    match = re.match(r"^[SsCc](\d+)$", text)
+    if match:
+        return "C" + match.group(1)
+    return text
+
+
 def _atomic_replace_json(path: str, payload, *, indent: int = 2) -> None:
     """Unique-temp + replace with Windows sharing-violation retries."""
     path = os.path.abspath(str(path or ""))
@@ -6042,7 +6051,7 @@ class SimustRealtimeCamera:
 
     def _parse_block_num(self, block_id):
         try:
-            return int(str(block_id or "").lstrip("Ss") or 0)
+            return int(str(block_id or "").lstrip("SsCc") or 0)
         except (TypeError, ValueError):
             return 0
 
@@ -7803,7 +7812,7 @@ class SimustRealtimeCamera:
                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, label_color, thickness)
             cv2.line(frame, (left_x + 10, 30), (left_x + 330, 30), label_color, 2)
             for i, result in enumerate(results):
-                action_id = result.get('id', '')
+                action_id = display_content_action_id(result.get('id', ''))
                 action_type = result.get('action', '')
                 action_result = result.get('result', '')
                 winning = result.get('winning_screen', '')
@@ -7898,7 +7907,7 @@ class SimustRealtimeCamera:
             overlay = frame.copy()
             cv2.rectangle(overlay, (x0 - 5, 50), (x0 + 340, 80), (0, 0, 0), -1)
             frame = cv2.addWeighted(overlay, 0.7, frame, 0.3, 0)
-            cv2.putText(frame, f"{ch.label} {ch.current_block_id} - {ch.current_action}", (x0, 68),
+            cv2.putText(frame, f"{ch.label} {display_content_action_id(ch.current_block_id)} - {ch.current_action}", (x0, 68),
                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
 
         if "A" in active:
@@ -8926,7 +8935,7 @@ class SimustRealtimeCamera:
             if bbox is not None and len(bbox) > 0 and self.visualization_enabled:
                 pts = bbox[0].astype(int)
                 cv2.polylines(frame, [pts], True, COLOR_QR, 2)
-                cv2.putText(frame, f"QR {fid} {block_id}", (pts[0][0], max(20, pts[0][1] - 8)),
+                cv2.putText(frame, f"QR {fid} {display_content_action_id(block_id)}", (pts[0][0], max(20, pts[0][1] - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, COLOR_QR, 1)
 
         # Pass 3: end sessions / max duration (fields that did not just start)

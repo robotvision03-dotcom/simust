@@ -110,31 +110,41 @@ class SimulatorScoreModeTests(unittest.TestCase):
         self.assertEqual(rt.parse_simulator_score_mode("2"), rt.SIM_SCORE_MODE_PASS)
         self.assertEqual(rt.parse_simulator_score_mode("x"), rt.SIM_SCORE_MODE_PASS)
 
-    def test_mode2_keeps_measured_ae_same_as_real(self):
-        """Simulator and real-player boards keep the same measured AE."""
+    def test_mode2_raises_ae_above_75_and_leaves_real_field_measured(self):
+        """Mode 2 AE stays above 75% so the set can level up. The real half stays measured."""
         app_mod.write_simulation_fields({"A": True, "B": False})
         app_mod.write_simulator_score_mode(2)
-        metrics = {"aac": 100.0, "avg_ae": 63.6, "ae_display": "64%"}
+        metrics = {"aac": 100.0, "avg_ae": 20.0, "ae_display": "20%"}
         out = app_mod.apply_simulator_score_mode_to_metrics(
             metrics, "A", "L05-WorldClass/S2.T5"
         )
         self.assertEqual(out["aac"], 100.0)
-        self.assertAlmostEqual(out["avg_ae"], 63.6)
-        self.assertFalse(out.get("force_pass"))
+        self.assertGreater(out["avg_ae"], 75.0)
+        self.assertTrue(out.get("force_pass"))
         real = app_mod.apply_simulator_score_mode_to_metrics(
             {"aac": 100.0, "avg_ae": 62.0}, "B", "L05-WorldClass/S2.T5"
         )
         self.assertEqual(real["avg_ae"], 62.0)
+        self.assertFalse(real.get("force_pass"))
 
-    def test_mode2_foundation_keeps_measured_ae(self):
+    def test_mode2_foundation_raises_ae_above_75(self):
         app_mod.write_simulation_fields({"A": True, "B": False})
         app_mod.write_simulator_score_mode(2)
         out = app_mod.apply_simulator_score_mode_to_metrics(
-            {"aac": 60.0, "avg_ae": 62.0}, "A", "L00-Foundation"
+            {"aac": 60.0, "avg_ae": 20.0}, "A", "L00-Foundation"
         )
         self.assertEqual(out["aac"], 60.0)
-        self.assertAlmostEqual(out["avg_ae"], 62.0)
-        self.assertFalse(out.get("force_pass"))
+        self.assertGreater(out["avg_ae"], 75.0)
+        self.assertTrue(out.get("force_pass"))
+
+    def test_mode2_keeps_measured_ae_when_already_above_75(self):
+        app_mod.write_simulation_fields({"A": True, "B": False})
+        app_mod.write_simulator_score_mode(2)
+        out = app_mod.apply_simulator_score_mode_to_metrics(
+            {"aac": 100.0, "avg_ae": 79.3, "ae_display": "79%"}, "A", "L01-Entry/S1.T5"
+        )
+        self.assertAlmostEqual(out["avg_ae"], 79.3)
+        self.assertTrue(out.get("force_pass"))
 
     def test_mode1_keeps_measured_ae(self):
         app_mod.write_simulation_fields({"A": True, "B": True})
@@ -196,9 +206,14 @@ class SimulatorScoreModeTests(unittest.TestCase):
             "L05-WorldClass/S2.T5",
             score_field="A",
         )
-        self.assertAlmostEqual(out["avg_ae"], 62.0)
-        self.assertFalse(out.get("force_pass"))
-        self.assertFalse(app_mod._simulator_mode2_force_pass("A", score_field="A"))
+        self.assertGreater(out["avg_ae"], 75.0)
+        self.assertTrue(out.get("force_pass"))
+        self.assertTrue(app_mod._simulator_mode2_force_pass("A", score_field="A"))
+
+    def test_saved_video_overlay_uses_content_c_labels(self):
+        self.assertEqual(rt.display_content_action_id("S1"), "C1")
+        self.assertEqual(rt.display_content_action_id("S5"), "C5")
+        self.assertEqual(app_mod.display_content_action_id("S12"), "C12")
 
 
 class MixedDetectionTests(unittest.TestCase):

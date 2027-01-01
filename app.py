@@ -3163,14 +3163,88 @@ def _field_uses_simulator_score_mode(field_id, score_field: str = "", fields: di
     return chosen == fid
 
 
+MODE2_AE_MIN = 76.0
+
+
+def display_content_action_id(block_id) -> str:
+    """Visible action label: S5 is content C5."""
+    text = str(block_id or "").strip()
+    match = re.match(r"^[SsCc](\d+)$", text)
+    if match:
+        return "C" + match.group(1)
+    return text
+
+
+def _section_field_id(results_rows=None, session_folder=None, field=None) -> str:
+    raw = str(field or "").strip().upper()[:1]
+    if raw in ("A", "B"):
+        return raw
+    folder = str(session_folder or "").replace("\\", "/").rstrip("/")
+    if folder.endswith("field_B") or "/field_B/" in (folder + "/"):
+        return "B"
+    if folder.endswith("field_A") or "/field_A/" in (folder + "/"):
+        return "A"
+    for row in results_rows or []:
+        fid = str((row or {}).get("field") or "").strip().upper()[:1]
+        if fid in ("A", "B"):
+            return fid
+    return "A"
+
+
+def _mode2_ae_applies(results_rows=None, field_id="", session_folder=None, score_field: str = "", fields: dict = None) -> bool:
+    """Mode 2 boards must stay above the level-up line."""
+    if _results_are_mode2_sim(results_rows):
+        return True
+    if read_simulator_score_mode() != 2:
+        return False
+    fid = _section_field_id(results_rows, session_folder, field_id)
+    return _field_uses_simulator_score_mode(fid, score_field=score_field, fields=fields)
+
+
+def apply_mode2_ae_floor(metrics, results_rows=None, field_id="", session_folder=None, score_field: str = "", fields: dict = None):
+    """Simulator Mode 2 AE stays above 75% so the set can always level up."""
+    metrics = dict(metrics or {})
+    if not _mode2_ae_applies(
+        results_rows,
+        field_id=field_id,
+        session_folder=session_folder,
+        score_field=score_field,
+        fields=fields,
+    ):
+        return metrics
+    try:
+        ae = float(metrics.get("avg_ae") or 0.0)
+    except (TypeError, ValueError):
+        ae = 0.0
+    if ae <= 75.0:
+        ae = MODE2_AE_MIN
+    metrics["avg_ae"] = float(ae)
+    metrics["ae_display"] = f"{ae:.0f}%"
+    metrics["force_pass"] = True
+    metrics["mode2_sim"] = True
+    return metrics
+
+
 def apply_simulator_score_mode_to_metrics(metrics, field_id, level_id="", score_field: str = "", fields: dict = None):
-    """Simulator and real-player boards keep the same measured AE and ACC."""
-    return dict(metrics or {})
+    """Mode 2 keeps AE above 75%. Mode 1 and real play keep the measured AE."""
+    metrics = dict(metrics or {})
+    if read_simulator_score_mode() == 2 and _field_uses_simulator_score_mode(
+        field_id, score_field=score_field, fields=fields
+    ):
+        return apply_mode2_ae_floor(
+            metrics,
+            field_id=field_id,
+            score_field=score_field,
+            fields=fields,
+        )
+    return metrics
 
 
 def _simulator_mode2_force_pass(field_id, score_field: str = "", fields: dict = None) -> bool:
-    """Level-up uses the measured AE for simulator and real-player tests."""
-    return False
+    """Mode 2 finals unlock. Mode 1 and real play still use the AE gate."""
+    if read_simulator_score_mode() != 2:
+        return False
+    return _field_uses_simulator_score_mode(field_id, score_field=score_field, fields=fields)
 
 
 def write_teammate_flash_timing(on_sec, gap_sec):
@@ -10398,6 +10472,7 @@ def aggregate_final_section_metrics(all_results, session_folder=None):
             )
             if rows:
                 m = apply_calibrated_section_ae(m, rows)
+            m = apply_mode2_ae_floor(m, rows or all_results, session_folder=session_folder)
             m["video_index"] = vid
             section_metrics.append(m)
         # Refresh saved boards so a later read matches the corrected AE.
@@ -10409,7 +10484,11 @@ def aggregate_final_section_metrics(all_results, session_folder=None):
                     )
             except Exception:
                 logger.exception("Could not refresh section metrics after final recompute")
-        return _combine_section_metrics(section_metrics)
+        return apply_mode2_ae_floor(
+            _combine_section_metrics(section_metrics),
+            all_results,
+            session_folder=session_folder,
+        )
 
     if saved:
         boards = []
@@ -10438,10 +10517,18 @@ def aggregate_final_section_metrics(all_results, session_folder=None):
                     session_folder=session_folder,
                     video_index=s.get("video_index") or 1,
                 ))
-            return _combine_section_metrics(filled)
-        return _combine_section_metrics(saved)
+            return apply_mode2_ae_floor(
+                _combine_section_metrics(filled), all_results, session_folder=session_folder
+            )
+        return apply_mode2_ae_floor(
+            _combine_section_metrics(saved), all_results, session_folder=session_folder
+        )
 
-    return summarize_results_section_metrics(all_results)
+    return apply_mode2_ae_floor(
+        summarize_results_section_metrics(all_results),
+        all_results,
+        session_folder=session_folder,
+    )
 
 
 
@@ -10589,7 +10676,9 @@ def prepare_field_section_metrics(
         metrics["level_id"] = lid
     elif lid:
         metrics["level_id"] = lid
-    return metrics
+    return apply_mode2_ae_floor(
+        metrics, results_rows, session_folder=fdir, field_id=""
+    )
 
 # ---------- generate_results_video_from_results ----------
 def generate_results_video_from_results(results_list, output_path, duration_seconds=5, is_final=False,
@@ -10668,6 +10757,9 @@ def generate_results_video_from_results(results_list, output_path, duration_seco
             metrics["total_distance"] = total_distance
             metrics = apply_calibrated_section_ae(metrics, results_list)
             metrics = zero_board_without_correct(metrics)
+        metrics = apply_mode2_ae_floor(
+            metrics, results_list, field_id=field_id, session_folder=session_folder
+        )
 
         correct = metrics["correct"]
         late = metrics["late"]
@@ -14717,7 +14809,7 @@ async def create_pdf_report(req: Request):
             action_table_data = [["ID", "Action", "Screens", "Result", "Goal Screen", "AEP", "AE"]]
             for act in actions:
                 action_table_data.append([
-                    act.get("block_id", ""),
+                    display_content_action_id(act.get("block_id", "")),
                     act.get("action", ""),
                     ", ".join(act.get("screens", [])),
                     act.get("finishing_type", ""),
